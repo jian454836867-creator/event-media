@@ -10,14 +10,6 @@ export const DRAG_MIME = "application/x-wb-item";
 const KIND_MIME = "application/x-wb-kind-";
 const DURATION_MIME = "application/x-wb-duration-";
 
-export const dragTrackKind = (transfer: DataTransfer) =>
-  TRACK_KINDS.find((kind) => transfer.types.includes(KIND_MIME + kind));
-
-export const dragClipDuration = (transfer: DataTransfer): number => {
-  const type = transfer.types.find((type) => type.startsWith(DURATION_MIME));
-  return type ? Number(type.slice(DURATION_MIME.length)) : 0;
-};
-
 export type DragPayload = {
   cardId: string;
   props?: Record<string, unknown>;
@@ -26,14 +18,36 @@ export type DragPayload = {
   audioRole?: ClipData["audioRole"];
 };
 
+/** 内存态回退：部分浏览器（如 macOS Safari/WebKit）在 dragover 期间会隐藏自定义 MIME，
+ *  导致 dataTransfer.types 读不到 kind/duration 从而全轨标红。 */
+let activeDrag: { kind: ReturnType<typeof clipTrackKind>; duration: number; payload: DragPayload } | null = null;
+
+export const hasWorkbenchDrag = (transfer: DataTransfer): boolean =>
+  Boolean(activeDrag) || transfer.types.includes(DRAG_MIME);
+
+export const dragTrackKind = (transfer: DataTransfer) =>
+  TRACK_KINDS.find((kind) => transfer.types.includes(KIND_MIME + kind)) ?? activeDrag?.kind;
+
+export const dragClipDuration = (transfer: DataTransfer): number => {
+  const type = transfer.types.find((type) => type.startsWith(DURATION_MIME));
+  if (type) return Number(type.slice(DURATION_MIME.length));
+  return activeDrag?.duration ?? 0;
+};
+
+export const clearDragPayload = () => {
+  activeDrag = null;
+};
+
 export const setDragPayload = (e: React.DragEvent, payload: DragPayload) => {
   const kind = clipTrackKind({ ...payload, props: payload.props ?? {} });
   if (kind) e.dataTransfer.setData(KIND_MIME + kind, kind);
   const card = CARDS[payload.cardId];
+  let duration = 0;
   if (card) {
-    const { duration } = clipDefaultsFor(card, useStore.getState().project.fps, payload.duration);
+    duration = clipDefaultsFor(card, useStore.getState().project.fps, payload.duration).duration;
     e.dataTransfer.setData(DURATION_MIME + duration, String(duration));
   }
+  activeDrag = { kind, duration, payload };
   e.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
   // Safari / macOS WebKit requires a standard MIME type such as text/plain to initiate HTML5 drag
   const textLabel = payload.label || card?.name || payload.cardId;
@@ -67,10 +81,12 @@ export const setDragPayload = (e: React.DragEvent, payload: DragPayload) => {
 
 export const readDragPayload = (e: React.DragEvent): DragPayload | null => {
   const raw = e.dataTransfer.getData(DRAG_MIME);
-  if (!raw) return null;
+  const fallback = activeDrag?.payload ?? null;
+  activeDrag = null;
+  if (!raw) return fallback;
   try {
     return JSON.parse(raw) as DragPayload;
   } catch {
-    return null;
+    return fallback;
   }
 };

@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { projectDuration, useStore } from "../store";
 import { Ruler } from "./Ruler";
 import { ClipView } from "./ClipView";
-import { DRAG_MIME, dragClipDuration, dragTrackKind, readDragPayload } from "../dnd";
+import { dragClipDuration, dragTrackKind, hasWorkbenchDrag, readDragPayload } from "../dnd";
 import { useT, useTx } from "../i18n";
 import { CARDS } from "../cards/registry";
 import { clipDefaultsFor } from "../cards/types";
@@ -246,7 +246,7 @@ export const Timeline: React.FC = () => {
                 style={{ width: contentW }}
                 onPointerDown={() => select(null)}
                 onDragOver={(e) => {
-                  if (e.dataTransfer.types.includes(DRAG_MIME)) {
+                  if (hasWorkbenchDrag(e.dataTransfer)) {
                     e.preventDefault();
                     const kind = dragTrackKind(e.dataTransfer);
                     const duration = dragClipDuration(e.dataTransfer);
@@ -254,8 +254,11 @@ export const Timeline: React.FC = () => {
                       start: Math.max(0, Math.round((e.clientX - e.currentTarget.getBoundingClientRect().left) / ppf)),
                       duration,
                     }, 6 / ppf);
-                    const placement = kind && kind === track.kind && duration > 0
+                    const direct = kind && kind === track.kind && duration > 0
                       ? trackForTiming(project.tracks, track, { start, duration }) : null;
+                    // 镜头/字幕轨排满时允许自动追加到该轨末尾，避免整条匹配轨道标红放不进去
+                    const canAppendTail = !direct && Boolean(kind && kind === track.kind && duration > 0);
+                    const placement = direct ?? (canAppendTail ? track : null);
                     const allowed = Boolean(placement);
                     e.dataTransfer.dropEffect = allowed ? "copy" : "none";
                     showDropLane(placement && placement !== "new-sfx" ? placement.id : track.id, allowed);
@@ -274,9 +277,12 @@ export const Timeline: React.FC = () => {
                   if (!card) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   const { duration } = clipDefaultsFor(card, project.fps, payload.duration);
-                  const frame = snapToLane(track, {
+                  let frame = snapToLane(track, {
                     start: Math.max(0, Math.round((e.clientX - rect.left) / ppf)), duration,
                   }, 6 / ppf);
+                  if (!trackForTiming(project.tracks, track, { start: frame, duration })) {
+                    frame = track.clips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
+                  }
                   addClip(payload.cardId, track.id, frame, {
                     props: payload.props,
                     label: payload.label,

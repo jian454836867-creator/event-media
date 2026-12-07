@@ -10,7 +10,7 @@ import { useStore } from "../store";
 import { sfxUsage } from "../projectImport";
 import { BGM_LIB, MEDIA_ITEMS } from "../mediaManifest";
 import { PROJ_HAS_MANIFEST, PROJ_LINKED } from "../projMeta";
-import { setDragPayload } from "../dnd";
+import { clearDragPayload, setDragPayload } from "../dnd";
 import { FilmLibrary } from "./FilmLibrary";
 import { ThemePanel } from './ThemePanel';
 import { cardName, cardSummary, useT, useTx } from "../i18n";
@@ -166,6 +166,7 @@ const Cell: React.FC<{
       className="lib-cell"
       draggable={true}
       onDragStart={(e) => setDragPayload(e, payload)}
+      onDragEnd={clearDragPayload}
       onClick={onClick}
       title={`${name}${title ? `\n${title}` : ""}\n${t("lib.cellHint")}`}
     >
@@ -207,6 +208,7 @@ const Row: React.FC<{
       className="lib-card"
       draggable={true}
       onDragStart={(e) => setDragPayload(e, payload)}
+      onDragEnd={clearDragPayload}
       onClick={onClick}
       title={`${name} · ${t("lib.cellHint")}`}
     >
