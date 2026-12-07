@@ -4,4 +4,5 @@ import { Config } from '@remotion/cli/config';
 Config.setVideoImageFormat('jpeg');
 Config.setOverwriteOutput(true);
 Config.setChromiumOpenGlRenderer('angle');
-Config.setConcurrency(Math.min(4, Math.max(1, os.cpus().length)));
+const cores = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+Config.setConcurrency(process.env.CI ? '100%' : Math.min(4, Math.max(1, cores)));
