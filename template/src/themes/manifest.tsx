@@ -11,7 +11,7 @@ import { VisualThemeProvider, resolveTheme, sceneDefaults } from './visual-theme
 
 type Props = Record<string, unknown>;
 type Unit = {id: string; component: FC<Props>; props?: Props; cardId?: string; schema?: Props[]};
-type Manifest = {background: string; shots: Unit[]; transitions: Unit[]; captions: Unit[]};
+type Manifest = {background?: string; shots: Unit[]; transitions?: Unit[]; captions?: Unit[]};
 const scenes: Record<string, Props> = {
   morning: SCENE_OPEN_DEFAULTS, table: SCENE_FLYIN_DEFAULTS,
   macro: SCENE_DETAIL_DEFAULTS, chart: SCENE_PAPERS_DEFAULTS,
@@ -24,7 +24,10 @@ const styleKey = (key: string) =>
 
 /** Optional presets over the same scene components, with one provider per clip. */
 export const withThemes = <T extends Manifest>(paper: T) => {
-  const units = [...paper.shots, ...paper.transitions, ...paper.captions];
+  const shots = paper.shots ?? [];
+  const transitions = paper.transitions ?? [];
+  const captions = paper.captions ?? [];
+  const units = [...shots, ...transitions, ...captions];
   const presets = [
     {id: 'ink-press', label: '纸质 · Ink Press'},
     {id: 'modern-light', label: '现代浅色 · Modern Light'},
@@ -39,7 +42,7 @@ export const withThemes = <T extends Manifest>(paper: T) => {
     id, label, palette: id === 'ink-press' ? undefined : Object.fromEntries(['page','surface','field','text','muted','accent','border'].map(k => [k, resolveTheme(id)[k as keyof ReturnType<typeof resolveTheme>]])), background: id === 'ink-press' ? paper.background : resolveTheme(id).page,
     unitDefaults: Object.fromEntries(units.map(u => {
       const key = u.cardId ?? u.id;
-      const defaults = id === 'ink-press' ? u.props ?? {} : sceneDefaults(resolveTheme(id), key, scenes[key]);
+      const defaults = id === 'ink-press' ? u.props ?? {} : sceneDefaults(resolveTheme(id), key, scenes[key] ?? u.props ?? {});
       return [key, Object.fromEntries(Object.entries(defaults).filter(([k]) => styleKey(k)))];
     })),
   }));
@@ -64,5 +67,5 @@ export const withThemes = <T extends Manifest>(paper: T) => {
     };
   };
   return {...paper, themeProp: '__theme', paletteProp: '__palette', defaultTheme: 'ink-press', themes: presets,
-    shots: paper.shots.map(wrap), transitions: paper.transitions.map(wrap), captions: paper.captions.map(wrap)};
+    shots: shots.map(wrap), transitions: transitions.map(wrap), captions: captions.map(wrap)};
 };

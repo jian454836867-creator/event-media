@@ -13,12 +13,14 @@ import hashlib
 from html.parser import HTMLParser
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import unquote, urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
 
@@ -73,6 +75,8 @@ class Document(HTMLParser):
                 break
 
     def handle_data(self, data):
+        if self.stack and self.stack[-1].tag in ("script", "style"):
+            return
         self.stack[-1].children.append(data)
 
 
@@ -165,6 +169,8 @@ def parse_search(doc):
         row["description"] = " ".join((desc.attrs.get("title") or desc.text()).split()) if desc else ""
         row.update(stats(nodes))
         rows.append(row)
+    if rows and all(r.get("license_label") == "unknown" for r in rows):
+        raise ValueError("Freesound search markup changed: unable to parse license labels")
     if not rows and not re.search(r"no (?:sounds|results)|0 sounds|couldn't find|did not match", doc.root.text(), re.I):
         raise ValueError("No recognizable search results; check Freesound availability or update the parser")
     return rows
@@ -338,10 +344,34 @@ def get(args):
     out = Path(args.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     lock = out / ".freesound-download.lock"
-    try:
-        handle = lock.open("x")
-    except FileExistsError:
-        raise ValueError(f"Download already active in {out}; remove {lock.name} only if a previous run crashed")
+    handle = None
+    for attempt in range(2):
+        try:
+            handle = lock.open("x")
+            handle.write(f"{os.getpid()}:{int(time.time())}\n")
+            handle.flush()
+            break
+        except FileExistsError:
+            stale = False
+            try:
+                st = lock.stat()
+                if (time.time() - st.st_mtime) > 600:
+                    stale = True
+                else:
+                    parts = lock.read_text(encoding="utf-8").strip().split(":")
+                    if parts and parts[0].isdigit():
+                        lock_pid = int(parts[0])
+                        if lock_pid > 1:
+                            try:
+                                os.kill(lock_pid, 0)
+                            except OSError:
+                                stale = True
+            except OSError:
+                stale = False
+            if stale and attempt == 0:
+                lock.unlink(missing_ok=True)
+                continue
+            raise ValueError(f"Download already active in {out}; remove {lock.name} only if a previous run crashed")
     try:
         with handle:
             return get_locked(args, ids, out)

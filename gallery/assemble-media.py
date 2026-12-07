@@ -40,20 +40,40 @@ def gh(*args, **kw):
     return subprocess.run(['gh', *args], check=True, text=True, capture_output=True, **kw).stdout
 
 
+UPSTREAM_REPO = 'Vincentwei1021/video-shotcraft'
+
+
+def resolve_release_assets(primary_repo):
+    candidates = []
+    for r in (os.environ.get('SHOTCRAFT_MEDIA_REPO'), primary_repo, UPSTREAM_REPO):
+        if r and r not in candidates:
+            candidates.append(r)
+    last_err = None
+    for repo in candidates:
+        try:
+            assets = json.loads(gh('release', 'view', 'gallery-media', '--repo', repo, '--json', 'assets'))['assets']
+            if repo != primary_repo:
+                print(f'assemble-media: gallery-media not found in {primary_repo}, using {repo}', file=sys.stderr)
+            return repo, assets
+        except subprocess.CalledProcessError as err:
+            last_err = err
+    raise last_err
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('dest')
-    ap.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY', 'Vincentwei1021/video-shotcraft'))
+    ap.add_argument('--repo', default=os.environ.get('SHOTCRAFT_MEDIA_REPO') or os.environ.get('GITHUB_REPOSITORY', UPSTREAM_REPO))
     a = ap.parse_args()
     os.makedirs(a.dest, exist_ok=True)
-    assets = json.loads(gh('release', 'view', 'gallery-media', '--repo', a.repo, '--json', 'assets'))['assets']
+    repo, assets = resolve_release_assets(a.repo)
     zipped = next((x for x in assets if x['name'] == ZIP), None)
     wanted = wanted_names()
     singles = [x for x in assets if x['name'].endswith('.mp4') and x['name'] in wanted]
     from_zip, in_zip = 0, set()
     if zipped:
         with tempfile.TemporaryDirectory() as tmp:
-            gh('release', 'download', 'gallery-media', '--repo', a.repo, '--dir', tmp, '--pattern', ZIP)
+            gh('release', 'download', 'gallery-media', '--repo', repo, '--dir', tmp, '--pattern', ZIP)
             with zipfile.ZipFile(os.path.join(tmp, ZIP)) as z:
                 for info in z.infolist():
                     name = os.path.basename(info.filename)
@@ -66,7 +86,7 @@ def main():
         # ISO 8601 UTC 时间串可以直接按字符串比较先后
         singles = [x for x in singles if x['updatedAt'] > zipped['updatedAt'] or x['name'] not in in_zip]
     if singles:
-        args = ['release', 'download', 'gallery-media', '--repo', a.repo, '--dir', a.dest, '--clobber']
+        args = ['release', 'download', 'gallery-media', '--repo', repo, '--dir', a.dest, '--clobber']
         for x in singles:
             args += ['--pattern', x['name']]
         gh(*args)

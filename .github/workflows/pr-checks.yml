@@ -5,6 +5,8 @@ name: PR checks
 # llms.txt) drifting from the shot cards, and library.json referencing preview
 # MP4s that don't exist on the gallery-media release.
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     paths:
@@ -15,6 +17,8 @@ on:
       - 'assets/scripts/**'
       - 'template/src/**'
       - 'workbench/**'
+      - 'tools/**'
+      - 'publish/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/pr-checks.yml'
@@ -155,8 +159,17 @@ jobs:
           cd workbench
           # prepare hook builds the active index and the hidden compatibility index
           npm ci
+          npm run typecheck
           npx tsc -b
           npx vite build
+      - name: Type-check 3D assets/lib components against workbench three/r3f deps
+        run: |
+          ln -s workbench/node_modules node_modules
+          ./workbench/node_modules/.bin/tsc --noEmit --strict --skipLibCheck \
+            --esModuleInterop --jsx react-jsx --target es2022 \
+            --module esnext --moduleResolution bundler --lib dom,es2022 \
+            assets/lib/FlatPanel.tsx assets/lib/helpers/camera.tsx
+          rm -f node_modules
       - name: Template (incl. workbench manifest) compiles against the workbench toolchain
         run: |
           # template/ has no node_modules in CI; borrow the workbench's (same remotion / react pins)
@@ -168,6 +181,11 @@ jobs:
         run: npm --prefix workbench run test:platform
       - name: Retired demos remain compatible with saved projects
         run: npm --prefix workbench run test:legacy
+      - name: Doubao TTS hotwords, narration integration, and publish regressions
+        run: |
+          node --test tools/doubao-tts/tests/hotwords.test.mjs
+          node --test tools/narration/tests/integration.test.mjs
+          python3 -m unittest publish/test_upload_post.py -v
 
   demo-smoke:
     runs-on: ubuntu-latest

@@ -56,15 +56,17 @@ export const Rig: React.FC<{
   const fov = (a.fov ?? 36) + ((b.fov ?? 36) - (a.fov ?? 36)) * t;
 
   useFrame(() => {
+    const finalPos = pos.clone();
+    const finalLook = look.clone();
     if (shake > 0) {
       const [dx, dy] = handheld(frame, shake);
-      pos.x += dx;
-      pos.y += dy;
-      look.x += dx * 0.6;
-      look.y += dy * 0.6;
+      finalPos.x += dx;
+      finalPos.y += dy;
+      finalLook.x += dx * 0.6;
+      finalLook.y += dy * 0.6;
     }
-    camera.position.copy(pos);
-    camera.lookAt(look);
+    camera.position.copy(finalPos);
+    camera.lookAt(finalLook);
     if (camera instanceof THREE.PerspectiveCamera) {
       camera.fov = fov;
       camera.updateProjectionMatrix();

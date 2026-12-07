@@ -120,8 +120,8 @@ export const GlowWakeSleepPanel: React.FC = () => {
   const logoGlow = Math.exp(-((sx - 60) ** 2) / (2 * 230 ** 2)) * env;
 
   // 摄影机慢漂移：面板随扫光从左上往右下走（对应扫光方向）
-  const drift = interpolate(frame, [0, 132], [-150, 150]);
-  const driftY = interpolate(frame, [0, 132], [-36, 36]);
+  const drift = interpolate(frame, [0, 132], [-150, 150], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const driftY = interpolate(frame, [0, 132], [-36, 36], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 
   return (
     <AbsoluteFill style={{ background: '#040308', overflow: 'hidden' }}>

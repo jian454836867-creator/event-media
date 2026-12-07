@@ -82,10 +82,10 @@ const WidePanel: React.FC = () => (
 export const SlideSpotlightPan: React.FC = () => {
   const frame = useCurrentFrame();
   // 面板匀速左滑（相机右摇）——严格 linear
-  const slide = interpolate(frame, [0, 132], [180, -1100]);
+  const slide = interpolate(frame, [0, 132], [180, -1100], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   // 聚光头在面板本地座标沿顶边匀速右移——严格 linear
   // 起点在左上角竖缘（负值=还在左缘竖直段），随后转过角沿顶边走
-  const head = interpolate(frame, [0, 132], [-360, 2600]);
+  const head = interpolate(frame, [0, 132], [-360, 2600], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const onTop = Math.max(0, head);            // 顶边段进度
   const cornerT = Math.min(1, Math.max(0, (head + 360) / 360)); // 竖缘段 0→1
   const vertHeadY = TOP + 620 - cornerT * 620; // 左缘光头从下往上爬到角

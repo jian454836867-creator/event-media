@@ -39,11 +39,22 @@ export const rand = (seed: number) => {
   return x - Math.floor(x);
 };
 
-// 全片归一化进度 t∈[0,1]：末帧恰为 1（与样片渲染的 t 映射逐帧一致）
+const CARD_DURATION_CTX_KEY = Symbol.for('shotcraft.cardDurationContext');
+const g = globalThis as Record<symbol, React.Context<number | null> | undefined>;
+export const CardDurationContext: React.Context<number | null> =
+  g[CARD_DURATION_CTX_KEY] ?? (g[CARD_DURATION_CTX_KEY] = React.createContext<number | null>(null));
+
+export const useCardDuration = () => {
+  const ctxDur = React.useContext(CardDurationContext);
+  const { durationInFrames } = useVideoConfig();
+  return ctxDur ?? durationInFrames;
+};
+
+// 全片归一化进度 t∈[0,1]：末帧恰为 1（优先使用原始卡片基准时长，避免工作台分割/裁入改变分母）
 export const useT = () => {
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
-  return Math.min(1, frame / Math.max(1, durationInFrames - 1));
+  const baseDur = useCardDuration();
+  return Math.min(1, frame / Math.max(1, baseDur - 1));
 };
 
 // 设计坐标容器：内容按 w×h（默认 480×270）作画，等比放大铺满合成分辨率。

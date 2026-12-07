@@ -48,10 +48,15 @@ export const parseWords = (text: string): { text: string; accent?: boolean }[] =
 // warm flash cuts straddle these hard cuts (from = cut − 5, 10f long)
 export const FLASH_CUTS = [AIFL_SHOTS.table.from, AIFL_SHOTS.macro.from, AIFL_SHOTS.chart.from, AIFL_SHOTS.wbr.from];
 
-// keyboard: 24f for the short search-box typing, 44f under the wbr writing
-// reveals; everything else plays out (≤3s assets)
+// keyboard: 24f for the short search-box typing, 44f under the wbr writing reveals;
+// longer assets (riser-cine 4.81s, sparkle 4.55s, impact-cine 4.06s) keep their full tail.
+const SFX_DURATIONS: Record<string, number> = {
+  'riser-cine.mp3': 145,
+  'sparkle.mp3': 137,
+  'impact-cine.mp3': 122,
+};
 export const sfxDuration = (s: { from: number; src: string }) =>
-  s.src === 'keyboard.mp3' ? (s.from > 700 ? 44 : 24) : 90;
+  s.src === 'keyboard.mp3' ? (s.from > 700 ? 44 : 24) : (SFX_DURATIONS[s.src] ?? 90);
 
 // bottom-strip narration over the live shots (absolute frames; outro stays clean)
 export const CAPTIONS = [
@@ -114,15 +119,15 @@ export const SFX: { from: number; src: string; volume: number }[] = [
   { from: 1005, src: 'sparkle.mp3', volume: 0.3 }, // rule + tagline glint
 ];
 
-export const AiflMain: React.FC = () => {
+export const AiflMain: React.FC<{ plate?: boolean; bgm?: boolean }> = ({ plate = false }) => {
   const theme = useVisualTheme();
   const paint = (css: string) => themePaint(theme, css);
   const asset = (src: string) => themeAsset(theme, src);
 
   return (
     <AbsoluteFill style={{ backgroundColor: paint('#f2eee6') }}>
-      {/* beat-pinned promo sound effects (no music bed — SFX only) */}
-      {SFX.map((s, i) => (
+      {/* beat-pinned promo sound effects (omitted when plate=true for clean NLE export) */}
+      {!plate && SFX.map((s, i) => (
         <Sequence
           key={`sfx-${i}`}
           from={s.from}
@@ -175,8 +180,8 @@ export const AiflMain: React.FC = () => {
       <Sequence from={AIFL_SHOTS.outro.from} durationInFrames={AIFL_SHOTS.outro.duration}>
         <SceneOutroLive />
       </Sequence>
-      {/* narration captions over the live shots (under the flash cuts) */}
-      {CAPTIONS.map((c) => (
+      {/* narration captions over the live shots (omitted when plate=true for clean NLE export) */}
+      {!plate && CAPTIONS.map((c) => (
         <Sequence key={c.from} from={c.from} durationInFrames={c.duration}>
           <Caption text={c.text} duration={c.duration} />
         </Sequence>

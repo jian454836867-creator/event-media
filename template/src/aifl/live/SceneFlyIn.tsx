@@ -69,22 +69,15 @@ const grid = [
     pz: (N_CARDS - k) * STACK_STEP, // physical stack height; k=0 rides on top
   }));
 
-// ---- the search target: nano-lab slides up to the first-row slot on filter ----
+// ---- default search target fallback: nano-lab slides up to the first-row slot on filter ----
 const nanoIdx = grid.findIndex((c) => c.title.includes('nano-lab'));
-const nano = grid[nanoIdx];
 const NANO_TO = { x: 408, y: 247 }; // first-row slot the filtered card slides into
 const CLICK_C = { x: 586, y: 391 }; // click point on the settled result card
 
-// filter departure rank for the 19 non-target cards (reading order)
-const leaveRank = new Map<number, number>();
-grid.forEach((_, i) => {
-  if (i !== nanoIdx) leaveRank.set(i, leaveRank.size);
-});
-
 // search box (page-space CSS px) + typing beats
 const SEARCH = { x: 408, y: 130, w: 1016, h: 44 };
-/** Context-level defaults, editable per clip in the workbench. `query` is only the
- * typed text; the card that survives the filter is still the nano-lab card from layout. */
+/** Context-level defaults, editable per clip in the workbench. `query` dynamically
+ * drives the typing duration and selects the matching card to survive the filter. */
 export const SCENE_FLYIN_DEFAULTS = {
   query: 'nano-lab',
   accent: '#ae6700', // oklch(58% 0.13 65)
@@ -135,15 +128,32 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
     extrapolateLeft: 'clamp', extrapolateRight: 'clamp',
   });
 
-  // typed characters: one every 3 frames from TYPE_START (unhurried typing)
+  // Resolve surviving target card dynamically from `query` (falls back to nano-lab if unmatched)
+  const normalizedQuery = QUERY.trim().toLowerCase();
+  const matchedIdx = normalizedQuery
+    ? grid.findIndex((c) => c.title.toLowerCase().includes(normalizedQuery))
+    : -1;
+  const targetIdx = matchedIdx >= 0 ? matchedIdx : nanoIdx;
+  const targetCard = grid[targetIdx];
+  const dynamicLeaveRank = new Map<number, number>();
+  grid.forEach((_, i) => {
+    if (i !== targetIdx) dynamicLeaveRank.set(i, dynamicLeaveRank.size);
+  });
+
+  // Scale typing cadence to fit any query length cleanly before filter starts
+  const framesPerChar = QUERY.length > 0 ? Math.max(1, Math.min(3, Math.floor(28 / QUERY.length))) : 3;
+  const typeEnd = TYPE_START + Math.max(1, QUERY.length) * framesPerChar;
+  const filterStart = Math.max(FILTER_START, Math.min(172, typeEnd + 4));
+
+  // typed characters
   const typedCount = frame < TYPE_START
     ? 0
-    : Math.min(QUERY.length, Math.floor((frame - TYPE_START) / 3) + 1);
+    : Math.min(QUERY.length, Math.floor((frame - TYPE_START) / framesPerChar) + 1);
   // caret: solid while typing, then blinks on an 8-frame cycle until the click
   const caretOn =
     frame >= TYPE_START - 2 &&
     frame <= 185 &&
-    (frame <= TYPE_START + 24 || Math.floor((frame - (TYPE_START + 24)) / 8) % 2 === 0);
+    (frame <= typeEnd || Math.floor((frame - typeEnd) / 8) % 2 === 0);
 
   return (
     <PageCam
@@ -198,7 +208,7 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
 
       {/* ---- filter clean-up: paper patch over the stale section headers /
               counts baked into the texture below y=500, revealed 84–92 ---- */}
-      {frame >= FILTER_START ? (
+      {frame >= filterStart ? (
         <div
           style={{
             position: 'absolute',
@@ -207,7 +217,7 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
             width: 1920,
             height: PAGE_H - 500,
             background: PAPER,
-            opacity: interpolate(frame, [FILTER_START, FILTER_START + 8], [0, 1], {
+            opacity: interpolate(frame, [filterStart, filterStart + 8], [0, 1], {
               extrapolateLeft: 'clamp', extrapolateRight: 'clamp',
             }),
             pointerEvents: 'none',
@@ -218,14 +228,14 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
       {/* ---- 26 cards: visible pile at top right from frame 0, each card
               deals itself to its slot (arc flight, roll resolving) on an
               accelerating cadence; on filter the 25 non-matches fade+sink
-              away and nano-lab slides up to row one ---- */}
+              away and the matched card slides up to row one ---- */}
       {grid.map((c, i) => {
         const { cue } = c;
         const radius = 16;
-        const isNano = i === nanoIdx;
+        const isNano = i === targetIdx;
 
         // --- filter fade-out for the 25 non-target cards (staggered, 5f) ---
-        const outCue = isNano ? Infinity : FILTER_START + leaveRank.get(i)! * 0.4;
+        const outCue = isNano ? Infinity : filterStart + dynamicLeaveRank.get(i)! * 0.4;
         if (frame >= outCue + 5) return null;
         const outT = isNano
           ? 0
@@ -262,15 +272,15 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
         });
         const scale = dealScale * press;
 
-        // --- nano-lab slide (104 → 114): glide from (408,1402) to the first-row
+        // --- target card slide: glide from its grid slot to the first-row
         // slot with a light float (scale 1→1.02→1, small Z lift, wider shadow) ---
         const slideT = isNano
-          ? interpolate(frame, [FILTER_START, FILTER_START + 10], [0, 1], {
+          ? interpolate(frame, [filterStart, filterStart + 10], [0, 1], {
               extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: SLIDE_EASE,
             })
           : 0;
-        const slideDy = (NANO_TO.y - nano.y) * slideT;
-        const slideDx = (NANO_TO.x - nano.x) * slideT;
+        const slideDy = (NANO_TO.y - targetCard.y) * slideT;
+        const slideDx = (NANO_TO.x - targetCard.x) * slideT;
         const float = Math.sin(slideT * Math.PI); // 0→1→0 across the slide
         const slideScale = 1 + 0.02 * float;
         const slideZ = 18 * float;
@@ -279,7 +289,7 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
         // with its slot on the tilted board (no residual sub-px drift).
         const landed = frame >= cue + 12;
         const inPile = frame < cue;
-        const transform = isNano && frame >= FILTER_START
+        const transform = isNano && frame >= filterStart
           ? `translate3d(${slideDx}px, ${slideDy}px, ${slideZ}px) scale(${slideScale})`
           : outT > 0
             ? `translate3d(0px, ${8 * outT}px, 0px)`
@@ -291,7 +301,7 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
 
         // shadow: stacked cards carry almost none (they sit on each other),
         // airborne large/soft, tight when flush, widening on the slide
-        const shadow = isNano && frame >= FILTER_START
+        const shadow = isNano && frame >= filterStart
           ? paint(`0 ${2 + 14 * float}px ${6 + 26 * float}px rgba(60,45,30,${0.08 + 0.1 * float})`)
           : landed
             ? paint('0 2px 6px rgba(60,45,30,.08)')
@@ -436,8 +446,8 @@ export const SceneFlyIn: React.FC<SceneFlyInProps> = (props) => {
             position: 'absolute',
             left: NANO_TO.x - 6,
             top: NANO_TO.y - 6,
-            width: nano.w + 12,
-            height: nano.h + 12,
+            width: targetCard.w + 12,
+            height: targetCard.h + 12,
             borderRadius: 16,
             border: `3px solid ${accent}`,
             boxShadow: paint('0 0 40px rgba(180,120,50,0.5)'),

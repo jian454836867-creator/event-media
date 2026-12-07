@@ -41,6 +41,7 @@ export const PageCam: React.FC<{
   const asset = (src: string) => themeAsset(theme, src);
 
   const frame = useCurrentFrame();
+  if (!keys.length) return null;
   // find segment
   let a = keys[0], b = keys[keys.length - 1];
   for (let i = 0; i < keys.length - 1; i++) {

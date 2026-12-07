@@ -1,10 +1,10 @@
 // origin: 模板片源仓库（本库模板未包含 3D 版，需 three + @react-three/fiber + @remotion/three）
 import * as THREE from 'three';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 /** Radial-gradient contact shadow texture, generated once. */
 const useShadowTexture = () => {
-  return useMemo(() => {
+  const tex = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const ctx = c.getContext('2d')!;
@@ -13,9 +13,10 @@ const useShadowTexture = () => {
     g.addColorStop(1, 'rgba(58,51,42,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(c);
-    return tex;
+    return new THREE.CanvasTexture(c);
   }, []);
+  useEffect(() => () => tex.dispose(), [tex]);
+  return tex;
 };
 
 /**
@@ -34,20 +35,24 @@ export const FlatPanel: React.FC<{
 }> = ({ texture, width, height, position = [0, 0.02, 0], yaw = 0, opacity = 1, glow = 0.3, shadow = true }) => {
   const shadowTex = useShadowTexture();
   const mat = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       color: '#fdfcfa',
+      emissive: new THREE.Color('#ffffff'),
       roughness: 0.62,
       metalness: 0,
       transparent: true,
     });
-    return m;
   }, []);
-  mat.map = texture ?? null;
-  mat.emissive = new THREE.Color('#ffffff');
-  mat.emissiveMap = texture ?? null;
+  useEffect(() => () => mat.dispose(), [mat]);
+
+  const mapChanged = mat.map !== (texture ?? null);
+  if (mapChanged) {
+    mat.map = texture ?? null;
+    mat.emissiveMap = texture ?? null;
+    mat.needsUpdate = true;
+  }
   mat.emissiveIntensity = glow;
   mat.opacity = opacity;
-  mat.needsUpdate = true;
 
   return (
     <group position={position} rotation={[0, yaw, 0]}>

@@ -200,8 +200,7 @@ function styleSelectorMarkup(card, selectedIndex) {
 function cardMarkup(card, cardIndex) {
   const selectedIndex = Math.min(state.selectedStyles[card.name] || 0, card.styles.length - 1);
   const style = card.styles[selectedIndex];
-  const encodedSource = card.source.split('/').map(encodeURIComponent).join('/');
-  const sourceUrl = card.sourceUrl || `/source/${encodedSource}`;
+  const sourceUrl = card.sourceUrl || `source/${encodeURIComponent(card.name)}.md`;
   const status = implementationStatusLabel(style);
   const title = cardName(card);
   const subtitle = state.language === 'zh' ? card.name : '';
@@ -626,5 +625,10 @@ if (state.filter !== 'all') {
 }
 applyLanguage();
 showLoadingCards();
-loadLibrary();
+Promise.resolve(loadLibrary()).then(() => {
+  const hashId = decodeURIComponent((window.location.hash || '').replace(/^#/, ''));
+  if (!hashId) return;
+  const target = document.getElementById(hashId);
+  if (target) target.scrollIntoView({ behavior: 'auto', block: 'start' });
+});
 if (!staticGallery) setInterval(() => loadLibrary({silent: true}), 8000);

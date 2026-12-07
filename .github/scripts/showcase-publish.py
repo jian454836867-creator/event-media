@@ -35,6 +35,11 @@ FIELD_X = 'X 账号（可选）'
 FIELD_YOUTUBE = 'YouTube（可选）'
 FIELD_XHS = '小红书（可选）'
 FIELD_DY = '抖音（可选）'
+FIELD_CONSENT = '授权确认'
+KNOWN_FIELDS = {
+    FIELD_TITLE, FIELD_DESC, FIELD_CARDS, FIELD_FILE, FIELD_URL,
+    FIELD_X, FIELD_YOUTUBE, FIELD_XHS, FIELD_DY, FIELD_CONSENT,
+}
 
 ATTACHMENT_RE = re.compile(
     r'https://github\.com/user-attachments/(?:assets/[\w-]+|files/\d+/\S+?)(?=[)\s"\']|$)'
@@ -49,14 +54,17 @@ def run(cmd, **kw):
 
 
 def parse_form(body):
-    """Issue form 正文按 '### <label>' 切段，值为段内文本。"""
+    """Issue form 正文按已知字段的 '### <label>' 切段，防止正文内容注入覆盖字段。"""
     sections = {}
     current = None
     for line in body.replace('\r\n', '\n').split('\n'):
         if line.startswith('### '):
-            current = line[4:].strip()
-            sections[current] = []
-        elif current is not None:
+            heading = line[4:].strip()
+            if heading in KNOWN_FIELDS and heading not in sections:
+                current = heading
+                sections[current] = []
+                continue
+        if current is not None:
             sections[current].append(line)
     fields = {}
     for key, lines in sections.items():
@@ -75,20 +83,24 @@ def pick_video_url(fields):
     sys.exit('投稿里既没有视频附件也没有外部链接，无法发布')
 
 
-def probe_codec(path):
+def probe_stream(path):
     result = subprocess.run(
         ['ffprobe', '-v', 'error', '-select_streams', 'v:0',
-         '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', str(path)],
+         '-show_entries', 'stream=codec_name,pix_fmt,width', '-of', 'json', str(path)],
         capture_output=True, text=True)
     if result.returncode != 0 or not result.stdout.strip():
         sys.exit(f'ffprobe 认不出下载的文件，不是可用的视频：{result.stderr.strip()}')
-    return result.stdout.strip().splitlines()[0]
+    streams = json.loads(result.stdout).get('streams') or []
+    if not streams:
+        sys.exit('下载的文件中找不到视频流')
+    s = streams[0]
+    return s.get('codec_name', ''), s.get('pix_fmt', ''), int(s.get('width') or 0)
 
 
 def normalize_video(raw, out_mp4):
-    """h264 直接 remux（无损 + faststart），其余编码统一转码成 1080p 内 h264。"""
-    codec = probe_codec(raw)
-    if codec == 'h264':
+    """仅 1080p 内 8-bit yuv420p h264 直接 remux，其余统一安全转码防 Safari 黑屏。"""
+    codec, pix_fmt, width = probe_stream(raw)
+    if codec == 'h264' and pix_fmt == 'yuv420p' and 0 < width <= 1920:
         remux = subprocess.run(
             ['ffmpeg', '-y', '-i', str(raw), '-c', 'copy',
              '-movflags', '+faststart', str(out_mp4)])
@@ -119,6 +131,9 @@ def main():
     description = fields.get(FIELD_DESC, '').strip()
     if not title or not description:
         sys.exit('投稿缺少作品名或介绍，请补全后再加 approved 标签')
+    consent = fields.get(FIELD_CONSENT, '')
+    if not re.search(r'\[[xX]\]', consent):
+        sys.exit('投稿未勾选版权/展示授权确认框，拒绝发布')
 
     video_url = pick_video_url(fields)
     work = Path(tempfile.mkdtemp(prefix='showcase-'))

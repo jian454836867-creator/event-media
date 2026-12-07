@@ -35,14 +35,33 @@ TEXTURES_SRC = ROOT / 'demos' / '_textures'
 TEXTURES_DST = TEMPLATE / 'public' / 'textures' / 'live'
 DUR_PAT = re.compile(r'export const (\w+_DURATION|\w+_DUR)\s*=')
 
-# demo 需要真实 mp4 素材、无法自动生成的（跳过，脚本只报告）
-MATERIAL_REQUIRED = {'ClipCardLooping'}
+# ClipCardLooping 需要 1s 测试视频素材，脚本会在运行时用 ffmpeg 动态生成到 template/public/clips/sample.mp4
+MATERIAL_REQUIRED = set()
+
+
+def ensure_sample_clip():
+    """用 ffmpeg 动态生成 2 秒 30fps 测试 MP4，确保 ClipCardLooping 不被跳过。"""
+    clip_path = TEMPLATE / 'public' / 'clips' / 'clipcard-demo.mp4'
+    if clip_path.exists() and clip_path.stat().st_size > 0:
+        return False
+    clip_path.parent.mkdir(parents=True, exist_ok=True)
+    local_ff = ROOT / '.local-tools' / 'bin' / ('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg')
+    ff = str(local_ff) if local_ff.is_file() else 'ffmpeg'
+    r = subprocess.run(
+        [ff, '-y', '-f', 'lavfi', '-i', 'color=c=0x1e293b:s=320x320:r=30:d=2',
+         '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+         '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', str(clip_path)],
+        capture_output=True, text=True,
+    )
+    return r.returncode == 0 and clip_path.exists()
 
 
 def find_demos():
     """返回 [(路径, 时长导出名, 组件名)], 按路径排序。"""
     out = []
     for f in sorted((ROOT / 'demos').rglob('*.tsx')):
+        if f.name.startswith('._'):
+            continue
         # 下架镜头只为工作台旧工程保留，不重新成为当前镜头库的样片。
         if '_legacy' in f.relative_to(ROOT / 'demos').parts:
             continue
@@ -51,12 +70,14 @@ def find_demos():
         if not m:
             continue
         durname = m.group(1)
+        dur_val_m = re.search(rf'export const {re.escape(durname)}\s*=\s*(\d+)', src)
+        dur_val = int(dur_val_m.group(1)) if dur_val_m else 90
         stem = f.stem
         # 组件导出必须真实存在（`export const <stem>` 且是组件而非常量）。
         # 正则精确匹配，避免文件名出现在注释/字符串里造成的误判。
         if not re.search(rf'export const {re.escape(stem)}\s*:\s*React\.FC\s*=', src):
             continue
-        out.append((f, durname, stem))
+        out.append((f, durname, stem, dur_val))
     return out
 
 
@@ -64,7 +85,7 @@ def write_smoke_root(demos):
     """生成 template/src/smoke-root.tsx 注册所有 demo。"""
     lines = ["import { Composition, registerRoot } from 'remotion';"]
     regs = []
-    for f, durname, stem in demos:
+    for f, durname, stem, _dur in demos:
         rel = os.path.relpath(f, TEMPLATE_SRC).replace('.tsx', '')
         lines.append(f"import {{ {stem}, {durname} }} from '{rel}';")
         regs.append(
@@ -95,20 +116,24 @@ def ensure_textures():
     return copied
 
 
-def render_one(stem, out_dir):
-    """渲染单个 demo 首帧, 返回 (ok, 输出路径或错误信息)。"""
-    out = out_dir / f'{stem}.png'
-    r = subprocess.run(
-        ['npx', 'remotion', 'still', 'src/smoke-root.tsx', stem,
-         '--frame=0', str(out), '--log=error'],
-        cwd=TEMPLATE,
-        capture_output=True,
-        text=True,
-    )
-    if r.returncode != 0:
-        return False, r.stderr[-400:]
-    if not out.exists() or out.stat().st_size == 0:
-        return False, 'rendered but empty output'
+def render_one(stem, out_dir, duration=90):
+    """渲染单个 demo 首帧 + 中段帧 + 尾帧，捕获延迟挂载与尾段未 clamp 故障。"""
+    last = max(0, duration - 1)
+    mid = max(0, duration // 2)
+    frames = sorted({0, mid, last})
+    for frame in frames:
+        out = out_dir / f'{stem}.f{frame}.png'
+        r = subprocess.run(
+            ['npx', 'remotion', 'still', 'src/smoke-root.tsx', stem,
+             f'--frame={frame}', str(out), '--log=error'],
+            cwd=TEMPLATE,
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode != 0:
+            return False, f'frame={frame}: {r.stderr[-400:]}'
+        if not out.exists() or out.stat().st_size == 0:
+            return False, f'frame={frame}: rendered but empty output'
     return True, None
 
 
@@ -120,41 +145,54 @@ def main():
 
     demos = find_demos()
     if args.list:
-        for _, _, stem in demos:
+        for _, _, stem, _dur in demos:
             print(stem)
         return 0
 
     if args.subset:
         wanted = set(args.subset.split(','))
-        available = {s for _, _, s in demos}
+        available = {s for _, _, s, _ in demos}
         unknown = wanted - available
         if unknown:
             print(f'error: subset 含未找到的 demo: {sorted(unknown)}')
             return 1
-        demos = [(f, d, s) for f, d, s in demos if s in wanted]
+        demos = [(f, d, s, dur) for f, d, s, dur in demos if s in wanted]
 
     # 过滤需要素材的 demo
-    skip = [(f, d, s) for f, d, s in demos if s in MATERIAL_REQUIRED]
-    run = [(f, d, s) for f, d, s in demos if s not in MATERIAL_REQUIRED]
+    skip = [(f, d, s, dur) for f, d, s, dur in demos if s in MATERIAL_REQUIRED]
+    run = [(f, d, s, dur) for f, d, s, dur in demos if s not in MATERIAL_REQUIRED]
 
     print(f'扫描到 {len(demos)} 个带时长导出的 demo; '
           f'跳过(需素材) {len(skip)}; 将渲染 {len(run)} 个')
     if skip:
-        print(f'  跳过: {", ".join(s for _, _, s in skip)}')
+        print(f'  跳过: {", ".join(s for _, _, s, _ in skip)}')
 
     write_smoke_root(run)
     ensure_textures()
+    created_clip = ensure_sample_clip()
 
-    with tempfile.TemporaryDirectory() as tmp:
-        out_dir = Path(tmp)
-        failed = []
-        for f, durname, stem in run:
-            ok, err = render_one(stem, out_dir)
-            if ok:
-                print(f'  ✓ {stem}')
-            else:
-                print(f'  ✗ {stem}: {err}')
-                failed.append(stem)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            failed = []
+            for f, durname, stem, dur in run:
+                ok, err = render_one(stem, out_dir, duration=dur)
+                if ok:
+                    print(f'  ✓ {stem} (dur={dur}f)')
+                else:
+                    print(f'  ✗ {stem}: {err}')
+                    failed.append(stem)
+    finally:
+        smoke_root = TEMPLATE_SRC / 'smoke-root.tsx'
+        if smoke_root.exists():
+            smoke_root.unlink()
+        if created_clip:
+            clip_path = TEMPLATE / 'public' / 'clips' / 'clipcard-demo.mp4'
+            if clip_path.exists():
+                clip_path.unlink()
+            clips_dir = TEMPLATE / 'public' / 'clips'
+            if clips_dir.exists() and not any(p for p in clips_dir.iterdir() if not p.name.startswith('._')):
+                shutil.rmtree(clips_dir, ignore_errors=True)
 
     # 清理生成的 smoke-root
     (TEMPLATE_SRC / 'smoke-root.tsx').unlink(missing_ok=True)

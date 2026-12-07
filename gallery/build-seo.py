@@ -13,6 +13,8 @@ Outputs:
 """
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,11 +23,21 @@ REPO = 'https://github.com/Vincentwei1021/video-shotcraft'
 
 lib = json.loads((HERE / 'api' / 'library.json').read_text(encoding='utf-8'))
 
-# English one-liners live in translations.js (cardsEn map)
-src = (HERE / 'translations.js').read_text(encoding='utf-8')
-seg = src[src.index('cardsEn'):]
-seg = seg[:seg.index('},')]
-cards_en = dict(re.findall(r"'([a-z0-9-]+)':\s*'((?:[^'\\]|\\.)*)'", seg))
+# English one-liners live in translations.js (cardsEn map); parse with Node VM instead of fragile string slicing.
+trans_path = HERE / 'translations.js'
+proc = subprocess.run(
+    ['node', '-e',
+     'const fs=require("fs"),vm=require("vm");'
+     'const ctx={window:{}};vm.runInNewContext(fs.readFileSync(process.argv[1],"utf8"),ctx);'
+     'const m=ctx.window.GALLERY_I18N&&ctx.window.GALLERY_I18N.cardsEn;'
+     'if(!m||typeof m!=="object"||!Object.keys(m).length)process.exit(2);'
+     'process.stdout.write(JSON.stringify(m));',
+     str(trans_path)],
+    capture_output=True, text=True,
+)
+if proc.returncode != 0:
+    sys.exit(f'Failed to parse cardsEn from {trans_path}: {proc.stderr.strip()}')
+cards_en = json.loads(proc.stdout)
 
 
 def esc(text):

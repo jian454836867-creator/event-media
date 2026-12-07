@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # Download the motion-preview MP4s from the gallery-media release into
-# gallery/media/ for local preview. They are not tracked in git — the
-# deploy-pages workflow assembles them the same way (assemble-media.py:
-# bulk gallery-media.zip + any single mp4 uploaded after it) when publishing.
+# gallery/media/ for local preview. Uses SHOTCRAFT_MEDIA_REPO when set,
+# otherwise falls back to upstream Vincentwei1021/video-shotcraft.
 set -euo pipefail
 cd "$(dirname "$0")"
-python3 assemble-media.py media --repo Vincentwei1021/video-shotcraft
+MEDIA_REPO="${SHOTCRAFT_MEDIA_REPO:-Vincentwei1021/video-shotcraft}"
+python3 assemble-media.py media --repo "$MEDIA_REPO"
 echo "done: $(ls media/*.mp4 | wc -l | tr -d ' ') clips in gallery/media/"
 
 # Showcase 用户投稿（存 showcase-media release，同样不进 git）。
-# release 还不存在（尚无投稿）时静默跳过，showcase 页显示空列表。
-if gh release view showcase-media --repo Vincentwei1021/video-shotcraft >/dev/null 2>&1; then
+if gh release view showcase-media --repo "$MEDIA_REPO" >/dev/null 2>&1; then
   mkdir -p showcase-media
   gh release download showcase-media \
-    --repo Vincentwei1021/video-shotcraft \
+    --repo "$MEDIA_REPO" \
     --dir showcase-media \
     --clobber
   if [ -f showcase-media/showcase.json ]; then

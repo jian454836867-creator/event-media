@@ -27,11 +27,13 @@ export const Caption: React.FC<{
   const {text, duration, ...style} = props;
   const {fontSize, color, accent, bottom} = {...sceneDefaults(theme, 'caption', CAPTION_DEFAULTS), ...style};
   const frame = useCurrentFrame();
-  const inT = interpolate(frame, [0, 8], [0, 1], {
+  const safeDur = Math.max(1, duration);
+  const fade = Math.min(8, safeDur / 2);
+  const inT = interpolate(frame, [0, fade], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const outT = interpolate(frame, [duration - 8, duration], [1, 0], {
+  const outT = interpolate(frame, [safeDur - fade, safeDur], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });

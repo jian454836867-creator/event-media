@@ -77,7 +77,7 @@ export const CornerSpotlightReveal: React.FC = () => {
   const feather = r * 0.85;
 
   // UI 轻微透视漂移（原片相机贴着界面缓推）
-  const drift = interpolate(frame, [0, 100], [0, 1]);
+  const drift = interpolate(frame, [0, 100], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const scale = 1.75 - 0.28 * drift;
   const tx = -40 + 70 * drift;
   const ty = -30 + 50 * drift;

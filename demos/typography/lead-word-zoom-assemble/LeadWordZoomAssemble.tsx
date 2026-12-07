@@ -12,6 +12,7 @@
 // 大幅缩放不再"硬缩"；整行上移提前到 f32–46，品牌行静止 26f 再 crash；强调色统一为批次靛蓝。
 import React, { Fragment, useEffect, useRef, useState } from 'react';
 import { Grain, Vignette } from '../../_fixtures/Polish';
+import { useCardDuration } from '../../_fixtures/Motion';
 import {
   AbsoluteFill,
   continueRender,
@@ -209,7 +210,7 @@ const TextReveal: React.FC = () => {
 
 export const LeadWordZoomAssemble: React.FC = () => {
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
+  const baseDur = Math.max(CRASH_FRAMES + 1, useCardDuration());
 
   const lift = interpolate(frame, LIFT, [0, 1], {
     extrapolateLeft: 'clamp',
@@ -218,7 +219,7 @@ export const LeadWordZoomAssemble: React.FC = () => {
   });
   const crash = interpolate(
     frame,
-    [durationInFrames - CRASH_FRAMES, durationInFrames - 1],
+    [baseDur - CRASH_FRAMES, baseDur - 1],
     [0, 1],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.in(Easing.quad) },
   );

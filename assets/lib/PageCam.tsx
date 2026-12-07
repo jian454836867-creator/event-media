@@ -41,6 +41,7 @@ export const PageCam: React.FC<{
   frame?: number;
 }> = ({ src, pageH, keys, children, blur = 0, saturate = 1, ease = Easing.bezier(0.33, 0, 0.15, 1), dof, frame: frameProp }) => {
   const ownFrame = useCurrentFrame();
+  if (!keys.length) return null;
   const frame = frameProp ?? ownFrame;
   // find segment
   let a = keys[0], b = keys[keys.length - 1];
