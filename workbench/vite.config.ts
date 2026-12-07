@@ -24,6 +24,7 @@ export default defineConfig({
   plugins: [react(), exportLibraryPlugin(root, runtime), filmLibraryPlugin(root, runtime)],
   // 5198：与 video-talkcraft 的工作台（5199）错开，两边可同时开
   server: {
+    host: "::",
     port: 5198,
     strictPort: true,
     watch: { ignored: ["**/.film-library/**"] },

@@ -19,15 +19,19 @@ export const FilmLibrary: React.FC = () => {
   const [pending, setPending] = useState(() => sessionStorage.getItem(PENDING_KEY));
   const [expanded, setExpanded] = useState(Boolean(pending));
   const [films, setFilms] = useState<Film[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(PROJ_LIBRARY_ID || null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<"unavailable" | "busy" | "openFailed" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const refresh = async () => {
       try {
-        const { films } = await readLibrary();
+        const data = await readLibrary();
         if (!cancelled) {
-          setFilms(films);
+          setFilms(data.films);
+          setActiveId(data.activeId);
           setError((previous) => previous === "unavailable" ? null : previous);
         }
       } catch {
@@ -100,6 +104,32 @@ export const FilmLibrary: React.FC = () => {
     setPending(null);
   };
 
+  const deleteFilmItem = async (film: Film) => {
+    if (pending || deletingId) return;
+    setNotice(null);
+    if (film.id === activeId || film.id === PROJ_LIBRARY_ID) {
+      setNotice("当前正在编辑的版本不可删除，请先切换到其他版本再删。");
+      return;
+    }
+    if (!window.confirm(`确定删除成片归档「${film.title}」吗？此操作会清理该次交付备份，不可恢复。`)) return;
+    setDeletingId(film.id);
+    try {
+      const res = await fetch(`/api/films/${film.id}`, { method: "DELETE" });
+      if (res.ok) {
+        const data = await res.json();
+        setFilms(data.films ?? films.filter((f) => f.id !== film.id));
+        setActiveId(data.activeId ?? activeId);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setNotice(err.error === "active" ? "当前正在编辑的版本不可删除。" : "删除失败，请稍后重试。");
+      }
+    } catch {
+      setNotice("删除失败，请检查工作台服务是否在线。");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <>
       <button
@@ -115,22 +145,37 @@ export const FilmLibrary: React.FC = () => {
       {expanded && (
         <section id="film-library" className="film-library" aria-label={t("lib.films")}>
           {error && <p role="status">{t(`lib.films.${error}`)}</p>}
+          {notice && <p role="status">{notice}</p>}
           {pending && <p role="status">{t("lib.films.opening")}</p>}
           {!films.length && !error && <p>{t("lib.films.empty")}</p>}
-          {films.map((film) => (
-            <article key={film.id} className="film-library-item">
-              <div className="film-library-title">{film.title}</div>
-              <time dateTime={film.deliveredAt}>
-                {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(film.deliveredAt))}
-              </time>
-              <div className="film-library-actions">
-                <button className="btn" disabled={Boolean(pending)} onClick={() => void openFilm(film)}>
-                  {t("lib.films.open")}
-                </button>
-                <a className="btn" href={`/api/films/${film.id}/download`} download>{t("lib.films.download")}</a>
-              </div>
-            </article>
-          ))}
+          {films.map((film) => {
+            const isActive = film.id === activeId || film.id === PROJ_LIBRARY_ID;
+            return (
+              <article key={film.id} className="film-library-item">
+                <div className="film-library-title">
+                  {film.title}
+                  {isActive && <span className="dim" style={{ marginLeft: 6, fontSize: 11 }}>（当前）</span>}
+                </div>
+                <time dateTime={film.deliveredAt}>
+                  {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(film.deliveredAt))}
+                </time>
+                <div className="film-library-actions">
+                  <button className="btn" disabled={Boolean(pending) || Boolean(deletingId)} onClick={() => void openFilm(film)}>
+                    {t("lib.films.open")}
+                  </button>
+                  <a className="btn" href={`/api/films/${film.id}/download`} download>{t("lib.films.download")}</a>
+                  <button
+                    className="btn danger"
+                    disabled={Boolean(pending) || Boolean(deletingId) || isActive}
+                    title={isActive ? "当前正在编辑的版本不可删除" : "删除该条归档"}
+                    onClick={() => void deleteFilmItem(film)}
+                  >
+                    {deletingId === film.id ? "删除中…" : "删除"}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </section>
       )}
     </>

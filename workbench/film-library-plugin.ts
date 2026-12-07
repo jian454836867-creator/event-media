@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 import { isAllowedOrigin } from "./export-library-plugin.ts";
-import { activeFilmId, getFilm, linkFilmProject, listFilms } from "./scripts/film-delivery.mjs";
+import { activeFilmId, deleteFilm, getFilm, linkFilmProject, listFilms } from "./scripts/film-delivery.mjs";
 
 export interface ProjectRuntime {
   switching: boolean;
@@ -27,6 +27,21 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
         if (req.method === "GET" && (route === "/" || route === "")) {
           send(200, { activeId, switching: runtime.switching, films: listFilms(root) });
           return;
+        }
+        const delMatch = route.match(/^\/([a-f0-9-]{36})$/);
+        if (req.method === "DELETE" && delMatch) {
+          if (!isAllowedOrigin(req)) return send(403, { error: "origin" });
+          if (runtime.switching || runtime.rendering()) return send(409, { error: "busy" });
+          const targetId = delMatch[1];
+          if (activeId === targetId) return send(409, { error: "active" });
+          try {
+            const removed = deleteFilm(root, targetId);
+            if (!removed) return send(404, { error: "filmNotFound" });
+            return send(200, { deleted: targetId, activeId, films: listFilms(root) });
+          } catch (error) {
+            server.config.logger.error(String(error));
+            return send(500, { error: "deleteFailed" });
+          }
         }
         const match = route.match(/^\/([a-f0-9-]{36})\/(open|download)$/);
         const film = match && getFilm(root, match[1]);

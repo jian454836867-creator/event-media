@@ -70,6 +70,9 @@ export type PreviewItem =
   | { kind: "video" | "image" | "audio"; file: string; label: string }
   | null;
 
+export const isCaptionClip = (track: TrackData, clip: ClipData): boolean =>
+  track.kind === "caption" || clip.cardId.startsWith("proj:caption:") || clip.cardId === "caption-strip";
+
 interface WorkbenchState {
   project: ProjectData;
   selectedClipId: string | null;
@@ -77,6 +80,8 @@ interface WorkbenchState {
   playing: boolean;
   pxPerFrame: number;
   previewItem: PreviewItem;
+  /** 字幕联动：开启时调整任意一条字幕的位置/缩放/样式，全片所有字幕同步联动 */
+  linkCaptions: boolean;
   past: ProjectData[];
   future: ProjectData[];
 
@@ -86,6 +91,7 @@ interface WorkbenchState {
   redo: () => void;
 
   setProject: (p: ProjectData) => void;
+  setLinkCaptions: (b: boolean) => void;
   /** Live palette edit; the caller commits once at the start of a gesture. */
   setThemeColors: (colors: ProjectData["themeColors"]) => void;
   select: (id: string | null) => void;
@@ -147,6 +153,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   playing: false,
   pxPerFrame: 2,
   previewItem: null,
+  linkCaptions: true,
   past: initial.past,
   future: [],
 
@@ -183,6 +190,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   },
   setThemeColors: (themeColors) =>
     set((s) => ({ project: { ...s.project, themeColors }, previewItem: null })),
+  setLinkCaptions: (linkCaptions) => set({ linkCaptions }),
   select: (id) => set({ selectedClipId: id }),
   setPlayhead: (f) => set({ playhead: Math.max(0, Math.round(f)) }),
   setPlaying: (b) => set({ playing: b }),
@@ -276,12 +284,30 @@ export const useStore = create<WorkbenchState>((set, get) => ({
       && next.start + next.duration <= clip.start + clip.duration;
     const placement = timingChanged && !reducesOldRange ? trackForTiming(project.tracks, track, next) : track;
     if (!placement) return;
+    const shouldLink = get().linkCaptions && isCaptionClip(track, clip);
+    const linkedPatch: Partial<ClipData> = {};
+    if (shouldLink) {
+      if (patch.x !== undefined) linkedPatch.x = patch.x;
+      if (patch.y !== undefined) linkedPatch.y = patch.y;
+      if (patch.scale !== undefined) linkedPatch.scale = patch.scale;
+      if (patch.opacity !== undefined) linkedPatch.opacity = patch.opacity;
+    }
+    const hasLinked = Object.keys(linkedPatch).length > 0;
     set({ project: mutateProject(project, (draft) => {
       const source = findClip(draft, clipId)!;
       Object.assign(source.clip, patch);
       if (placement !== track) {
         source.track.clips = source.track.clips.filter((item) => item.id !== clipId);
         placementLane(draft, track, placement).clips.push(source.clip);
+      }
+      if (hasLinked) {
+        for (const t of draft.tracks) {
+          for (const c of t.clips) {
+            if (c.id !== clipId && isCaptionClip(t, c)) {
+              Object.assign(c, linkedPatch);
+            }
+          }
+        }
       }
     }) });
   },
@@ -293,6 +319,21 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         if (!hit) return;
         const props = { ...hit.clip.props, ...propPatch };
         if (propPatch.file === undefined || canPlaceClip(hit.track, { ...hit.clip, props })) hit.clip.props = props;
+        if (s.linkCaptions && isCaptionClip(hit.track, hit.clip)) {
+          const sharedPatch: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(propPatch)) {
+            if (k !== "text" && k !== "duration" && k !== "file") sharedPatch[k] = v;
+          }
+          if (Object.keys(sharedPatch).length > 0) {
+            for (const t of d.tracks) {
+              for (const c of t.clips) {
+                if (c.id !== clipId && isCaptionClip(t, c)) {
+                  c.props = { ...c.props, ...sharedPatch };
+                }
+              }
+            }
+          }
+        }
       }),
     })),
 

@@ -2,7 +2,7 @@ import React, { useRef } from "react";
 import type { PropField } from "../cards/types";
 import { cardFps, inOffsetFps, sourceLength } from "../cards/types";
 import { CARDS } from "../cards/registry";
-import { findClip, useStore } from "../store";
+import { findClip, isCaptionClip, useStore } from "../store";
 import { MANIFEST } from '../cards/projectCards';
 import { themedProps } from '../theme';
 import { cardName, tx, useT, useTx } from "../i18n";
@@ -128,6 +128,8 @@ export const Inspector: React.FC = () => {
   const updateClipProps = useStore((s) => s.updateClipProps);
   const removeClip = useStore((s) => s.removeClip);
   const commit = useStore((s) => s.commit);
+  const linkCaptions = useStore((s) => s.linkCaptions);
+  const setLinkCaptions = useStore((s) => s.setLinkCaptions);
 
   const hit = selectedClipId ? findClip(project, selectedClipId) : null;
   // 连续编辑合并为一步撤销：间隔 >800ms 才压新快照
@@ -178,6 +180,21 @@ export const Inspector: React.FC = () => {
       </div>
 
       <div className="inspector-scroll">
+        {isCaptionClip(track, clip) && (
+          <section style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(37, 244, 238, 0.08)", border: "1px solid rgba(37, 244, 238, 0.25)", marginBottom: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={linkCaptions}
+                onChange={(e) => setLinkCaptions(e.target.checked)}
+              />
+              统一联动全部字幕位置与样式
+            </label>
+            <div className="dim" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.4 }}>
+              开启后，调整底距 / X / Y / 字号 / 字色 / 缩放时全片字幕同步移动（改文案仍只改当前句）。
+            </div>
+          </section>
+        )}
         {card && card.schema.length > 0 && (
           <section>
             <div className="sec-title">{t("insp.contentStyle")}</div>

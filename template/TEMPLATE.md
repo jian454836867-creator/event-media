@@ -80,9 +80,9 @@ import，动效工作台据此把成片拆成多轨，见 ../references/workbenc
    本工程 `public/audio/sfx/` 并保留来源/署名清单。沿用 SFX 的动作语义与钉帧结构，
    更新 `src`、时长和增益，按新文件峰值重对。历史音频保留供模板原样预览/回归，
    用户点名复现原声音时遵守其要求并核实原许可。
-6. **验收**：每改完一个镜头 `npx remotion still` 出静帧自检（每镜头至少
-   入场中/动作峰值/落定后三帧）；全改完整片渲染 + ffmpeg 抽帧回看；
-   最后对照 ../references/aesthetic-rules.md 过 checklist。
+6. **验收与交付**：每改完一个镜头 `npx remotion still` 出静帧自检（每镜头至少
+   入场中/动作峰值/落定后三帧），并对照 `../references/aesthetic-rules.md` 与 `../references/final-review.md` 完成独立审查；
+   通过后执行 `--deliver --no-open` 归档放进「成片库」即任务完成（**不预先执行整片 MP4 渲染，也不替用户打开工作台面板**，由用户自行审核定稿并在「导出库」触发渲染）。
 7. **时长伸缩**：加/删镜头时整体平移 AIFL_SHOTS 的 from（它是单一事实源），
    CAPTIONS/SFX/FlashCut 的绝对帧号表跟着平移——建议先把新时间线定稿再动
    SFX 表（画面每动一次钉帧表全体重排）。

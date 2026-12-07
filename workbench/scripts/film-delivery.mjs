@@ -134,6 +134,18 @@ export function getFilm(wb, id) {
   return readFilm(join(legacyLibrary(wb), id), id, null);
 }
 
+export function deleteFilm(wb, id) {
+  const film = getFilm(wb, id);
+  if (!film) return false;
+  const archiveDir = dirname(film.projectDir);
+  const parentName = basename(dirname(archiveDir));
+  if (parentName !== "交付" && parentName !== ".film-library") {
+    throw new Error("拒绝删除非交付归档目录");
+  }
+  rmSync(archiveDir, { recursive: true, force: true });
+  return true;
+}
+
 export function listFilms(wb) {
   const libraries = [
     ...listTopics(wb).map((topic) => [deliveryFolder(topic), topic.id]),
