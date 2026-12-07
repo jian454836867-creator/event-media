@@ -1,9 +1,10 @@
 import React from "react";
 import { inOffsetFps } from "../cards/types";
-import type { ClipData } from "../types";
+import type { ClipData, TrackData } from "../types";
 import { CARDS } from "../cards/registry";
 import { useStore } from "../store";
 import { cardName, tx } from "../i18n";
+import { canPlaceClip, locksOverlap, snapToLane, trackForTiming } from "../track-policy";
 
 const SNAP_PX = 6;
 
@@ -19,102 +20,132 @@ const collectSnaps = (excludeClipId: string): number[] => {
   return out;
 };
 
+const watchPointer = (
+  pointerId: number, onMove: (ev: PointerEvent) => void, onEnd: (apply: boolean) => void,
+) => {
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId === pointerId) onMove(ev);
+  };
+  const end = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    onEnd(ev.type === "pointerup");
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+};
+
 export const ClipView: React.FC<{
   clip: ClipData;
-  trackId: string;
+  track: TrackData;
   trackIdAt: (clientY: number) => string | null;
-}> = ({ clip, trackId, trackIdAt }) => {
+  laneOffset: (source: string, target: string) => number;
+  onPlacement: (id: string | null, allowed: boolean) => void;
+}> = ({ clip, track, trackIdAt, laneOffset, onPlacement }) => {
   const ppf = useStore((s) => s.pxPerFrame);
   const selected = useStore((s) => s.selectedClipId === clip.id);
   const select = useStore((s) => s.select);
   const commit = useStore((s) => s.commit);
   const updateClip = useStore((s) => s.updateClip);
   const moveClipToTrack = useStore((s) => s.moveClipToTrack);
+  const [draft, setDraft] = React.useState<{ start: number; duration: number; offset: number } | null>(null);
 
   const card = CARDS[clip.cardId];
 
-  const applySnap = (frame: number, dur: number): number => {
+  const applySnap = (target: TrackData, start: number): number => {
     const tol = SNAP_PX / ppf;
+    if (target.kind === "sfx") return start;
+    if (locksOverlap(target)) return snapToLane(target, { ...clip, start }, tol);
     for (const snap of collectSnaps(clip.id)) {
-      if (Math.abs(frame - snap) < tol) return Math.round(snap);
-      if (Math.abs(frame + dur - snap) < tol) return Math.round(snap - dur);
+      if (Math.abs(start - snap) < tol) return Math.round(snap);
+      if (Math.abs(start + clip.duration - snap) < tol) return Math.max(0, Math.round(snap - clip.duration));
     }
-    return frame;
+    return start;
   };
 
   const onBodyDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     select(clip.id);
-    commit();
-    const startX = e.clientX;
-    const orig = { start: clip.start, duration: clip.duration };
-    let curTrack = trackId;
-    let moved = false;
-    const onMove = (ev: PointerEvent) => {
-      moved = true;
-      const df = (ev.clientX - startX) / ppf;
-      let ns = Math.max(0, Math.round(orig.start + df));
-      ns = Math.max(0, applySnap(ns, orig.duration));
-      updateClip(clip.id, { start: ns });
-      const tid = trackIdAt(ev.clientY);
-      if (tid && tid !== curTrack) {
-        moveClipToTrack(clip.id, tid);
-        curTrack = tid;
-      }
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      if (!moved) return;
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp, { once: true });
+    const { clientX, clientY } = e;
+    let dragging = false;
+    let next: { trackId: string; start: number } | null = null;
+    watchPointer(e.pointerId, (ev) => {
+      if (!dragging && Math.hypot(ev.clientX - clientX, ev.clientY - clientY) < 3) return;
+      dragging = true;
+      const { tracks } = useStore.getState().project;
+      const target = tracks.find((lane) => lane.id === (trackIdAt(ev.clientY) ?? track.id));
+      if (!target) return;
+      const frame = Math.max(0, Math.round(clip.start + (ev.clientX - clientX) / ppf));
+      const start = applySnap(target, frame);
+      const placement = canPlaceClip(target, clip)
+        ? trackForTiming(tracks, target, { ...clip, start }) : null;
+      const destination = placement && placement !== "new-sfx" ? placement : target;
+      next = placement ? { trackId: target.id, start } : null;
+      onPlacement(destination.id, Boolean(placement));
+      setDraft(placement ? { start, duration: clip.duration, offset: laneOffset(track.id, destination.id) } : null);
+    }, (apply) => {
+      if (!dragging) return;
+      onPlacement(null, false);
+      setDraft(null);
+      if (apply && next) moveClipToTrack(clip.id, next.trackId, next.start);
+    });
   };
 
   const onTrimDown = (side: "left" | "right") => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     select(clip.id);
-    commit();
     const startX = e.clientX;
-    const orig = {
-      start: clip.start,
-      duration: clip.duration,
-      inOffset: clip.inOffset,
-      speed: clip.speed,
-    };
-    const onMove = (ev: PointerEvent) => {
-      const df = Math.round((ev.clientX - startX) / ppf);
-      if (side === "left") {
-        let d = df;
-        d = Math.max(d, -orig.start); // 不越过时间轴 0 点
-        d = Math.max(d, Math.ceil(-orig.inOffset / orig.speed)); // 裁入点不为负
-        d = Math.min(d, orig.duration - 2);
-        updateClip(clip.id, {
-          start: orig.start + d,
-          duration: orig.duration - d,
-          inOffset: Math.max(0, orig.inOffset + d * orig.speed),
-        });
-      } else {
-        const d = Math.max(df, 2 - orig.duration);
-        updateClip(clip.id, { duration: orig.duration + d });
+    let minLeft = Math.max(-clip.start, Math.ceil(-clip.inOffset / clip.speed));
+    let maxRight = Infinity;
+    if (locksOverlap(track)) {
+      const end = clip.start + clip.duration;
+      for (const other of track.clips) {
+        if (other.id === clip.id) continue;
+        const otherEnd = other.start + other.duration;
+        if (otherEnd <= clip.start) minLeft = Math.max(minLeft, otherEnd - clip.start);
+        else if (other.start >= end) maxRight = Math.min(maxRight, other.start - end);
+        else {
+          minLeft = Math.max(minLeft, 0);
+          maxRight = Math.min(maxRight, 0);
+        }
       }
-    };
-    const onUp = () => window.removeEventListener("pointermove", onMove);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp, { once: true });
+    }
+    let next: Pick<ClipData, "start" | "duration" | "inOffset"> | null = null;
+    watchPointer(e.pointerId, (ev) => {
+      const df = Math.round((ev.clientX - startX) / ppf);
+      const minDur = Math.min(2, clip.duration);
+      const delta = side === "left"
+        ? Math.min(Math.max(df, minLeft), Math.max(0, clip.duration - minDur))
+        : Math.min(Math.max(df, minDur - clip.duration), maxRight);
+      next = side === "left"
+        ? { start: clip.start + delta, duration: clip.duration - delta, inOffset: Math.max(0, clip.inOffset + delta * clip.speed) }
+        : { start: clip.start, duration: clip.duration + delta, inOffset: clip.inOffset };
+      setDraft({ ...next, offset: 0 });
+    }, (apply) => {
+      setDraft(null);
+      if (apply && next && (next.start !== clip.start || next.duration !== clip.duration)) {
+        commit();
+        updateClip(clip.id, next);
+      }
+    });
   };
 
   const fps = useStore((s) => s.project.fps);
   const accent = card?.accent ?? "#666";
-  const durSec = (clip.duration / fps).toFixed(1);
+  const durSec = ((draft?.duration ?? clip.duration) / fps).toFixed(1);
 
   return (
     <div
-      className={`clip${selected ? " selected" : ""}`}
+      className={`clip${selected ? " selected" : ""}${draft ? " clip-draft" : ""}`}
       style={{
-        left: clip.start * ppf,
-        width: Math.max(8, clip.duration * ppf),
+        left: (draft?.start ?? clip.start) * ppf,
+        width: Math.max(8, (draft?.duration ?? clip.duration) * ppf),
+        transform: draft?.offset ? `translateY(${draft.offset}px)` : undefined,
         borderLeftColor: accent,
       }}
       onPointerDown={onBodyDown}

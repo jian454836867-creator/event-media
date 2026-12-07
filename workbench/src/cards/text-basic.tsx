@@ -122,6 +122,7 @@ export const textBasicCard: CardDef = {
   id: "text-basic",
   name: "通用文字",
   category: "工作台",
+  trackKind: "overlay",
   durationInFrames: 120,
   accent: "#0a84ff",
   component: TextBasic as React.ComponentType<Record<string, unknown>>,

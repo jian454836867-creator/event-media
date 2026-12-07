@@ -13,7 +13,8 @@ interface Props {
 
 const FlashCut: React.FC<Props> = ({ peak = 0.85, color = "#fff8eb", duration = 10 }) => {
   const frame = useCurrentFrame();
-  const o = interpolate(frame, [0, duration * 0.4, duration], [0, peak, 0], {
+  const safeDur = Math.max(2, duration);
+  const o = interpolate(frame, [0, safeDur * 0.4, safeDur], [0, peak, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -22,7 +23,7 @@ const FlashCut: React.FC<Props> = ({ peak = 0.85, color = "#fff8eb", duration = 
       style={{
         pointerEvents: "none",
         opacity: o,
-        background: `radial-gradient(ellipse at 50% 45%, ${color}, ${color}8c 55%, transparent 80%)`,
+        background: `radial-gradient(ellipse at 50% 45%, ${color}, color-mix(in srgb, ${color} 55%, transparent) 55%, transparent 80%)`,
       }}
     />
   );
@@ -32,6 +33,7 @@ export const flashCutCard: CardDef = {
   id: "inkpress-flash-cut",
   name: "暖白闪转场",
   category: "工作台",
+  trackKind: "transition",
   durationInFrames: 10,
   accent: "#f7c948",
   durationProp: "duration",

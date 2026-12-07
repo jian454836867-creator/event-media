@@ -3,6 +3,9 @@
 export interface ClipData {
   id: string;
   cardId: string;
+  /** Imported narration metadata for shared preview/render music ducking. */
+  audioRole?: "voiceover" | "bgm";
+  voiceLevels?: number[];
   /** 时间轴上的起点（帧） */
   start: number;
   /** 时间轴上占据的长度（帧）——可短于/长于卡片原始时长（裁剪/定格延长） */
@@ -24,7 +27,11 @@ export interface ClipData {
   label?: string;
 }
 
+export type TrackKind = "transition" | "caption" | "overlay" | "shot" | "voiceover" | "bgm" | "sfx" | "background";
+
 export interface TrackData {
+  /** Older project files are normalized to typed tracks when loaded. */
+  kind?: TrackKind;
   id: string;
   name: string;
   hidden?: boolean;
@@ -50,11 +57,13 @@ let seq = 0;
 export const uid = (prefix: string) =>
   `${prefix}_${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/** 内容精确结束帧（最晚 clip 结束；导出成片用，不带余量） */
+/** 内容精确结束帧（最晚可见 clip 结束；导出成片用，不带余量，跳过 hidden 轨道） */
 export const projectEndFrame = (project: ProjectData): number => {
   let end = 0;
-  for (const t of project.tracks)
+  for (const t of project.tracks) {
+    if (t.hidden) continue;
     for (const c of t.clips) end = Math.max(end, c.start + c.duration);
+  }
   return end;
 };
 

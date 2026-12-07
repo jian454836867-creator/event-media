@@ -3,11 +3,11 @@ import { LibraryPanel } from "./panels/LibraryPanel";
 import { Inspector } from "./panels/Inspector";
 import { PreviewPanel } from "./preview/PreviewPanel";
 import { Timeline } from "./timeline/Timeline";
-import { resetProject, useStore } from "./store";
+import { getInitialStorageWarning, resetProject, useStore } from "./store";
+import { validateProjectData } from "./projectImport";
 import { seekTo, togglePlay } from "./playerRef";
-import type { ProjectData } from "./types";
 import { applyLocaleToDocument, LOCALES, useLocale, useT, type Locale } from "./i18n";
-import type { ExportError } from "./export-errors";
+import { ExportLibrary } from "./panels/ExportLibrary";
 
 const isEditable = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
@@ -36,92 +36,14 @@ const startSplit = (
   const sx = e.clientX;
   const sy = e.clientY;
   const mm = (ev: PointerEvent) => onMove(ev.clientX - sx, ev.clientY - sy);
-  const up = () => window.removeEventListener("pointermove", mm);
+  const cleanup = () => {
+    window.removeEventListener("pointermove", mm);
+    window.removeEventListener("pointerup", cleanup);
+    window.removeEventListener("pointercancel", cleanup);
+  };
   window.addEventListener("pointermove", mm);
-  window.addEventListener("pointerup", up, { once: true });
-};
-
-/** 导出成片：提交当前工程给 dev server 的 Remotion 渲染任务，轮询进度 */
-const ExportButton: React.FC = () => {
-  const t = useT();
-  const [job, setJob] = useState<{
-    id: string;
-    status: "running" | "done" | "error";
-    progress: number;
-    lastLine?: string;
-    error?: ExportError;
-  } | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-
-  const poll = (id: string) => {
-    timer.current = window.setInterval(async () => {
-      const r = await fetch(`/api/export/${id}`);
-      if (!r.ok) return;
-      const j = await r.json();
-      setJob({ id, ...j });
-      if (j.status !== "running") window.clearInterval(timer.current);
-    }, 1000);
-  };
-
-  const start = async () => {
-    const project = useStore.getState().project;
-    const r = await fetch("/api/export", { method: "POST", body: JSON.stringify({ project }) });
-    const j = await r.json();
-    if (!r.ok) {
-      const error: ExportError | undefined = j.error;
-      window.alert(error
-        ? t(`export.${error.code}`) + (error.details ? `\n${error.details}` : "")
-        : t("export.startFailed"));
-      return;
-    }
-    setJob({ id: j.id, status: "running", progress: 0 });
-    poll(j.id);
-  };
-
-  useEffect(() => () => window.clearInterval(timer.current), []);
-
-  if (job?.status === "running")
-    return (
-      <button className="btn primary" disabled>
-        {t("export.running", { pct: Math.round(job.progress * 100) })}
-      </button>
-    );
-  if (job?.status === "done")
-    return (
-      <>
-        <button
-          className="btn"
-          title={t("export.revealTitle")}
-          onClick={() => fetch(`/api/export/${job.id}/reveal`, { method: "POST" })}
-        >
-          {t("export.done")}
-        </button>
-        <button className="btn primary" onClick={start}>
-          {t("export.again")}
-        </button>
-      </>
-    );
-  if (job?.status === "error") {
-    const error = job.error ?? { code: "renderFailed" as const, details: job.lastLine };
-    return (
-      <button
-        className="btn danger"
-        title={t(`export.${error.code}`) + (error.details ? `\n${error.details}` : "")}
-        onClick={start}
-      >
-        {t("export.failedRetry")}
-      </button>
-    );
-  }
-  return (
-    <button
-      className="btn primary"
-      title={t("export.title")}
-      onClick={start}
-    >
-      {t("export.film")}
-    </button>
-  );
+  window.addEventListener("pointerup", cleanup, { once: true });
+  window.addEventListener("pointercancel", cleanup, { once: true });
 };
 
 export const App: React.FC = () => {
@@ -143,7 +65,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isEditable(e.target)) return;
+      if (isEditable(e.target) || (e.target instanceof Element && e.target.closest("dialog[open]"))) return;
       const s = useStore.getState();
       if (e.key === " ") {
         e.preventDefault();
@@ -183,11 +105,11 @@ export const App: React.FC = () => {
   const importJson = (file: File) => {
     file.text().then((text) => {
       try {
-        const p = JSON.parse(text) as ProjectData;
-        if (!p || !Array.isArray(p.tracks)) throw new Error("bad format");
+        const p = validateProjectData(JSON.parse(text));
         useStore.getState().setProject(p);
-      } catch {
-        window.alert(t("import.invalid"));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        window.alert(msg ? `${t("import.invalid")}\n${msg}` : t("import.invalid"));
       }
     });
   };
@@ -195,7 +117,7 @@ export const App: React.FC = () => {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="logo">ShotCraft <b>Workbench</b></span>
+        <span className="logo">ShotCraft <b>{t("app.workbench")}</b></span>
         <input
           className="project-name"
           value={project.name}
@@ -203,6 +125,11 @@ export const App: React.FC = () => {
           spellCheck={false}
         />
         <span style={{ flex: 1 }} />
+        {getInitialStorageWarning() && (
+          <span className="export-error" role="status" style={{ fontSize: 12 }}>
+            {getInitialStorageWarning()}
+          </span>
+        )}
         <button className="btn" disabled={!canUndo} onClick={undo} title={t("undo.title")}>
           {t("undo")}
         </button>
@@ -210,7 +137,7 @@ export const App: React.FC = () => {
           {t("redo")}
         </button>
         <span className="tl-sep" />
-        <ExportButton />
+        <ExportLibrary />
         <button className="btn" onClick={exportJson}>{t("exportJson")}</button>
         <button className="btn" onClick={() => fileRef.current?.click()}>{t("import")}</button>
         <button

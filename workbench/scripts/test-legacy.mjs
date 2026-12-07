@@ -42,6 +42,7 @@ const load = filename => {
     return null;
   };
   const localRequire = spec => {
+    if (spec === "./projMeta") return { PROJ_LIBRARY_ID: null };
     const base = resolve(spec);
     if (!base) return require(spec);
     const file = [base, base + ".ts", base + ".tsx", base + ".json"].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
@@ -63,6 +64,15 @@ const { buildCardRegistry } = load(path.join(wb, "src/cards/buildRegistry.ts"));
 const { useStore } = load(path.join(wb, "src/store.ts"));
 const { MainComposition } = load(path.join(wb, "src/preview/Composition.tsx"));
 
+const { canPlaceClip } = load(path.join(wb, "src/track-policy.ts"));
+const clipsById = (project) => project.tracks.flatMap(track => track.clips)
+  .sort((a, b) => a.id.localeCompare(b.id));
+
+function assertTypedMigration(actual, before) {
+  assert.deepEqual(clipsById(actual), clipsById(before));
+  assert.ok(actual.tracks.every(track => track.kind && track.clips.every(clip => canPlaceClip(track, clip))));
+}
+
 test("all 66 historical card IDs resolve, without returning to the motion library", () => {
   assert.equal(manifest.cards.length, 66);
   assert.equal(new Set(manifest.cards.map(c => c.stem)).size, 66);
@@ -80,7 +90,7 @@ test("all 66 historical card IDs resolve, without returning to the motion librar
 });
 
 test("old localStorage saves retain every clip and all timing/transform/property edits", () => {
-  assert.deepEqual(useStore.getState().project, oldProject);
+  assertTypedMigration(useStore.getState().project, oldProject);
   assert.equal(storage.get("shotcraft-workbench-project-v1"), JSON.stringify(oldProject));
 });
 
@@ -89,11 +99,11 @@ test("JSON import, undo and saving preserve retired clips without substitution",
   imported.name = "Imported old project";
   imported.tracks[0].clips[0].speed = 1.25;
   useStore.getState().setProject(imported);
-  assert.deepEqual(useStore.getState().project, imported);
+  assertTypedMigration(useStore.getState().project, imported);
   save();
-  assert.deepEqual(JSON.parse(storage.get("shotcraft-workbench-project-v1")), imported);
+  assertTypedMigration(JSON.parse(storage.get("shotcraft-workbench-project-v1")), imported);
   useStore.getState().undo();
-  assert.deepEqual(useStore.getState().project, oldProject);
+  assertTypedMigration(useStore.getState().project, oldProject);
 });
 
 test("the shared preview/export composition renders every retired clip instead of dropping it", () => {
@@ -104,6 +114,72 @@ test("the shared preview/export composition renders every retired clip instead o
     assert.equal(sequence.props.from, oldProject.tracks[0].clips[i].start);
     assert.equal(sequence.props.durationInFrames, oldProject.tracks[0].clips[i].duration);
   });
+
+  // Execute every retired card component via React renderToStaticMarkup to verify zero runtime crashes
+  const wbRequire = createRequire(path.join(wb, "package.json"));
+  const React = wbRequire("react");
+  const { renderToStaticMarkup } = wbRequire("react-dom/server");
+  const realRemotion = wbRequire("remotion");
+  const renderCache = new Map();
+  const loadForRender = (filename) => {
+    if (renderCache.has(filename)) return renderCache.get(filename).exports;
+    const mod = { exports: {} };
+    renderCache.set(filename, mod);
+    if (filename.endsWith(".json")) {
+      mod.exports = JSON.parse(fs.readFileSync(filename, "utf8"));
+      return mod.exports;
+    }
+    const req = createRequire(filename);
+    const localReq = (spec) => {
+      if (spec === "@remotion/motion-blur") {
+        const Passthrough = ({ children }) => React.createElement(React.Fragment, null, children);
+        return { Trail: Passthrough, CameraMotionBlur: Passthrough, Loop: Passthrough };
+      }
+      if (spec === "remotion") {
+        return {
+          ...realRemotion,
+          useCurrentFrame: () => 15,
+          useVideoConfig: () => ({ fps: 30, width: 1920, height: 1080, durationInFrames: 90, id: "legacy-test" }),
+          AbsoluteFill: ({ children, style, ...rest }) => React.createElement("div", { style, ...rest }, children),
+          Sequence: ({ children }) => React.createElement(React.Fragment, null, children),
+          Img: ({ src, ...rest }) => React.createElement("img", { src, ...rest }),
+          Audio: () => null,
+          Video: () => null,
+          OffthreadVideo: () => null,
+          staticFile: (p) => `/public/${p}`,
+          delayRender: () => 1,
+          continueRender: () => {},
+          getRemotionEnvironment: () => ({ isRendering: false, isStudio: false }),
+        };
+      }
+      if (spec.startsWith("@demos/")) return loadForRender(resolveFile(path.join(wb, "demosrc", spec.slice(7)), filename));
+      if (spec.startsWith(".")) return loadForRender(resolveFile(path.resolve(path.dirname(filename), spec), filename));
+      return req(spec);
+    };
+    const resolveFile = (base, from) => {
+      const f = [base, base + ".ts", base + ".tsx", base + ".json"].find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+      if (!f) throw new Error(`Cannot resolve ${base} from ${from}`);
+      return f;
+    };
+    const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    new Function("require", "module", "exports", "window", "document", code)(
+      localReq, mod, mod.exports, windowStub, documentStub,
+    );
+    return mod.exports;
+  };
+  let rendered = 0;
+  for (const card of manifest.cards) {
+    const file = path.join(wb, "demosrc/_legacy", card.path + ".tsx");
+    const mod = loadForRender(file);
+    const Comp = mod[card.stem];
+    assert.equal(typeof Comp, "function", `missing exported component ${card.stem}`);
+    const html = renderToStaticMarkup(React.createElement(Comp, {}));
+    assert.ok(typeof html === "string" && html.length > 0, `empty render for ${card.stem}`);
+    rendered++;
+  }
+  assert.equal(rendered, 66);
 });
 
 test("current definitions take precedence over compatibility IDs and duplicates", () => {
@@ -131,4 +207,83 @@ test("snapshot imports resolve locally and legacy textures use an isolated names
   assert.equal(fs.realpathSync(assets), fs.realpathSync(path.join(legacyDir, "_textures")));
   assert.ok(fs.existsSync(path.join(assets, "agent-stream.jpg")));
   assert.ok(!fs.readFileSync(path.join(wb, "src/mediaManifest.ts"), "utf8").includes("legacy-textures/"));
+});
+
+
+test("clip placement rejects mismatched tracks without writing history", () => {
+  const store = useStore.getState();
+  store.addTrack("sfx");
+  store.addTrack("sfx");
+  store.addTrack("caption");
+  store.addTrack("transition");
+  const { project, past } = useStore.getState();
+  const shot = project.tracks.find(track => track.kind === "shot");
+  const caption = project.tracks.find(track => track.kind === "caption");
+  const transition = project.tracks.find(track => track.kind === "transition");
+  const [sfx, secondSfx] = project.tracks.filter(track => track.kind === "sfx");
+  const sound = { props: { file: "audio/test.wav" } };
+
+  for (const invalid of [shot, caption, transition]) {
+    store.addClip("audio-clip", invalid.id, 50, sound);
+    assert.equal(useStore.getState().project, project);
+    assert.equal(useStore.getState().past, past);
+  }
+  store.addClip("audio-clip", sfx.id, 50, sound);
+  const id = useStore.getState().selectedClipId;
+  assert.ok(id);
+  assert.equal(store.moveClipToTrack(id, transition.id), false);
+  assert.ok(useStore.getState().project.tracks.find(track => track.id === sfx.id).clips.some(clip => clip.id === id));
+  assert.equal(store.moveClipToTrack(id, secondSfx.id), true);
+  assert.equal(useStore.getState().project.tracks.find(track => track.id === secondSfx.id).clips.find(clip => clip.id === id).start, 50);
+});
+
+test("shots and captions accept shared boundaries but reject new same-lane overlaps", () => {
+  const store = useStore.getState();
+  const { snapToLane } = load(path.join(wb, "src/track-policy.ts"));
+  for (const [kind, cardId] of [["shot", "video-clip"], ["caption", "inkpress-caption"]]) {
+    store.addTrack(kind);
+    const lane = useStore.getState().project.tracks[0].id;
+    store.addClip(cardId, lane, 10, { duration: 20 });
+    const first = useStore.getState().selectedClipId;
+    const before = useStore.getState();
+    const firstClip = before.project.tracks[0].clips[0];
+    const boundary = firstClip.start + firstClip.duration;
+    assert.equal(snapToLane(before.project.tracks[0], { start: boundary - 1, duration: firstClip.duration }, 3), boundary);
+    store.addClip(cardId, lane, boundary - 1, { duration: 20 });
+    assert.equal(useStore.getState().project, before.project);
+    store.addClip(cardId, lane, boundary, { duration: 20 });
+    const second = useStore.getState().selectedClipId;
+    const adjacent = useStore.getState();
+    assert.equal(adjacent.project.tracks[0].clips.length, 2);
+    assert.equal(store.moveClipToTrack(second, lane, boundary - 1), false);
+    store.updateClip(first, { duration: firstClip.duration + 1 });
+    store.duplicateClip(first);
+    assert.equal(useStore.getState().project, adjacent.project);
+    assert.equal(useStore.getState().past, adjacent.past);
+  }
+});
+
+test("colliding SFX reuse a free lane or create one without shifting frames", () => {
+  const store = useStore.getState();
+  store.setProject({ ...store.project, tracks: [] });
+  store.addTrack("sfx");
+  const first = useStore.getState().project.tracks[0].id;
+  store.addTrack("sfx");
+  const free = useStore.getState().project.tracks[0].id;
+  const sound = { props: { file: "audio/test.wav" }, duration: 30 };
+  store.addClip("audio-clip", first, 40, sound);
+  store.addClip("audio-clip", first, 42, sound);
+  let tracks = useStore.getState().project.tracks;
+  assert.equal(tracks.length, 2);
+  assert.equal(tracks.find((track) => track.id === free).clips[0].start, 42);
+  store.addClip("audio-clip", first, 84, sound);
+  const moving = useStore.getState().selectedClipId;
+  assert.equal(store.moveClipToTrack(moving, first, 43), true);
+  tracks = useStore.getState().project.tracks;
+  assert.equal(tracks.length, 3);
+  assert.equal(tracks.find((track) => track.id !== first && track.id !== free).clips[0].start, 43);
+  store.undo();
+  tracks = useStore.getState().project.tracks;
+  assert.equal(tracks.length, 2);
+  assert.equal(tracks.find((track) => track.id === first).clips.find((clip) => clip.id === moving).start, 84);
 });

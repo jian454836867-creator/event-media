@@ -1,0 +1,306 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { mediaToolEnv, validateNarrationProject } from "../../tools/narration/audio-assets.mjs";
+import { getFilm, resolveProjectPublicDir } from "./film-delivery.mjs";
+import { listTopics, readJson, topicsRoot, writeJson } from "./topics.mjs";
+
+const savedFile = (topic) => join(topic.dir, "定稿.json");
+const DEFAULT_RENDER_TIMEOUT_MS = 15 * 60 * 1000;
+
+function isValidProjectShape(project) {
+  return Boolean(
+    project
+    && Array.isArray(project.tracks)
+    && project.tracks.every((track) => Array.isArray(track?.clips))
+    && project.tracks.some((track) => !track.hidden && track.clips.length)
+    && [project.fps, project.width, project.height].every((n) => Number.isFinite(n) && n > 0),
+  );
+}
+
+function stripBgmTracks(project) {
+  return {
+    ...project,
+    tracks: (project.tracks ?? []).map((track) => {
+      if (track.kind === "bgm") return { ...track, hidden: true };
+      const clips = (track.clips ?? []).filter((clip) => clip.audioRole !== "bgm");
+      return { ...track, clips };
+    }),
+  };
+}
+
+export function saveFinal(wb, activeId, filmId, project, expectedSource) {
+  const film = filmId && activeId === filmId ? getFilm(wb, filmId) : null;
+  const topic = film && listTopics(wb).find(({ id }) => id === film.topicId);
+  if (!topic || !project?.source || !isValidProjectShape(project)) {
+    throw new Error("请先从成片库导入该选题，再保存定稿");
+  }
+  if (typeof expectedSource === "string" && expectedSource && project.source !== expectedSource) {
+    throw new Error("当前时间轴来源与已激活成片不一致，已拦截跨选题覆写");
+  }
+  const snapshot = { topicId: topic.id, filmId, savedAt: new Date().toISOString(), project };
+  writeJson(savedFile(topic), snapshot);
+  return snapshot;
+}
+
+function readFinal(wb, topic) {
+  const saved = readJson(savedFile(topic));
+  if (!saved || saved.topicId !== topic.id || typeof saved.savedAt !== "string") return null;
+  const film = getFilm(wb, saved.filmId);
+  if (film?.topicId !== topic.id || !saved.project?.tracks) return null;
+  return { saved, film, topic };
+}
+
+export function listFinals(wb) {
+  return listTopics(wb).flatMap((topic) => {
+    const final = readFinal(wb, topic);
+    return final ? [{ topicId: topic.id, title: final.film.title, savedAt: final.saved.savedAt }] : [];
+  }).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
+function renderAssets(wb, source, publicDir) {
+  mkdirSync(publicDir, { recursive: true });
+  const projectPublic = source ? resolveProjectPublicDir(source) : null;
+  const copy = (from, name) => {
+    const target = join(publicDir, name);
+    if (existsSync(from) && !existsSync(target)) {
+      mkdirSync(dirname(target), { recursive: true });
+      cpSync(from, target, { recursive: true, dereference: true });
+    }
+  };
+  if (projectPublic && existsSync(projectPublic)) {
+    cpSync(projectPublic, publicDir, { recursive: true, dereference: true });
+  }
+  copy(join(wb, "..", "assets/audio/bgm"), "bgmlib");
+  copy(join(wb, "..", "demos/_legacy/_textures"), "legacy-textures");
+  if (!existsSync(join(publicDir, "textures", "live"))) {
+    copy(join(wb, "..", "demos/_textures"), "textures/live");
+  }
+}
+
+function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, state, timeoutMs) {
+  return new Promise((resolve) => {
+    const tail = [];
+    let settled = false;
+    let timer = null;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      state.activeChild = null;
+      resolve(err);
+    };
+    const onChunk = (chunk) => {
+      const lines = String(chunk).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+      for (const line of lines) {
+        tail.push(line);
+        if (tail.length > 30) tail.shift();
+        job.lastLine = line;
+        const matches = [...line.matchAll(/Rendered\s+(\d+)\/(\d+)/g)];
+        const last = matches[matches.length - 1];
+        if (last && Number(last[2])) job.progress = Math.min(1, Number(last[1]) / Number(last[2]));
+      }
+    };
+    try {
+      const env = { ...mediaToolEnv(process.env) };
+      if (srcDir) env.SHOTCRAFT_RENDER_SOURCE_DIR = srcDir;
+      const child = launch(process.execPath, [
+        join(wb, "node_modules", "@remotion", "cli", "remotion-cli.js"),
+        "render", "src/remotion/index.ts", "Main", temporary, `--props=${propsFile}`, `--public-dir=${publicDir}`,
+      ], { cwd: wb, env });
+      state.activeChild = child;
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          try { child.kill("SIGTERM"); } catch { /* ignore */ }
+          finish({
+            code: "renderFailed",
+            details: `渲染超时（超过 ${Math.round(timeoutMs / 1000)}s），已自动终止`,
+            ...(tail.length ? { logTail: [...tail] } : {}),
+          });
+        }, timeoutMs);
+        timer.unref?.();
+      }
+      child.stdout?.on("data", onChunk);
+      child.stderr?.on("data", onChunk);
+      child.once("error", (error) => finish({ code: "spawnFailed", details: error.message, ...(tail.length ? { logTail: [...tail] } : {}) }));
+      child.once("close", (code, signal) => {
+        if (state.cancelled) {
+          return finish({ code: "renderFailed", details: "渲染任务已取消", ...(tail.length ? { logTail: [...tail] } : {}) });
+        }
+        if (code === 0) return finish(null);
+        const detail = tail.find((line) => line.includes("Error")) || job.lastLine
+          || (signal ? `Remotion terminated by ${signal}` : `Remotion exited with code ${code}`);
+        return finish({ code: "renderFailed", details: detail, ...(tail.length ? { logTail: [...tail] } : {}) });
+      });
+    } catch (error) {
+      finish({ code: "spawnFailed", details: error.message, logTail: [...tail] });
+    }
+  });
+}
+
+async function renderJob(wb, target, job, launch, state, timeoutMs) {
+  const { srcDir, project, outputDir, prefix, workRoot, noBgm } = target;
+  let workDir;
+  try {
+    mkdirSync(workRoot, { recursive: true });
+    workDir = mkdtempSync(join(workRoot, ".render-"));
+    state.activeWorkDir = workDir;
+    const publicDir = join(workDir, "public");
+    try {
+      renderAssets(wb, srcDir, publicDir);
+    } catch (error) {
+      return { code: "syncFailed", details: error.message };
+    }
+    const effectiveProject = noBgm ? stripBgmTracks(project) : project;
+    try {
+      validateNarrationProject(effectiveProject, publicDir);
+    } catch (error) {
+      return { code: "invalidProject", details: error.message };
+    }
+    const propsFile = join(workDir, "props.json");
+    writeFileSync(propsFile, JSON.stringify({ project: effectiveProject, renderExact: true }));
+    const temporary = join(workDir, "render.mp4");
+    const error = await runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, state, timeoutMs);
+    if (error) return error;
+    mkdirSync(outputDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const suffix = noBgm ? "-nobgm" : "";
+    const filename = `${prefix}-${stamp}-${job.id.slice(0, 8)}${suffix}.mp4`;
+    const finalPath = join(outputDir, filename);
+    renameSync(temporary, finalPath);
+    job.output = filename;
+    job.outputPath = finalPath;
+    return null;
+  } catch (error) {
+    return { code: "renderFailed", details: error.message };
+  } finally {
+    if (workDir) rmSync(workDir, { recursive: true, force: true });
+    if (state.activeWorkDir === workDir) state.activeWorkDir = null;
+  }
+}
+
+export function createRenderQueue(wb, launch = spawn, options = {}) {
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_RENDER_TIMEOUT_MS;
+  let batch = null;
+  const state = { activeChild: null, activeWorkDir: null, cancelled: false };
+  const isRunning = () => Boolean(batch?.running);
+
+  const cleanup = () => {
+    state.cancelled = true;
+    if (state.activeChild) {
+      try { state.activeChild.kill("SIGTERM"); } catch { /* ignore */ }
+      state.activeChild = null;
+    }
+    if (state.activeWorkDir) {
+      try { rmSync(state.activeWorkDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      state.activeWorkDir = null;
+    }
+  };
+  if (!options.skipProcessHooks) {
+    process.once("SIGINT", cleanup);
+    process.once("SIGTERM", cleanup);
+    process.once("exit", cleanup);
+  }
+
+  const runBatch = (targets) => {
+    state.cancelled = false;
+    const runningBatch = {
+      running: true,
+      jobs: targets.map((item) => ({
+        id: randomUUID(),
+        topicId: item.topicId,
+        title: item.title,
+        savedAt: item.savedAt,
+        status: "queued",
+        progress: 0,
+      })),
+    };
+    batch = runningBatch;
+    void (async () => {
+      try {
+        for (const [index, target] of targets.entries()) {
+          const job = runningBatch.jobs[index];
+          if (state.cancelled) {
+            job.status = "error";
+            job.error = { code: "renderFailed", details: "渲染任务已取消" };
+            continue;
+          }
+          job.status = "running";
+          const error = await renderJob(wb, target, job, launch, state, timeoutMs)
+            .catch((err) => ({ code: "renderFailed", details: err.message }));
+          job.status = error ? "error" : "done";
+          if (error) job.error = error;
+          else job.progress = 1;
+        }
+      } finally {
+        runningBatch.running = false;
+      }
+    })();
+    return runningBatch;
+  };
+
+  return {
+    isRunning,
+    status: () => batch,
+    cancel() {
+      if (!isRunning()) return false;
+      state.cancelled = true;
+      if (state.activeChild) {
+        try { state.activeChild.kill("SIGTERM"); } catch { /* ignore */ }
+      }
+      return true;
+    },
+    start(ids, opts = {}) {
+      if (isRunning()) throw new Error("渲染队列正在运行");
+      if (!Array.isArray(ids) || !ids.length || ids.length > 200 || new Set(ids).size !== ids.length) {
+        throw new Error("请选择至少一个不同的已保存选题");
+      }
+      const topics = new Map(listTopics(wb).map((topic) => [topic.id, topic]));
+      const finals = ids.map((id) => {
+        const topic = topics.get(id);
+        const final = topic && readFinal(wb, topic);
+        if (!final) throw new Error(`选题没有可用定稿：${id}`);
+        return final;
+      });
+      const includeNoBgm = Boolean(opts?.includeNoBgm);
+      const targets = finals.flatMap(({ film, topic, saved }) => {
+        const base = {
+          topicId: topic.id,
+          title: film.title,
+          savedAt: saved.savedAt,
+          srcDir: film.srcDir,
+          project: saved.project,
+          outputDir: join(topic.dir, "成片"),
+          workRoot: topic.dir,
+          prefix: topic.id.replace(/:/g, "-"),
+          noBgm: false,
+        };
+        if (!includeNoBgm) return [base];
+        return [base, { ...base, title: `${film.title}（无BGM）`, noBgm: true }];
+      });
+      return runBatch(targets);
+    },
+    startDirect(project, opts = {}) {
+      if (isRunning()) throw new Error("渲染队列正在运行");
+      if (!isValidProjectShape(project)) throw new Error("当前时间轴为空或格式无效，无法直接渲染");
+      let srcDir = null;
+      try { srcDir = realpathSync(join(wb, "proj")); } catch { srcDir = null; }
+      const safeName = String(project.name || "direct-export").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60) || "direct-export";
+      const directRoot = join(topicsRoot(wb), "直出成片");
+      const nowIso = new Date().toISOString();
+      const base = {
+        topicId: "直出成片",
+        title: project.name || "当前时间轴",
+        savedAt: nowIso,
+        srcDir,
+        project,
+        outputDir: directRoot,
+        workRoot: directRoot,
+        prefix: safeName,
+        noBgm: Boolean(opts?.noBgm),
+      };
+      return runBatch([base]);
+    },
+  };
+}

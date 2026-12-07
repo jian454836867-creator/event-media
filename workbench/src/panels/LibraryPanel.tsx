@@ -6,11 +6,12 @@ import { themedProps } from '../theme';
 import { CARD_LIST } from "../cards/registry";
 import { DEMO_CATEGORIES } from "../cards/demoCards";
 import { MANIFEST } from "../cards/projectCards";
-import { importProject, useStore } from "../store";
+import { useStore } from "../store";
 import { sfxUsage } from "../projectImport";
 import { BGM_LIB, MEDIA_ITEMS } from "../mediaManifest";
-import { PROJ_DIR, PROJ_HAS_MANIFEST, PROJ_LINKED } from "../projMeta";
+import { PROJ_HAS_MANIFEST, PROJ_LINKED } from "../projMeta";
 import { setDragPayload } from "../dnd";
+import { FilmLibrary } from "./FilmLibrary";
 import { ThemePanel } from './ThemePanel';
 import { cardName, cardSummary, useT, useTx } from "../i18n";
 
@@ -154,7 +155,7 @@ export const LibraryPanel: React.FC = () => {
   const t = useT();
   const tx = useTx();
   const setPreview = useStore((s) => s.setPreview);
-  const [tab, setTab] = useState<TabId>(PROJ_LINKED ? "media" : "cards");
+  const [tab, setTab] = useState<TabId>("media");
   // 折叠分组默认收起，点击标题展开
   const [openCats, setOpenCats] = useState<Set<string>>(new Set());
   const toggleCat = (cat: string) =>
@@ -248,8 +249,14 @@ export const LibraryPanel: React.FC = () => {
     .map((cat) => ({ cat, cards: motionCards.filter((c) => c.category === cat) }))
     .filter((g) => g.cards.length > 0);
 
-  const audioPayload = (file: string, label: string, volume: number, duration: number) =>
-    ({ cardId: "audio-clip", props: { file, volume }, label, duration }) as const;
+  const audioPayload = (file: string, label: string, volume: number, duration: number, audioRole?: "bgm" | "voiceover") =>
+    ({ cardId: "audio-clip", props: { file, volume }, label, duration, audioRole }) as const;
+  const inferAudioRole = (file: string): "bgm" | "voiceover" | undefined => {
+    const lower = file.toLowerCase();
+    if (lower.startsWith("narration/") || lower.includes("/narration/")) return "voiceover";
+    if (lower.startsWith("bgmlib/") || lower.includes("bgm")) return "bgm";
+    return undefined;
+  };
 
   return (
     <div className="library">
@@ -273,18 +280,12 @@ export const LibraryPanel: React.FC = () => {
         {tab === 'themes' && <ThemePanel />}
         {tab === "media" && (
           <>
-            {MANIFEST ? (
-              <button
-                className="btn wide"
-                title={t("lib.importFilm.title", { dir: PROJ_DIR })}
-                onClick={() => importProject()}
-              >
-                {t("lib.importFilm", { name: MANIFEST.name })}
-              </button>
-            ) : (
-              <div className="lib-cat" style={{ whiteSpace: "normal", lineHeight: 1.5 }}>
-                {PROJ_LINKED ? t("lib.linkedNoManifest", { dir: PROJ_DIR }) : t("lib.notLinked")}
-              </div>
+            <FilmLibrary />
+
+            {projectCards.length === 0 && (
+              <p className="dim" style={{ padding: "8px 10px", fontSize: 12, lineHeight: 1.5 }}>
+                当前未接入带 <code>src/workbench.ts</code> 的成片工程。可运行 <code>node workbench/scripts/open.mjs &lt;工程目录&gt; --deliver</code> 归档至成片库，或直接从「动效」/「音效」拖拽搭片。
+              </p>
             )}
 
             {projectCards.length > 0 && (
@@ -363,7 +364,7 @@ export const LibraryPanel: React.FC = () => {
                     name={m.name}
                     meta={usage.has(m.file) ? t("lib.usedIn", { n: usage.get(m.file) ?? 0 }) : t("lib.unused")}
                     onClick={() => setPreview({ kind: "audio", file: m.file, label: m.name })}
-                    payload={audioPayload(m.file, m.name.replace(/\.[^.]+$/, ""), 0.4, 90)}
+                    payload={audioPayload(m.file, m.name.replace(/\.[^.]+$/, ""), inferAudioRole(m.file) === "voiceover" ? 1 : 0.4, 90, inferAudioRole(m.file))}
                   />
                 ))}
               </Group>
@@ -376,7 +377,7 @@ export const LibraryPanel: React.FC = () => {
                     dot="#bf5af2"
                     name={b.name}
                     onClick={() => setPreview({ kind: "audio", file: b.file, label: b.name })}
-                    payload={audioPayload(b.file, b.name, 0.35, 900)}
+                    payload={audioPayload(b.file, b.name, 0.35, 900, "bgm")}
                   />
                 ))}
               </Group>

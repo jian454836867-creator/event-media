@@ -5,16 +5,15 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { Config } from "@remotion/cli/config";
 
-const proj = path.resolve(
-  process.cwd(),
-  existsSync(path.resolve(process.cwd(), "proj", "workbench.ts")) ? "proj" : "proj-stub",
-);
+const linked = ["workbench.ts", "workbench.tsx"].some((name) => existsSync(path.resolve("proj", name)));
+const proj = process.env.SHOTCRAFT_RENDER_SOURCE_DIR ?? path.resolve(linked ? "proj" : "proj-stub");
 
 Config.overrideWebpackConfig((c) => ({
   ...c,
   resolve: {
     ...c.resolve,
     symlinks: false,
+    modules: [path.resolve("node_modules"), ...(c.resolve?.modules ?? ["node_modules"])],
     alias: {
       ...(c.resolve?.alias ?? {}),
       "@proj": proj,

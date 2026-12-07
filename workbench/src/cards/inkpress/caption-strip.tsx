@@ -27,8 +27,10 @@ const CaptionStrip: React.FC<Props> = ({
   duration = 60,
 }) => {
   const frame = useCurrentFrame();
-  const inT = interpolate(frame, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const outT = interpolate(frame, [duration - 8, duration], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const safeDur = Math.max(1, duration);
+  const fade = Math.min(8, safeDur / 2);
+  const inT = interpolate(frame, [0, fade], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const outT = interpolate(frame, [safeDur - fade, safeDur], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
       <div
@@ -61,6 +63,7 @@ export const captionStripCard: CardDef = {
   id: "inkpress-caption",
   name: "解说字幕条",
   category: "工作台",
+  trackKind: "caption",
   durationInFrames: 60,
   accent: "#34c759",
   durationProp: "duration",
@@ -69,7 +72,7 @@ export const captionStripCard: CardDef = {
   schema: [
     { type: "text", key: "text", label: "文案", default: "SEARCH · FILTER · OPEN" },
     { type: "slider", key: "bottom", label: "底距", default: 72, min: 20, max: 400, step: 2, unit: "px" },
-    { type: "slider", key: "fontSize", label: "字号", default: 22, min: 14, max: 48, step: 1, unit: "px" },
+    { type: "slider", key: "fontSize", label: "字号", default: 22, min: 14, max: 72, step: 1, unit: "px" },
     { type: "color", key: "color", label: "文字色", default: "#615c54" },
     { type: "color", key: "accent", label: "方点色", default: "#b5651d" },
     { type: "boolean", key: "uppercase", label: "全大写", default: true },

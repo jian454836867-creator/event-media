@@ -8,6 +8,7 @@ export const LEGACY_CARDS: CardDef[] = LEGACY_DEMO_MODULES.map((m) => ({
   name: m.name,
   nameEn: m.nameEn,
   category: m.category,
+  trackKind: m.category.includes("转场") ? "transition" : "shot",
   durationInFrames: m.duration,
   component: m.component,
   schema: [],

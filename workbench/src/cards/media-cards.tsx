@@ -84,7 +84,7 @@ export const imageClipCard: CardDef = {
 };
 
 /** 音频卡（BGM / 音效通用）：裁入=trimBefore、变速=playbackRate，裁剪变速不哑音 */
-const AudioClip: React.FC<{ file?: string; volume?: number; inOffset?: number; speed?: number }> =
+const AudioClip: React.FC<{ file?: string; volume?: number | ((frame: number) => number); inOffset?: number; speed?: number }> =
   ({ file = "", volume = 1, inOffset = 0, speed = 1 }) => {
     if (!file) return null;
     return (

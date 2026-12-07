@@ -4,6 +4,9 @@ dist/
 exports/
 .render-public/
 .dev.pid
+.film-delivery.json
+.film-library/
+.proj-*
 .dev.log
 .public-copies.json
 

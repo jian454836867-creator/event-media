@@ -26,7 +26,8 @@ export const Ruler: React.FC<{ durationFrames: number; contentW: number }> = ({
   const scrub = (clientX: number) => {
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return;
-    const frame = Math.max(0, Math.round((clientX - rect.left) / ppf));
+    const maxFrame = Math.max(0, durationFrames - 1);
+    const frame = Math.min(maxFrame, Math.max(0, Math.round((clientX - rect.left) / ppf)));
     seekTo(frame);
     setPlayhead(frame);
   };
@@ -35,9 +36,14 @@ export const Ruler: React.FC<{ durationFrames: number; contentW: number }> = ({
     if (e.button !== 0) return;
     scrub(e.clientX);
     const onMove = (ev: PointerEvent) => scrub(ev.clientX);
-    const onUp = () => window.removeEventListener("pointermove", onMove);
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+    };
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp, { once: true });
+    window.addEventListener("pointerup", cleanup, { once: true });
+    window.addEventListener("pointercancel", cleanup, { once: true });
   };
 
   const fmt = (sec: number) =>

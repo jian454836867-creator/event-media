@@ -1,28 +1,33 @@
 import { create } from "zustand";
-import type { ClipData, ProjectData, TrackData } from "./types";
+import type { ClipData, ProjectData, TrackData, TrackKind } from "./types";
 import { uid } from "./types";
 import { CARDS } from "./cards/registry";
 import { clipDefaultsFor } from "./cards/types";
 import { demoProject } from "./demoProject";
 import { MANIFEST } from "./cards/projectCards";
 import { manifestKey } from "./cards/manifest";
-import { buildProjectFromManifest } from "./projectImport";
+import { buildProjectFromManifest, validateProjectData } from "./projectImport";
 import { upgradeLegacyTheme } from './theme';
 import { t } from "./i18n";
+import { canPlaceClip, locksOverlap, restoreTrackKinds, trackForTiming, TRACK_KINDS, TRACK_LABELS } from "./track-policy";
+import { playerRef, seekTo } from "./playerRef";
+import { PROJ_LIBRARY_ID } from "./projMeta";
 
 export { projectDuration } from "./types";
 
-const STORAGE_KEY = "shotcraft-workbench-project-v1";
+const STORAGE_KEY = "shotcraft-workbench-project-v1" + (PROJ_LIBRARY_ID ? `:${PROJ_LIBRARY_ID}` : "");
 
+let initialStorageWarning = "";
+export const getInitialStorageWarning = () => initialStorageWarning;
 const loadSaved = (): ProjectData | null => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const p = JSON.parse(raw) as ProjectData;
-      if (p && Array.isArray(p.tracks)) return p;
+      return validateProjectData(JSON.parse(raw));
     }
-  } catch {
-    /* 损坏的存档直接回退 */
+  } catch (err) {
+    initialStorageWarning = `本地缓存存档损坏，已回退默认工程（${err instanceof Error ? err.message : "格式无效"}）`;
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
   }
   return null;
 };
@@ -34,9 +39,10 @@ const loadSaved = (): ProjectData | null => {
  *  - 否则读存档；没有存档时用演示工程 */
 const loadInitial = (): { project: ProjectData; past: ProjectData[]; imported: boolean } => {
   const raw = loadSaved();
-  const saved = raw ? upgradeLegacyTheme(raw, MANIFEST, CARDS) : null;
+  const saved = raw ? restoreTrackKinds(upgradeLegacyTheme(raw, MANIFEST, CARDS)) : null;
   const params = new URLSearchParams(window.location.search);
-  if (params.get("import") === "project" && MANIFEST) {
+  const film = params.get("film");
+  if (params.get("import") === "project" && MANIFEST && (!film || film === PROJ_LIBRARY_ID)) {
     window.history.replaceState(null, "", window.location.pathname);
     if (saved?.source !== manifestKey(MANIFEST))
       return { project: buildProjectFromManifest(MANIFEST), past: saved ? [saved] : [], imported: true };
@@ -88,7 +94,7 @@ interface WorkbenchState {
   setZoom: (pxPerFrame: number) => void;
   setPreview: (p: PreviewItem) => void;
 
-  addTrack: () => void;
+  addTrack: (kind: TrackKind) => void;
   removeTrack: (trackId: string) => void;
   toggleTrackHidden: (trackId: string) => void;
   /** 拖拽排序：把轨道移到插入位 toIndex（按原数组下标：0 = 最上层，tracks.length = 最下层） */
@@ -98,14 +104,14 @@ interface WorkbenchState {
     cardId: string,
     trackId?: string,
     at?: number,
-    extra?: { props?: Record<string, unknown>; label?: string; duration?: number },
+    extra?: { props?: Record<string, unknown>; label?: string; duration?: number; audioRole?: ClipData["audioRole"] },
   ) => void;
   updateClip: (clipId: string, patch: Partial<ClipData>) => void;
   updateClipProps: (clipId: string, propPatch: Record<string, unknown>) => void;
   removeClip: (clipId: string) => void;
   splitClip: (clipId: string, atFrame: number) => void;
   duplicateClip: (clipId: string) => void;
-  moveClipToTrack: (clipId: string, trackId: string) => void;
+  moveClipToTrack: (clipId: string, trackId: string, start?: number) => boolean;
 }
 
 const mutateProject = (
@@ -115,6 +121,23 @@ const mutateProject = (
   const draft = clone(project);
   fn(draft);
   return draft;
+};
+
+const emptyTrack = (tracks: TrackData[], kind: TrackKind): TrackData => {
+  const label = t(TRACK_LABELS[kind]);
+  let name = label;
+  for (let i = 2; tracks.some((track) => track.name === name); i++) name = `${label} ${i}`;
+  return { id: uid("track"), name, kind, clips: [] };
+};
+
+const placementLane = (
+  draft: ProjectData, target: TrackData, placement: TrackData | "new-sfx",
+): TrackData => {
+  if (placement !== "new-sfx") return draft.tracks.find((track) => track.id === placement.id)!;
+  const track = { ...emptyTrack(draft.tracks, "sfx"), hidden: target.hidden };
+  const index = draft.tracks.findIndex((lane) => lane.id === target.id);
+  draft.tracks.splice(index + 1, 0, track);
+  return track;
 };
 
 export const useStore = create<WorkbenchState>((set, get) => ({
@@ -156,7 +179,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
 
   setProject: (p) => {
     get().commit();
-    set({ project: upgradeLegacyTheme(p, MANIFEST, CARDS), selectedClipId: null });
+    set({ project: restoreTrackKinds(upgradeLegacyTheme(p, MANIFEST, CARDS)), selectedClipId: null });
   },
   setThemeColors: (themeColors) =>
     set((s) => ({ project: { ...s.project, themeColors }, previewItem: null })),
@@ -167,11 +190,12 @@ export const useStore = create<WorkbenchState>((set, get) => ({
     set({ pxPerFrame: Math.min(10, Math.max(0.3, pxPerFrame)) }),
   setPreview: (p) => set({ previewItem: p }),
 
-  addTrack: () => {
+  addTrack: (kind) => {
+    if (!TRACK_KINDS.includes(kind)) return;
     get().commit();
     set((s) => ({
       project: mutateProject(s.project, (d) => {
-        d.tracks.unshift({ id: uid("track"), name: t("track.new", { n: d.tracks.length + 1 }), clips: [] });
+        d.tracks.unshift(emptyTrack(d.tracks, kind));
       }),
     }));
   },
@@ -214,49 +238,61 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   addClip: (cardId, trackId, at, extra) => {
     const card = CARDS[cardId];
     if (!card) return;
+    const { project, playhead } = get();
+    const input = { cardId, props: extra?.props ?? {}, audioRole: extra?.audioRole };
+    const { duration, speed } = clipDefaultsFor(card, project.fps, extra?.duration);
+    const start = Math.max(0, Math.round(at ?? playhead));
+    const target = trackId
+      ? project.tracks.find((track) => track.id === trackId)
+      : project.tracks.find((track) => canPlaceClip(track, input) && trackForTiming(project.tracks, track, { start, duration }));
+    if (!target || !canPlaceClip(target, input)) return;
+    const placement = trackForTiming(project.tracks, target, { start, duration });
+    if (!placement) return;
     get().commit();
-    const newId = uid("clip");
-    set((s) => ({
-      project: mutateProject(s.project, (d) => {
-        const track =
-          d.tracks.find((t) => t.id === trackId) ?? d.tracks[d.tracks.length - 1];
-        if (!track) return;
-        // 卡片按自己的 sourceFps 编排（卡片库 30、成片单元 = 清单 fps）；工程 fps 不同时换算时长 +
-        // 反向变速，播放速度不变；媒体卡（realtime）只换算时长、不变速。
-        // 拖拽负载里的 duration（素材库给视频 / 音频的默认长度）与 durationInFrames 同口径，一并换算
-        const { duration, speed } = clipDefaultsFor(card, d.fps, extra?.duration);
-        track.clips.push({
-          id: newId,
-          cardId,
-          start: Math.max(0, Math.round(at ?? s.playhead)),
-          duration,
-          inOffset: 0,
-          speed,
-          opacity: 1,
-          scale: 1,
-          x: 0,
-          y: 0,
-          props: extra?.props ?? {},
-          label: extra?.label,
-        });
-      }),
-      selectedClipId: newId,
-    }));
+    const clip: ClipData = {
+      id: uid("clip"), cardId, props: input.props, start, duration, inOffset: 0, speed,
+      ...(input.audioRole ? { audioRole: input.audioRole } : {}),
+      opacity: 1, scale: 1, x: 0, y: 0, label: extra?.label,
+    };
+    set({
+      project: mutateProject(project, (draft) => placementLane(draft, target, placement).clips.push(clip)),
+      selectedClipId: clip.id,
+    });
   },
 
-  updateClip: (clipId, patch) =>
-    set((s) => ({
-      project: mutateProject(s.project, (d) => {
-        const hit = findClip(d, clipId);
-        if (hit) Object.assign(hit.clip, patch);
-      }),
-    })),
+  updateClip: (clipId, patch) => {
+    const { project } = get();
+    const hit = findClip(project, clipId);
+    if (!hit) return;
+    const { track, clip } = hit;
+    const next = { ...clip, ...patch };
+    if ((patch.cardId !== undefined || patch.audioRole !== undefined || patch.props !== undefined)
+      && !canPlaceClip(track, next)) return;
+    const timingChanged = next.start !== clip.start || next.duration !== clip.duration;
+    if (timingChanged && (!Number.isFinite(next.start) || next.start < 0
+      || !Number.isFinite(next.duration) || next.duration <= 0)) return;
+    // An older clip that already overlaps can still be shortened without adding any overlap.
+    const reducesOldRange = locksOverlap(track) && next.start >= clip.start
+      && next.start + next.duration <= clip.start + clip.duration;
+    const placement = timingChanged && !reducesOldRange ? trackForTiming(project.tracks, track, next) : track;
+    if (!placement) return;
+    set({ project: mutateProject(project, (draft) => {
+      const source = findClip(draft, clipId)!;
+      Object.assign(source.clip, patch);
+      if (placement !== track) {
+        source.track.clips = source.track.clips.filter((item) => item.id !== clipId);
+        placementLane(draft, track, placement).clips.push(source.clip);
+      }
+    }) });
+  },
 
   updateClipProps: (clipId, propPatch) =>
     set((s) => ({
       project: mutateProject(s.project, (d) => {
         const hit = findClip(d, clipId);
-        if (hit) hit.clip.props = { ...hit.clip.props, ...propPatch };
+        if (!hit) return;
+        const props = { ...hit.clip.props, ...propPatch };
+        if (propPatch.file === undefined || canPlaceClip(hit.track, { ...hit.clip, props })) hit.clip.props = props;
       }),
     })),
 
@@ -299,35 +335,43 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   },
 
   duplicateClip: (clipId) => {
-    const hit = findClip(get().project, clipId);
+    const { project } = get();
+    const hit = findClip(project, clipId);
     if (!hit) return;
+    const { clip, track } = hit;
+    const start = clip.start + clip.duration;
+    const placement = trackForTiming(project.tracks, track, { start, duration: clip.duration });
+    if (!placement) return;
     get().commit();
-    const newId = uid("clip");
-    set((s) => ({
-      project: mutateProject(s.project, (d) => {
-        const h = findClip(d, clipId);
-        if (!h) return;
-        const copy: ClipData = {
-          ...clone(h.clip),
-          id: newId,
-          start: h.clip.start + h.clip.duration,
-        };
-        h.track.clips.push(copy);
-      }),
-      selectedClipId: newId,
-    }));
+    const copy = { ...clone(clip), id: uid("clip"), start };
+    set({
+      project: mutateProject(project, (draft) => placementLane(draft, track, placement).clips.push(copy)),
+      selectedClipId: copy.id,
+    });
   },
 
-  moveClipToTrack: (clipId, trackId) =>
-    set((s) => ({
-      project: mutateProject(s.project, (d) => {
-        const hit = findClip(d, clipId);
-        const target = d.tracks.find((t) => t.id === trackId);
-        if (!hit || !target || hit.track.id === trackId) return;
-        hit.track.clips = hit.track.clips.filter((c) => c.id !== clipId);
-        target.clips.push(hit.clip);
-      }),
-    })),
+  moveClipToTrack: (clipId, trackId, start) => {
+    const { project } = get();
+    const hit = findClip(project, clipId);
+    const target = project.tracks.find((track) => track.id === trackId);
+    if (!hit || !target || !canPlaceClip(target, hit.clip)) return false;
+    const nextStart = start === undefined ? hit.clip.start : Math.max(0, Math.round(start));
+    if (!Number.isFinite(nextStart)) return false;
+    if (hit.track === target && hit.clip.start === nextStart) return true;
+    const placement = trackForTiming(project.tracks, target, { ...hit.clip, start: nextStart });
+    if (!placement) return false;
+    if (hit.track === placement && hit.clip.start === nextStart) return true;
+    get().commit();
+    set({ project: mutateProject(project, (draft) => {
+      const source = findClip(draft, clipId)!;
+      source.clip.start = nextStart;
+      if (placement !== hit.track) {
+        source.track.clips = source.track.clips.filter((clip) => clip.id !== clipId);
+        placementLane(draft, target, placement).clips.push(source.clip);
+      }
+    }) });
+    return true;
+  },
 }));
 
 // —— 自动保存：每次改动 800ms 防抖落 localStorage；关页/切后台时立即落盘 ——
@@ -336,8 +380,8 @@ const flushSave = () => {
   clearTimeout(saveTimer);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(useStore.getState().project));
-  } catch {
-    /* 存储满/隐私模式：忽略 */
+  } catch (err) {
+    console.warn("[workbench] localStorage 自动保存失败（可能已满或处于隐私模式）:", err);
   }
 };
 useStore.subscribe((s, prev) => {
@@ -356,8 +400,20 @@ export const resetProject = () => {
   useStore.getState().setProject(demoProject());
 };
 
-/** 按已链接成片工程的清单重新导入（一步撤销） */
+/** 用成片清单替换时间轴，旧工程保留为一个撤销步骤。 */
 export const importProject = () => {
   if (!MANIFEST) return;
-  useStore.getState().setProject(buildProjectFromManifest(MANIFEST));
+  const project = buildProjectFromManifest(MANIFEST);
+  playerRef.current?.pause();
+  seekTo(0);
+  useStore.setState((state) => ({
+    project,
+    past: [...state.past.slice(-49), clone(state.project)],
+    future: [],
+    selectedClipId: null,
+    previewItem: null,
+    playhead: 0,
+    playing: false,
+  }));
+  flushSave();
 };

@@ -18,11 +18,13 @@ export const demoProject = (): ProjectData => {
       {
         id: uid("track"),
         name: t("track.captions"),
+        kind: "caption",
         clips: [clip("inkpress-caption", 70, 60, { text: "HIT COUNTER · COMBO" })],
       },
       {
         id: uid("track"),
         name: t("track.shots"),
+        kind: "shot",
         clips: [
           clip("inkpress-title-card", 0, 55, { text: "Every shot, *tuned* in one place." }),
           clip("demo:HitCounter", 55, 176),
@@ -33,6 +35,7 @@ export const demoProject = (): ProjectData => {
       {
         id: uid("track"),
         name: t("track.background"),
+        kind: "background",
         clips: [clip("bg-paper", 0, 412)],
       },
     ],

@@ -39,9 +39,12 @@ export type ManifestAudio = {
   src: string;
   volume: number;
   label?: string;
+  voiceLevels?: number[];
 };
 
 export type WorkbenchManifest = {
+  /** Optional narration plan attached by withNarration() for native/parity composition wrapping. */
+  narrationPlan?: unknown;
   /** Optional visual presets. Existing manifests require no changes. */
   themes?: ManifestTheme[];
   defaultTheme?: string;
@@ -66,6 +69,8 @@ export type WorkbenchManifest = {
   captions?: ManifestUnit[];
   /** 全片常驻叠加层（网格 / 暗角 / 水印…） */
   overlays?: ManifestUnit[];
+  /** 已合成旁白。起点和时长从锁定的分镜读取，单位是工程帧。 */
+  voiceover?: (ManifestAudio & { duration: number })[];
   sfx?: ManifestAudio[];
   bgm?: ManifestAudio[];
   /** 叠加各层的 z 序（从上到下）；缺省 transitions > captions > overlays，与 Ink Press 模板一致 */
@@ -141,11 +146,12 @@ const canonical = (m: WorkbenchManifest): string => {
       (u.component as { displayName?: string }).displayName ?? "", JSON.stringify(u.props ?? {}),
       ...(u.themeKey ? [u.themeKey] : []),
     ].join("|");
-  const audio = (kind: string, a: ManifestAudio) => [kind, a.from, a.duration ?? "", a.src, a.volume, a.label ?? ""].join("|");
+  const audio = (kind: string, a: ManifestAudio) => [kind, a.from, a.duration ?? "", a.src, a.volume, a.label ?? "", ...(a.voiceLevels ? [JSON.stringify(a.voiceLevels)] : [])].join("|");
   return [
     m.name, m.fps, m.width, m.height, m.total, m.background ?? "", (m.order ?? []).join(","),
     ...(m.themes ? [JSON.stringify(m.themes), m.defaultTheme ?? '', m.themeProp ?? ''] : []),
     ...UNIT_KINDS.flatMap((kind) => unitsOf(m, kind).map(unit)),
+    ...(m.voiceover ?? []).map((a) => audio("voiceover", a)),
     ...(m.sfx ?? []).map((a) => audio("sfx", a)),
     ...(m.bgm ?? []).map((a) => audio("bgm", a)),
   ].join("\n");

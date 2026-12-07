@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { DEMO_CATEGORY_EN, DEMO_TEXT_RU } from "./cards/demoMeta";
 import type { CardDef } from "./cards/types";
 
-/** 工作台界面语言。English 是默认；中文、Русский 可选。
+/** 工作台界面语言。中文是默认；English、Русский 可选。
  *  localStorage 记住选择；顶栏下拉框切换。语言只影响展示，不改写工程数据。
  *
  *  两类文案两套机制：
@@ -12,8 +12,8 @@ import type { CardDef } from "./cards/types";
  *    demo 卡的英文名 / 英文摘要由 gen-index 直接从画廊数据生成（nameEn / summaryEn），俄文由 workbench/i18n/ru/*.json 生成（DEMO_TEXT_RU）。 */
 export type Locale = "en" | "zh" | "ru";
 export const LOCALES: { id: Locale; label: string }[] = [
-  { id: "en", label: "English" },
   { id: "zh", label: "中文" },
+  { id: "en", label: "English" },
   { id: "ru", label: "Русский" },
 ];
 const STORAGE_KEY = "shotcraft-workbench-locale";
@@ -21,9 +21,9 @@ const STORAGE_KEY = "shotcraft-workbench-locale";
 const readSaved = (): Locale => {
   try {
     const v = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-    return v === "zh" || v === "ru" ? v : "en";
+    return v === "en" || v === "zh" || v === "ru" ? v : "zh";
   } catch {
-    return "en";
+    return "zh";
   }
 };
 /** 只由工作台 App 调用（useEffect）：Remotion Studio / 渲染 bundle 也会加载本模块，不能在这里改页面 */
@@ -42,13 +42,34 @@ export const useLocale = create<{ locale: Locale; setLocale: (l: Locale) => void
 
 // —— 界面 chrome ——
 const EN = {
+
   "app.title": "ShotCraft Workbench · Motion Workbench",
+  "app.workbench": "Workbench",
   "lang.title": "Interface language",
 
   "undo": "↩ Undo",
   "undo.title": "Undo (⌘Z)",
   "redo": "↪ Redo",
   "redo.title": "Redo (⇧⌘Z)",
+  "exportLibrary.title": "Export library",
+  "exportLibrary.save": "Save final cut",
+  "exportLibrary.saveHint": "Import a film from the film library before saving.",
+  "exportLibrary.saved": "Final cut saved.",
+  "exportLibrary.close": "Close",
+  "exportLibrary.newTopic": "New topic",
+  "exportLibrary.topicName": "Topic name",
+  "exportLibrary.create": "Create",
+  "exportLibrary.created": "Created 项目输出/{id}",
+  "exportLibrary.empty": "No final cuts saved yet.",
+  "exportLibrary.order": "Films render in the order you select them.",
+  "exportLibrary.run": "Render selected ({count})",
+  "exportLibrary.rendering": "Rendering…",
+  "exportLibrary.unavailable": "Could not read the export library.",
+  "exportLibrary.job.queued": "Queued",
+  "exportLibrary.job.running": "Rendering {percent}%",
+  "exportLibrary.job.done": "Exported",
+  "exportLibrary.job.error": "Failed",
+  "exportLibrary.reveal": "Show file",
   "export.film": "Export video",
   "export.title": "Render the current project to MP4 with Remotion (saved to workbench/exports/)",
   "export.running": "Exporting {pct}%",
@@ -118,12 +139,14 @@ const EN = {
   "lib.tab.themes": "Themes",
   "lib.cellHint": "Click to preview, drag onto the timeline",
   "lib.tunable": " · tunable",
-  "lib.importFilm": "⇣ Import film: {name}",
-  "lib.importFilm.title":
-    "Split the film by its src/workbench.ts manifest into shot / transition / caption / overlay / SFX / music tracks (undoable)\n{dir}",
-  "lib.linkedNoManifest":
-    "Linked {dir}, but the project has no src/workbench.ts manifest, so it can’t be split for import (see references/workbench.md)",
-  "lib.notLinked": "No film project linked. In workbench/ run: node scripts/open.mjs <project dir>",
+  "lib.films": "Film library",
+  "lib.films.empty": "No finished projects yet.",
+  "lib.films.open": "Import film",
+  "lib.films.download": "Download project",
+  "lib.films.opening": "Opening film…",
+  "lib.films.unavailable": "The film library is unavailable.",
+  "lib.films.busy": "A render or switch is in progress.",
+  "lib.films.openFailed": "Could not open the film.",
   "lib.filmUnits": "Film units (add another copy)",
   "lib.mediaFiles": "Media files (project public/)",
   "lib.video": "Video",
@@ -203,6 +226,7 @@ const EN = {
   "track.shots": "Shots",
   "track.music": "Music",
   "track.sfx": "SFX",
+  "track.voiceover": "Narration",
   "track.background": "Background",
   "track.new": "Track {n}",
 
@@ -212,13 +236,34 @@ const EN = {
 export type StringKey = keyof typeof EN;
 
 const ZH: Record<StringKey, string> = {
-  "app.title": "ShotCraft Workbench · 动效工作台",
+
+  "app.title": "ShotCraft · 动效工作台",
+  "app.workbench": "动效工作台",
   "lang.title": "界面语言",
 
   "undo": "↩ 撤销",
   "undo.title": "撤销（⌘Z）",
   "redo": "↪ 重做",
   "redo.title": "重做（⇧⌘Z）",
+  "exportLibrary.title": "导出库",
+  "exportLibrary.save": "保存定稿",
+  "exportLibrary.saveHint": "请先从成片库导入正片，再保存定稿。",
+  "exportLibrary.saved": "定稿已保存。",
+  "exportLibrary.close": "关闭",
+  "exportLibrary.newTopic": "新建选题",
+  "exportLibrary.topicName": "选题名称",
+  "exportLibrary.create": "创建",
+  "exportLibrary.created": "已创建 项目输出/{id}",
+  "exportLibrary.empty": "还没有保存的定稿。",
+  "exportLibrary.order": "按勾选顺序渲染。",
+  "exportLibrary.run": "渲染所选（{count}）",
+  "exportLibrary.rendering": "渲染中…",
+  "exportLibrary.unavailable": "暂时无法读取导出库。",
+  "exportLibrary.job.queued": "排队中",
+  "exportLibrary.job.running": "渲染中 {percent}%",
+  "exportLibrary.job.done": "已导出",
+  "exportLibrary.job.error": "渲染失败",
+  "exportLibrary.reveal": "显示文件",
   "export.film": "导出成片",
   "export.title": "用 Remotion 渲染当前工程为 MP4（输出到 workbench/exports/）",
   "export.running": "导出中 {pct}%",
@@ -288,10 +333,14 @@ const ZH: Record<StringKey, string> = {
   "lib.tab.themes": "主题",
   "lib.cellHint": "点击预览，拖到时间轨添加",
   "lib.tunable": " · 可调参",
-  "lib.importFilm": "⇣ 导入成片：{name}",
-  "lib.importFilm.title": "把成片按 src/workbench.ts 清单拆成镜头 / 转场 / 字幕 / 叠加层 / 音效 / 音乐的多轨工程（可撤销）\n{dir}",
-  "lib.linkedNoManifest": "已链接 {dir}，但工程没有 src/workbench.ts 清单，无法拆解导入（写法见 references/workbench.md）",
-  "lib.notLinked": "未接入成片工程。在 workbench/ 目录运行：node scripts/open.mjs <成片工程目录>",
+  "lib.films": "成片库",
+  "lib.films.empty": "暂无已交付的工程。",
+  "lib.films.open": "导入正片",
+  "lib.films.download": "导出工程",
+  "lib.films.opening": "正在打开成片…",
+  "lib.films.unavailable": "暂时无法读取成片库。",
+  "lib.films.busy": "正在导出或切换工程，请稍后再试。",
+  "lib.films.openFailed": "未能打开成片，请重试。",
   "lib.filmUnits": "成片单元（可再加一份）",
   "lib.mediaFiles": "素材文件（工程 public/）",
   "lib.video": "视频",
@@ -371,6 +420,7 @@ const ZH: Record<StringKey, string> = {
   "track.shots": "镜头",
   "track.music": "音乐",
   "track.sfx": "音效",
+  "track.voiceover": "旁白",
   "track.background": "背景",
   "track.new": "轨道 {n}",
 
@@ -378,13 +428,34 @@ const ZH: Record<StringKey, string> = {
 };
 
 const RU: Record<StringKey, string> = {
+
   "app.title": "ShotCraft Workbench · Монтажный стол",
+  "app.workbench": "Монтажный стол",
   "lang.title": "Язык интерфейса",
 
   "undo": "↩ Отменить",
   "undo.title": "Отменить (⌘Z)",
   "redo": "↪ Повторить",
   "redo.title": "Повторить (⇧⌘Z)",
+  "exportLibrary.title": "Библиотека экспорта",
+  "exportLibrary.save": "Сохранить монтаж",
+  "exportLibrary.saveHint": "Импортируйте видео, чтобы сохранить монтаж.",
+  "exportLibrary.saved": "Монтаж сохранён.",
+  "exportLibrary.close": "Закрыть",
+  "exportLibrary.newTopic": "Новая тема",
+  "exportLibrary.topicName": "Название темы",
+  "exportLibrary.create": "Создать",
+  "exportLibrary.created": "Создана папка 项目输出/{id}",
+  "exportLibrary.empty": "Сохранённых проектов пока нет.",
+  "exportLibrary.order": "Видео рендерятся в порядке выбора.",
+  "exportLibrary.run": "Рендерить выбранные ({count})",
+  "exportLibrary.rendering": "Рендеринг…",
+  "exportLibrary.unavailable": "Библиотека экспорта недоступна.",
+  "exportLibrary.job.queued": "В очереди",
+  "exportLibrary.job.running": "Рендеринг {percent}%",
+  "exportLibrary.job.done": "Экспорт завершён",
+  "exportLibrary.job.error": "Ошибка рендера",
+  "exportLibrary.reveal": "Показать файл",
   "export.film": "Экспорт видео",
   "export.title": "Отрендерить текущий проект в MP4 через Remotion (папка workbench/exports/)",
   "export.running": "Экспорт {pct}%",
@@ -454,12 +525,14 @@ const RU: Record<StringKey, string> = {
   "lib.tab.themes": "Темы",
   "lib.cellHint": "Нажмите для предпросмотра, перетащите на таймлайн",
   "lib.tunable": " · настраиваемая",
-  "lib.importFilm": "⇣ Импортировать видео: {name}",
-  "lib.importFilm.title":
-    "Разобрать видео по манифесту src/workbench.ts на дорожки: планы / переходы / субтитры / слои / SFX / музыка (можно отменить)\n{dir}",
-  "lib.linkedNoManifest":
-    "Проект {dir} подключён, но в нём нет манифеста src/workbench.ts, поэтому разобрать его для импорта нельзя (см. references/workbench.md)",
-  "lib.notLinked": "Видеопроект не подключён. В каталоге workbench/ выполните: node scripts/open.mjs <каталог проекта>",
+  "lib.films": "Библиотека видео",
+  "lib.films.empty": "Готовых проектов пока нет.",
+  "lib.films.open": "Импортировать видео",
+  "lib.films.download": "Скачать проект",
+  "lib.films.opening": "Открываем видео…",
+  "lib.films.unavailable": "Библиотека недоступна.",
+  "lib.films.busy": "Сейчас идёт экспорт или смена проекта.",
+  "lib.films.openFailed": "Не удалось открыть видео.",
   "lib.filmUnits": "Элементы видео (добавить ещё экземпляр)",
   "lib.mediaFiles": "Медиафайлы (public/ проекта)",
   "lib.video": "Видео",
@@ -539,6 +612,7 @@ const RU: Record<StringKey, string> = {
   "track.shots": "Планы",
   "track.music": "Музыка",
   "track.sfx": "SFX",
+  "track.voiceover": "Закадровый голос",
   "track.background": "Фон",
   "track.new": "Дорожка {n}",
 

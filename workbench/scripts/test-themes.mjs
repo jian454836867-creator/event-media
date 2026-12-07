@@ -135,7 +135,10 @@ test('live palette updates preserve selection and use the gesture checkpoint for
  const mockModules={
   './cards/registry':{CARDS:{}}, './demoProject':{demoProject:()=>project},
   './cards/projectCards':{MANIFEST:null}, './cards/manifest':{manifestKey:()=>''},
-  './projectImport':{buildProjectFromManifest:()=>project},
+  './projectImport':{buildProjectFromManifest:()=>project, validateProjectData:(p)=>p},
+  './track-policy':{restoreTrackKinds:(p)=>p, canPlaceClip:()=>true, locksOverlap:()=>false, trackForTiming:(_,t)=>t, TRACK_KINDS:[], TRACK_LABELS:{}},
+  './playerRef':{playerRef:{current:null}, seekTo:()=>{}},
+  './projMeta':{PROJ_LIBRARY_ID:null},
  };
  const code=ts.transpileModule(fs.readFileSync(new URL('../src/store.ts',import.meta.url),'utf8'),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020},

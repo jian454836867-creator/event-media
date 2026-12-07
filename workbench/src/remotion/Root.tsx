@@ -1,5 +1,5 @@
 import React from "react";
-import { Composition } from "remotion";
+import { Audio, Composition, Sequence, staticFile } from "remotion";
 import { CARD_LIST } from "../cards/registry";
 import { cardFps, cardSize, defaultsOf } from "../cards/types";
 import { zodFromCard } from "./zodFromCard";
@@ -52,16 +52,40 @@ export const RemotionRoot: React.FC = () => {
           defaultProps={{ project: buildProjectFromManifest(MANIFEST), renderExact: true }}
         />
       )}
-      {MANIFEST && ORIGINAL && (
-        <Composition
-          id="ProjOriginal"
-          component={ORIGINAL}
-          durationInFrames={Math.max(2, MANIFEST.total)}
-          fps={MANIFEST.fps}
-          width={MANIFEST.width}
-          height={MANIFEST.height}
-        />
-      )}
+      {MANIFEST && ORIGINAL && (() => {
+        const manifest = MANIFEST;
+        const Orig = ORIGINAL;
+        const Comp: React.ComponentType<Record<string, unknown>> = manifest.narrationPlan
+          ? () => (
+            <>
+              <Orig />
+              {(manifest.captions ?? []).map((cue, idx) => {
+                const Cap = cue.component;
+                return (
+                  <Sequence key={`orig-cap-${cue.id ?? idx}`} from={cue.from} durationInFrames={cue.duration}>
+                    <Cap {...(cue.props ?? {})} />
+                  </Sequence>
+                );
+              })}
+              {(manifest.voiceover ?? []).map((cue, idx) => (
+                <Sequence key={`orig-vo-${idx}`} from={cue.from} durationInFrames={cue.duration ?? 90}>
+                  <Audio src={staticFile(cue.src)} volume={cue.volume} />
+                </Sequence>
+              ))}
+            </>
+          )
+          : Orig;
+        return (
+          <Composition
+            id="ProjOriginal"
+            component={Comp}
+            durationInFrames={Math.max(2, manifest.total)}
+            fps={manifest.fps}
+            width={manifest.width}
+            height={manifest.height}
+          />
+        );
+      })()}
       {CARD_LIST.filter((c) => c.kind !== "audio").map((card) => {
         const { width, height } = cardSize(card);
         return (

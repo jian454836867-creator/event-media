@@ -36,6 +36,7 @@ export type PropField =
   | { type: "boolean"; key: string; label: string; default: boolean };
 
 export interface CardDef {
+  trackKind?: import("../types").TrackKind;
   themeKey?: string;
   id: string;
   /** 名称：卡片 / 清单里的原文，面板展示时经 i18n.tx 按界面语言翻译 */

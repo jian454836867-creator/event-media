@@ -2,8 +2,11 @@ import React, { useRef, useState } from "react";
 import { projectDuration, useStore } from "../store";
 import { Ruler } from "./Ruler";
 import { ClipView } from "./ClipView";
-import { DRAG_MIME, readDragPayload } from "../dnd";
+import { DRAG_MIME, dragClipDuration, dragTrackKind, readDragPayload } from "../dnd";
 import { useT, useTx } from "../i18n";
+import { CARDS } from "../cards/registry";
+import { clipDefaultsFor } from "../cards/types";
+import { snapToLane, trackForTiming, TRACK_KINDS, TRACK_LABELS } from "../track-policy";
 
 const HEADER_W = 140;
 
@@ -35,10 +38,13 @@ export const Timeline: React.FC = () => {
   const removeClip = useStore((s) => s.removeClip);
   const addClip = useStore((s) => s.addClip);
 
+  const [dropLane, setDropLane] = useState<{ id: string; allowed: boolean } | null>(null);
   const duration = projectDuration(project);
   const contentW = Math.ceil(duration * ppf) + 240;
   const laneRefs = useRef(new Map<string, HTMLDivElement>());
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const laneOffset = (source: string, target: string) =>
+    (laneRefs.current.get(target)?.offsetTop ?? 0) - (laneRefs.current.get(source)?.offsetTop ?? 0);
 
   const trackIdAt = (clientY: number): string | null => {
     for (const [id, el] of laneRefs.current) {
@@ -51,6 +57,10 @@ export const Timeline: React.FC = () => {
   const fit = () => {
     const w = scrollerRef.current?.clientWidth;
     if (w) setZoom((w - HEADER_W - 80) / duration);
+  };
+
+  const showDropLane = (id: string, allowed: boolean) => {
+    setDropLane((prev) => prev?.id === id && prev.allowed === allowed ? prev : { id, allowed });
   };
 
   // —— 轨道拖拽排序：按住轨道头上下拖，蓝线标出插入位，松手落位（一步撤销）——
@@ -93,13 +103,18 @@ export const Timeline: React.FC = () => {
         setTrackDrag({ id: trackId, to: idx });
       }
     };
-    const onUp = () => {
+    const cleanup = (apply: boolean) => {
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       setTrackDrag(null);
-      if (dragging) moveTrack(trackId, to); // 原位落下时 store 内部忽略
+      if (apply && dragging) moveTrack(trackId, to); // 原位落下时 store 内部忽略
     };
+    const onUp = () => cleanup(true);
+    const onCancel = () => cleanup(false);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp, { once: true });
+    window.addEventListener("pointercancel", onCancel, { once: true });
   };
 
   /** 插入线在 tl-content 内的 top；落回原位时不画 */
@@ -147,9 +162,13 @@ export const Timeline: React.FC = () => {
           {t("tl.del")}
         </button>
         <span className="tl-sep" />
-        <button className="btn" onClick={addTrack} title={t("tl.addTrack.title")}>
-          {t("tl.addTrack")}
-        </button>
+        <select className="btn" value="" onChange={(e) => {
+          const kind = TRACK_KINDS.find((item) => item === e.target.value);
+          if (kind) addTrack(kind);
+        }} title={t("tl.addTrack.title")} aria-label={t("tl.addTrack.title")}>
+          <option value="" disabled>{t("tl.addTrack")}</option>
+          {TRACK_KINDS.map((kind) => <option key={kind} value={kind}>{t(TRACK_LABELS[kind])}</option>)}
+        </select>
         <span style={{ marginLeft: "auto" }} />
         <button className="btn" onClick={fit} title={t("tl.fit.title")}>
           {t("tl.fit")}
@@ -218,7 +237,8 @@ export const Timeline: React.FC = () => {
                 </span>
               </div>
               <div
-                className={`tl-lane${track.hidden ? " hidden-track" : ""}`}
+                className={`tl-lane${track.hidden ? " hidden-track" : ""}${dropLane?.id === track.id ? (dropLane.allowed ? " drop-ready" : " drop-blocked") : ""}`}
+                data-track-kind={track.kind}
                 ref={(el) => {
                   if (el) laneRefs.current.set(track.id, el);
                   else laneRefs.current.delete(track.id);
@@ -228,24 +248,46 @@ export const Timeline: React.FC = () => {
                 onDragOver={(e) => {
                   if (e.dataTransfer.types.includes(DRAG_MIME)) {
                     e.preventDefault();
-                    e.dataTransfer.dropEffect = "copy";
+                    const kind = dragTrackKind(e.dataTransfer);
+                    const duration = dragClipDuration(e.dataTransfer);
+                    const start = snapToLane(track, {
+                      start: Math.max(0, Math.round((e.clientX - e.currentTarget.getBoundingClientRect().left) / ppf)),
+                      duration,
+                    }, 6 / ppf);
+                    const placement = kind && kind === track.kind && duration > 0
+                      ? trackForTiming(project.tracks, track, { start, duration }) : null;
+                    const allowed = Boolean(placement);
+                    e.dataTransfer.dropEffect = allowed ? "copy" : "none";
+                    showDropLane(placement && placement !== "new-sfx" ? placement.id : track.id, allowed);
                   }
                 }}
+                onDragLeave={(e) => {
+                  if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+                  setDropLane(null);
+                }}
                 onDrop={(e) => {
+                  setDropLane(null);
                   const payload = readDragPayload(e);
                   if (!payload) return;
                   e.preventDefault();
+                  const card = CARDS[payload.cardId];
+                  if (!card) return;
                   const rect = e.currentTarget.getBoundingClientRect();
-                  const frame = Math.max(0, Math.round((e.clientX - rect.left) / ppf));
+                  const { duration } = clipDefaultsFor(card, project.fps, payload.duration);
+                  const frame = snapToLane(track, {
+                    start: Math.max(0, Math.round((e.clientX - rect.left) / ppf)), duration,
+                  }, 6 / ppf);
                   addClip(payload.cardId, track.id, frame, {
                     props: payload.props,
                     label: payload.label,
                     duration: payload.duration,
+                    audioRole: payload.audioRole,
                   });
                 }}
               >
                 {track.clips.map((clip) => (
-                  <ClipView key={clip.id} clip={clip} trackId={track.id} trackIdAt={trackIdAt} />
+                  <ClipView key={clip.id} clip={clip} track={track} trackIdAt={trackIdAt}
+                    laneOffset={laneOffset} onPlacement={(id, allowed) => id ? showDropLane(id, allowed) : setDropLane(null)} />
                 ))}
               </div>
             </div>

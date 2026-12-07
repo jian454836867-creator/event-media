@@ -1,28 +1,44 @@
 import React from "react";
+import { buildDuckingGain } from "./ducking";
 import { AbsoluteFill, Freeze, Sequence, useCurrentFrame } from "remotion";
 import type { ProjectData } from "../types";
 import { CARDS } from "../cards/registry";
 import { MANIFEST } from '../cards/projectCards';
 import { themedProps, themedBackground } from '../theme';
 
+const CARD_DURATION_CTX_KEY = Symbol.for("shotcraft.cardDurationContext");
+const gCtx = globalThis as Record<symbol, React.Context<number | null> | undefined>;
+const CardDurationContext: React.Context<number | null> =
+  gCtx[CARD_DURATION_CTX_KEY] ?? (gCtx[CARD_DURATION_CTX_KEY] = React.createContext<number | null>(null));
+
 /** 时间重映射：clip 本地帧 → 卡片源帧（inOffset + f × speed）。
- *  卡片全部是 frame 的纯函数（tween 均 clamp），因此变速/裁入/超时长定格都安全。
- *  不变速且不裁入时直通不包 Freeze——含 Audio/Video 的卡需要原生播放（Freeze 会掐掉声音）。 */
+ *  同时注入原始卡片基准时长 Context，使依赖 useT() 的动效在分割/裁入/60fps 下分母保持稳定。 */
 const TimeRemap: React.FC<{
   inOffset: number;
   speed: number;
+  baseDuration: number;
   children: React.ReactNode;
-}> = ({ inOffset, speed, children }) => {
+}> = ({ inOffset, speed, baseDuration, children }) => {
   const frame = useCurrentFrame();
-  if (speed === 1 && inOffset === 0) return <>{children}</>;
-  return <Freeze frame={Math.max(0, inOffset + frame * speed)}>{children}</Freeze>;
+  const wrapped = <CardDurationContext.Provider value={baseDuration}>{children}</CardDurationContext.Provider>;
+  if (speed === 1 && inOffset === 0) return wrapped;
+  return <Freeze frame={Math.max(0, inOffset + frame * speed)}>{wrapped}</Freeze>;
 };
 
 export const MainComposition: React.FC<{ project: ProjectData }> = ({ project }) => {
   // UI 中 tracks[0] 是最上层轨 → 最后渲染（覆盖在上）
+  const duckGain = buildDuckingGain(project);
   const ordered = [...project.tracks].reverse();
   return (
-    <AbsoluteFill style={{ background: themedBackground(project, MANIFEST) ?? "#0e0e10" }}>
+    <AbsoluteFill
+      style={{
+        background: themedBackground(project, MANIFEST) ?? "#0e0e10",
+        color: "#000000",
+        fontSize: 16,
+        lineHeight: "normal",
+        boxSizing: "content-box",
+      }}
+    >
       {ordered.map(
         (track) =>
           !track.hidden &&
@@ -38,6 +54,10 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
             // 音频卡：裁入/变速交给卡内 <Audio trimBefore playbackRate>，
             // 不能包 Freeze（会掐死原生播放），也无需图层包裹
             if (card.kind === "audio") {
+              if (clip.audioRole === "bgm") {
+                const volume = typeof props.volume === "number" ? props.volume : 1;
+                props.volume = (frame: number) => volume * duckGain(clip.start + frame);
+              }
               return (
                 <Sequence key={clip.id} from={clip.start} durationInFrames={duration}>
                   <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} />
@@ -56,7 +76,7 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
                     // 视频卡：同音频卡走原生播放通道，保留图层包裹
                     <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} />
                   ) : (
-                    <TimeRemap inOffset={clip.inOffset} speed={clip.speed}>
+                    <TimeRemap inOffset={clip.inOffset} speed={clip.speed} baseDuration={card.durationInFrames}>
                       <Comp {...props} />
                     </TimeRemap>
                   )}

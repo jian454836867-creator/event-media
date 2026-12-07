@@ -40,6 +40,7 @@ const build = (m: WorkbenchManifest | null) => {
         id,
         name,
         category: "成片单元",
+        trackKind: kind,
         durationInFrames: Math.max(2, first.duration),
         // 成片单元按成片自己的帧率编排（不是卡片库的 30fps）
         sourceFps: m.fps,

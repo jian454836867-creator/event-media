@@ -16,6 +16,7 @@ export const DEMO_CARDS: CardDef[] = DEMO_MODULES.map((m) => {
     name: meta?.name ?? m.stem,
     nameEn: meta?.nameEn ?? m.stem,
     category: meta?.category ?? "动效库",
+    trackKind: meta?.categoryKey === "transition" ? "transition" : "shot",
     durationInFrames: Math.max(2, Math.round(m.duration)),
     component: m.component,
     schema: [],

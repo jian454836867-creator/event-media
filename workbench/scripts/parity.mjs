@@ -21,7 +21,7 @@ const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i
 const FRAMES = opt("frames", "150,240,470,1000").split(",").map(Number);
 const TOL = Number(opt("tolerance", "2"));
 
-if (!existsSync(join(wb, "proj", "workbench.ts"))) {
+if (!existsSync(join(wb, "proj", "workbench.ts")) && !existsSync(join(wb, "proj", "workbench.tsx"))) {
   console.error("未链接带清单的成片工程：先 node scripts/open.mjs <工程目录>");
   process.exit(2);
 }
@@ -85,25 +85,29 @@ print(bad, a.size[0] * a.size[1], max(max(p) for p in px))
 `;
 
 const results = []; // { f, verdict: "same" | "diff" | "inconclusive", detail }
-for (const f of FRAMES) {
-  const [a, b] = await Promise.all([render("ProjImported", f), render("ProjOriginal", f)]);
-  const py = spawnSync(python, ["-c", PY_DIFF, a, b, String(TOL)], { encoding: "utf8" });
-  if (py.status !== 0) {
-    const detail = (py.stdout + py.stderr).trim().split("\n").pop() ?? "";
-    results.push({ f, verdict: "inconclusive", detail });
-    console.log(`f${f}: ? 比对未完成（${detail || `python 退出码 ${py.status}`}）`);
-    continue;
+try {
+  for (const f of FRAMES) {
+    const [a, b] = await Promise.all([render("ProjImported", f), render("ProjOriginal", f)]);
+    const py = spawnSync(python, ["-c", PY_DIFF, a, b, String(TOL)], { encoding: "utf8" });
+    if (py.status !== 0) {
+      const detail = (py.stdout + py.stderr).trim().split("\n").pop() ?? "";
+      results.push({ f, verdict: "inconclusive", detail });
+      console.log(`f${f}: ? 比对未完成（${detail || `python 退出码 ${py.status}`}）`);
+      continue;
+    }
+    const [bad, total, maxd] = py.stdout.trim().split(/\s+/).map(Number);
+    if (![bad, total, maxd].every(Number.isFinite) || total <= 0) {
+      results.push({ f, verdict: "inconclusive", detail: `比对输出不可解析：${py.stdout.trim()}` });
+      console.log(`f${f}: ? 比对输出不可解析`);
+      continue;
+    }
+    const ratio = bad / total;
+    const same = ratio < 0.001; // 千分之一以下的像素差异视为一致（抗锯齿/字体光栅噪声）
+    results.push({ f, verdict: same ? "same" : "diff", detail: `${bad}/${total}` });
+    console.log(`f${f}: ${same ? "✓ 一致" : "✗ 有差异"}  差异像素 ${bad}/${total} (${(ratio * 100).toFixed(3)}%)，最大通道差 ${maxd}`);
   }
-  const [bad, total, maxd] = py.stdout.trim().split(/\s+/).map(Number);
-  if (![bad, total, maxd].every(Number.isFinite) || total <= 0) {
-    results.push({ f, verdict: "inconclusive", detail: `比对输出不可解析：${py.stdout.trim()}` });
-    console.log(`f${f}: ? 比对输出不可解析`);
-    continue;
-  }
-  const ratio = bad / total;
-  const same = ratio < 0.001; // 千分之一以下的像素差异视为一致（抗锯齿/字体光栅噪声）
-  results.push({ f, verdict: same ? "same" : "diff", detail: `${bad}/${total}` });
-  console.log(`f${f}: ${same ? "✓ 一致" : "✗ 有差异"}  差异像素 ${bad}/${total} (${(ratio * 100).toFixed(3)}%)，最大通道差 ${maxd}`);
+} finally {
+  if (serveUrl) rmSync(serveUrl, { recursive: true, force: true });
 }
 
 const diff = results.filter((r) => r.verdict === "diff");

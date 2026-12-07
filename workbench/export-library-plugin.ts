@@ -1,0 +1,164 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { IncomingMessage } from "node:http";
+import type { Plugin } from "vite";
+import { activeFilmId, archiveFilm, linkFilmProject, resolveProjectRoot } from "./scripts/film-delivery.mjs";
+import { createRenderQueue, listFinals, saveFinal } from "./scripts/render-queue.mjs";
+import { createTopic, getTopic } from "./scripts/topics.mjs";
+import type { ProjectRuntime } from "./film-library-plugin.ts";
+
+const queues = (globalThis as typeof globalThis & {
+  shotcraftRenderQueues?: Map<string, ReturnType<typeof createRenderQueue>>;
+}).shotcraftRenderQueues ??= new Map();
+
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
+
+export function isAllowedOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin || typeof origin !== "string") return false;
+  const hosts = [req.headers.host, req.headers["x-forwarded-host"]]
+    .flatMap((h) => (typeof h === "string" ? h.split(",").map((s) => s.trim()) : []))
+    .filter(Boolean);
+  return hosts.some((h) => origin === `http://${h}` || origin === `https://${h}`);
+}
+
+function revealInFileManager(filePath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let cmd: string;
+    let args: string[];
+    if (process.platform === "darwin") {
+      cmd = "open";
+      args = ["-R", filePath];
+    } else if (process.platform === "win32") {
+      cmd = "explorer.exe";
+      args = [`/select,${filePath}`];
+    } else {
+      cmd = "xdg-open";
+      args = [dirname(filePath)];
+    }
+    const child = spawn(cmd, args, { stdio: "ignore", detached: true });
+    let settled = false;
+    child.once("error", (err) => {
+      if (!settled) { settled = true; reject(err); }
+    });
+    child.once("spawn", () => {
+      child.unref();
+      if (!settled) { settled = true; resolve(); }
+    });
+  });
+}
+
+export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin {
+  const queue = queues.get(root) ?? createRenderQueue(root);
+  queues.set(root, queue);
+  runtime.rendering = queue.isRunning;
+  return {
+    name: "wb-export-library",
+    configureServer(server) {
+      server.middlewares.use("/api/export-library", (req, res) => {
+        const send = (status: number, data: unknown) => {
+          if (res.writableEnded) return;
+          res.statusCode = status;
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(JSON.stringify(data));
+        };
+        const route = (req.url ?? "/").split("?")[0];
+        if (req.method === "GET" && (route === "/" || route === "")) {
+          return send(200, { saved: listFinals(root), batch: queue.status() });
+        }
+        if (req.method !== "POST" || !isAllowedOrigin(req)) {
+          return send(403, { error: "请求来源不受支持" });
+        }
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        let oversized = false;
+        req.on("data", (chunk: Buffer | string) => {
+          if (oversized) return;
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += buf.length;
+          if (totalBytes > MAX_BODY_BYTES) {
+            oversized = true;
+            chunks.length = 0;
+            send(413, { error: "定稿文件超过大小限制" });
+            req.destroy();
+            return;
+          }
+          chunks.push(buf);
+        });
+        req.on("end", () => {
+          if (oversized || res.writableEnded) return;
+          const raw = chunks.length ? Buffer.concat(chunks).toString("utf8") : "";
+          const activeId = activeFilmId(root);
+          void (async () => {
+            try {
+              const data = raw ? JSON.parse(raw) : {};
+              if (route === "/topics") return send(201, createTopic(root, data.title));
+              if (route === "/save") {
+                if (runtime.switching) return send(409, { error: "请等待选题切换完成" });
+                const snapshot = saveFinal(root, activeId, data.filmId, data.project, data.expectedSource);
+                return send(200, { topicId: snapshot.topicId, savedAt: snapshot.savedAt });
+              }
+              if (route === "/batch") {
+                if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
+                return send(202, { batch: queue.start(data.ids, { includeNoBgm: Boolean(data.includeNoBgm) }) });
+              }
+              if (route === "/render-direct") {
+                if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
+                return send(202, { batch: queue.startDirect(data.project, { noBgm: Boolean(data.noBgm) }) });
+              }
+              if (route === "/archive-current") {
+                if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
+                let srcDir: string;
+                try { srcDir = realpathSync(join(root, "proj")); }
+                catch { return send(400, { error: "当前未链接外部成片工程，请先用 open.mjs 链接工程或使用直接渲染" }); }
+                const projectDir = resolveProjectRoot(srcDir);
+                const entry = archiveFilm(root, projectDir, srcDir, typeof data.title === "string" ? data.title : undefined);
+                runtime.switching = true;
+                try {
+                  linkFilmProject(root, join(root, "..", "项目输出", entry.topicId ?? "", "交付", entry.id, "project", entry.sourceDir));
+                  const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs")], { cwd: root, encoding: "utf8" });
+                  if (idx.status !== 0) throw new Error(idx.error?.message || idx.stderr || "索引生成失败");
+                } catch (err) {
+                  runtime.switching = false;
+                  throw err;
+                }
+                send(202, { filmId: entry.id, title: entry.title });
+                setTimeout(() => {
+                  server.restart().catch((err) => server.config.logger.error(String(err)))
+                    .finally(() => { runtime.switching = false; });
+                }, 75);
+                return;
+              }
+              if (route === "/cancel") {
+                return send(200, { cancelled: queue.cancel(), batch: queue.status() });
+              }
+              if (route === "/reveal") {
+                const job = queue.status()?.jobs.find((item: { id: string; status: string }) => item.id === data.id && item.status === "done");
+                let filePath: string | null = null;
+                if (job?.outputPath && typeof job.outputPath === "string") {
+                  filePath = job.outputPath;
+                } else if (job?.output) {
+                  const topic = getTopic(root, job.topicId);
+                  if (topic) filePath = join(topic.dir, "成片", job.output);
+                }
+                if (!filePath || !existsSync(filePath)) return send(404, { error: "找不到成片文件" });
+                try {
+                  await revealInFileManager(filePath);
+                  return send(200, { ok: true });
+                } catch (err) {
+                  server.config.logger.error(String(err));
+                  return send(500, { error: `无法在文件管理器中打开：${err instanceof Error ? err.message : String(err)}` });
+                }
+              }
+              return send(404, { error: "找不到接口" });
+            } catch (error) {
+              return send(400, { error: error instanceof Error ? error.message : String(error) });
+            }
+          })();
+        });
+      });
+    },
+  };
+}

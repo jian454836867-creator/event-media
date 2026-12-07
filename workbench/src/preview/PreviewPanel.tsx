@@ -137,6 +137,10 @@ export const PreviewPanel: React.FC = () => {
   const duration = projectDuration(project);
   const inputProps = useMemo(() => ({ project }), [project]);
 
+  useEffect(() => {
+    if (previewItem) playerRef.current?.pause();
+  }, [previewItem]);
+
   return (
     <div className="preview-panel">
       {previewItem && <ItemPreview item={previewItem} onClose={() => setPreview(null)} />}

@@ -7,6 +7,9 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
+import * as filmDelivery from "./film-delivery.mjs";
+import { createTopic, listTopics } from "./topics.mjs";
+import { createRenderQueue, listFinals, saveFinal } from "./render-queue.mjs";
 
 const wb = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -158,8 +161,13 @@ test("open.mjs uses the public-asset fallback before generating the index", asyn
   fs.mkdirSync(path.join(h.dir, "node_modules"));
   const stop = new Error("stopped before index/server launch");
   const mocks = {
-    "./public-assets.mjs": h.module,
-    "./link.mjs": { linkDir: (from, to) => fs.symlinkSync(from, to, "junction") },
+    "./film-delivery.mjs": {
+      ...filmDelivery,
+      linkFilmProject: (dir, src) => {
+        h.sync(path.join(path.dirname(src), "public"));
+        fs.symlinkSync(src, path.join(dir, "proj"), "junction");
+      },
+    },
     "node:child_process": { spawnSync: () => { throw stop; } },
   };
   await assert.rejects(new AsyncFunction("require", "module", "exports", "process", "console", compile("scripts/open.mjs", h.dir))(
@@ -210,153 +218,102 @@ function fixture(t) {
 
 function exportHarness(t) {
   const dir = fixture(t);
+  const wb = path.join(dir, "workbench");
+  fs.mkdirSync(wb);
   const children = [];
-  const mocks = {
-    vite: { defineConfig: config => config },
-    "@vitejs/plugin-react": () => ({}),
-    "node:child_process": { spawn: () => {
-      const child = new EventEmitter();
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      children.push(child);
-      return child;
-    } },
+  const queue = createRenderQueue(wb, (_command, args, options) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.output = args[4];
+    child.publicDir = args.find((arg) => arg.startsWith("--public-dir=")).split("=")[1];
+    child.props = JSON.parse(fs.readFileSync(args.find((arg) => arg.startsWith("--props=")).split("=")[1], "utf8"));
+    child.source = options.env.SHOTCRAFT_RENDER_SOURCE_DIR;
+    children.push(child);
+    return child;
+  });
+  const addFilm = (title) => {
+    const topic = createTopic(wb, title, new Date(2026, 11, 7));
+    const projectDir = path.join(topic.dir, "工程");
+    const publicDir = path.join(projectDir, "public");
+    const src = path.join(projectDir, "src");
+    fs.mkdirSync(src);
+    fs.mkdirSync(publicDir);
+    fs.writeFileSync(path.join(src, "workbench.ts"), "export const WORKBENCH = {};");
+    fs.writeFileSync(path.join(publicDir, "media.txt"), title);
+    const film = filmDelivery.archiveFilm(wb, projectDir, src);
+    const project = {
+      name: title, source: title, fps: 30, width: 1920, height: 1080,
+      tracks: [{ clips: [{ id: "1" }] }],
+    };
+    saveFinal(wb, film.id, film.id, project);
+    return { topic, film, project };
   };
-  const mod = { exports: {} };
-  new Function("require", "module", "exports", compile("vite.config.ts", dir))(
-    id => Object.hasOwn(mocks, id) ? mocks[id] : require(id), mod, mod.exports,
-  );
-  let middleware;
-  const plugin = mod.exports.default.plugins.find(p => p.name === "wb-render-export");
-  plugin.configureServer({ middlewares: { use: (route, handler) => {
-    assert.equal(route, "/api/export");
-    middleware = handler;
-  } } });
-  const request = (method = "POST", url = "/", raw = JSON.stringify({ project: { name: "Retry export" } })) => {
-    const req = Object.assign(new EventEmitter(), { method, url });
-    const res = { ends: 0, headers: {}, setHeader(k, v) { this.headers[k] = v; },
-      end(body) { this.ends++; this.body = JSON.parse(body); } };
-    middleware(req, res);
-    if (method === "POST") {
-      req.emit("data", raw);
-      req.emit("end");
-    }
-    return res;
-  };
-  const props = () => fs.existsSync(path.join(dir, "exports"))
-    ? fs.readdirSync(path.join(dir, "exports")).filter(name => name.startsWith(".props-"))
-    : [];
-  return { dir, children, request, props };
+  return { wb, children, queue, addFilm };
 }
 
-test("failed asset copy ends the export response, cleans props and permits a retry", t => {
-  const { dir, children, request } = exportHarness(t);
-  const broken = path.join(dir, "public/broken.png");
-  try {
-    fs.symlinkSync(path.join(dir, "missing.png"), broken);
-  } catch (error) {
-    if (process.platform === "win32" && error.code === "EPERM") return t.skip("file symlinks need Developer Mode on Windows");
-    throw error;
-  }
-  const failed = request();
-  assert.equal(failed.ends, 1, "the failed POST must finish instead of hanging");
-  assert.equal(failed.statusCode, 500);
-  assert.equal(failed.headers["Content-Type"], "application/json");
-  assert.equal(failed.body.error.code, "syncFailed");
-  assert.match(failed.body.error.details, /ENOENT.*broken\.png/);
-  assert.equal(children.length, 0);
-  assert.deepEqual(fs.readdirSync(path.join(dir, "exports")), []);
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-  fs.unlinkSync(broken);
-  fs.writeFileSync(path.join(dir, "public/asset.txt"), "valid asset");
-  const retry = request();
-  assert.equal(retry.ends, 1);
-  assert.equal(retry.statusCode, 200);
-  assert.match(retry.body.id, /^[a-z0-9]+$/);
+test("saved topics render in click order from independent assets and saved snapshots", async (t) => {
+  const { wb, children, queue, addFilm } = exportHarness(t);
+  const a = addFilm("Alpha");
+  const b = addFilm("Beta");
+  assert.match(a.topic.id, /^001EV-2026[:-]12[:-]07-01$/);
+  assert.match(b.topic.id, /^002EV-2026[:-]12[:-]07-02$/);
+  assert.equal(listFinals(wb).length, 2);
+  assert.throws(() => queue.start([a.topic.id, a.topic.id]), /已保存选题/);
+  assert.throws(() => saveFinal(wb, a.film.id, b.film.id, b.project), /成片库/);
+  const batch = queue.start([b.topic.id, a.topic.id]);
+  assert.throws(() => queue.start([a.topic.id]), /正在运行/);
+  assert.deepEqual(batch.jobs.map((job) => job.status), ["running", "queued"]);
   assert.equal(children.length, 1);
-});
+  assert.match(children[0].source, /002EV-/);
+  assert.equal(fs.readFileSync(path.join(children[0].publicDir, "media.txt"), "utf8"), "Beta");
 
-test("export rejects missing or malformed JSON and unknown jobs", t => {
-  const { request, children, props } = exportHarness(t);
-  for (const raw of ["", "{}", '{"project":']) {
-    const response = request("POST", "/", raw);
-    assert.equal(response.ends, 1);
-    assert.equal(response.statusCode, 400);
-    assert.deepEqual(response.body, { error: { code: "invalidProject" } });
-  }
-  const missing = request("GET", "/unknown");
-  assert.equal(missing.ends, 1);
-  assert.equal(missing.statusCode, 404);
-  assert.deepEqual(missing.body, { error: { code: "notFound" } });
-  assert.equal(children.length, 0);
-  assert.deepEqual(props(), []);
-});
-
-test("a running render rejects another export without launching it", t => {
-  const { request, children, props } = exportHarness(t);
-  const started = request();
-  assert.equal(started.statusCode, 200);
-  assert.equal(props().length, 1);
-  const conflict = request();
-  assert.equal(conflict.ends, 1);
-  assert.equal(conflict.statusCode, 409);
-  assert.deepEqual(conflict.body, { error: { code: "alreadyRunning" } });
-  assert.equal(children.length, 1);
-  assert.equal(request("GET", `/${started.body.id}`).body.status, "running");
-});
-
-test("spawn error survives close, cleans props and permits a retry", t => {
-  const { request, children, props } = exportHarness(t);
-  const started = request();
-  assert.equal(started.statusCode, 200);
-  assert.equal(props().length, 1);
-  const message = "spawn node ENOENT";
-  children[0].emit("error", Object.assign(new Error(message), { code: "ENOENT" }));
-  const failed = request("GET", `/${started.body.id}`);
-  assert.equal(failed.statusCode, 200);
-  assert.equal(failed.body.status, "error");
-  assert.deepEqual(failed.body.error, { code: "spawnFailed", details: message });
-  assert.equal(failed.body.lastLine, message);
-  assert.deepEqual(props(), []);
-  children[0].emit("close", -2);
-  assert.deepEqual(request("GET", `/${started.body.id}`).body, failed.body);
-  assert.deepEqual(props(), []);
-  const retry = request();
-  assert.equal(retry.statusCode, 200);
-  assert.equal(children.length, 2);
-  assert.equal(props().length, 1);
-  children[1].emit("close", 0);
-  assert.deepEqual(props(), []);
-});
-
-test("nonzero render exit keeps the informative Error line instead of later stack lines", t => {
-  const { request, children, props } = exportHarness(t);
-  const started = request();
-  const diagnostic = "Error: Could not load missing.png";
+  saveFinal(wb, a.film.id, a.film.id, { ...a.project, name: "newly saved version" });
   children[0].stdout.emit("data", Buffer.from("Rendered 2/10\n"));
-  children[0].stderr.emit("data", Buffer.from(`\x1b[31m${diagnostic}\x1b[0m\n`));
-  children[0].stderr.emit("data", Buffer.from("    at render (renderer.js:12:3)\n    at main (cli.js:7:2)\n"));
-  children[0].emit("close", 1);
-  const failed = request("GET", `/${started.body.id}`);
-  assert.equal(failed.statusCode, 200);
-  assert.equal(failed.body.status, "error");
-  assert.equal(failed.body.progress, 0.2);
-  assert.equal(failed.body.lastLine, diagnostic);
-  assert.deepEqual(failed.body.error, { code: "renderFailed", details: diagnostic });
-  assert.deepEqual(props(), []);
-});
-
-test("zero render exit completes progress without an error and cleans props", t => {
-  const { request, children, props } = exportHarness(t);
-  const started = request();
-  children[0].stdout.emit("data", Buffer.from("Rendered 2/10\n"));
+  assert.equal(batch.jobs[0].progress, 0.2);
+  fs.writeFileSync(children[0].output, "Beta result");
   children[0].emit("close", 0);
-  const done = request("GET", `/${started.body.id}`);
-  assert.equal(done.statusCode, 200);
-  assert.equal(done.body.status, "done");
-  assert.equal(done.body.progress, 1);
-  assert.equal(Object.hasOwn(done.body, "error"), false);
-  assert.deepEqual(props(), []);
+  await tick();
+  assert.equal(children.length, 2);
+  assert.equal(children[1].props.project.name, "Alpha");
+  assert.equal(fs.readFileSync(path.join(children[1].publicDir, "media.txt"), "utf8"), "Alpha");
+  fs.writeFileSync(children[1].output, "Alpha result");
+  children[1].emit("close", 0);
+  await tick();
+
+  assert.equal(batch.running, false);
+  for (const [index, item] of [b, a].entries()) {
+    const job = batch.jobs[index];
+    assert.equal(job.status, "done");
+    assert.equal(job.progress, 1);
+    assert.equal(fs.readFileSync(path.join(item.topic.dir, "成片", job.output), "utf8"), item.project.name + " result");
+    assert.ok(!fs.readdirSync(item.topic.dir).some((name) => name.startsWith(".render-")));
+  }
+});
+
+test("a failed renderer cleans temporary files and the queue continues in order", async (t) => {
+  const { children, queue, addFilm } = exportHarness(t);
+  const a = addFilm("Alpha");
+  const b = addFilm("Beta");
+  const batch = queue.start([a.topic.id, b.topic.id]);
+  children[0].emit("error", new Error("spawn node ENOENT"));
+  children[0].emit("close", 1);
+  await tick();
+  assert.deepEqual(batch.jobs[0].error, { code: "spawnFailed", details: "spawn node ENOENT" });
+  assert.equal(children.length, 2);
+  children[1].stderr.emit("data", Buffer.from("Error: unavailable image\n    at render\n"));
+  children[1].emit("close", 1);
+  await tick();
+  assert.equal(batch.running, false);
+  assert.equal(batch.jobs[1].error.code, "renderFailed");
+  assert.equal(batch.jobs[1].error.details, "Error: unavailable image");
+  assert.ok(Array.isArray(batch.jobs[1].error.logTail) && batch.jobs[1].error.logTail.length >= 1);
+  for (const item of [a, b]) {
+    assert.deepEqual(fs.readdirSync(path.join(item.topic.dir, "成片")), []);
+    assert.ok(!fs.readdirSync(item.topic.dir).some((name) => name.startsWith(".render-")));
+  }
 });
 
 for (const [platform, type] of [["win32", "junction"], ["darwin", undefined], ["linux", undefined]]) {
@@ -422,7 +379,9 @@ async function runParity(t, platform, available) {
       const probe = args[1] === "import PIL";
       if (!probe) result.comparisons.push({ command, args });
       if (command !== available) return { status: 1, stdout: "", stderr: "unavailable" };
-      return { status: 0, stdout: probe ? "" : "0 100 0\n", stderr: "" };
+      const diffCount = 0;
+      const totalPixels = 100;
+      return { status: 0, stdout: probe ? "" : `${diffCount} ${totalPixels} 0\n`, stderr: "" };
     } },
   };
   const mod = { exports: {} };
@@ -438,3 +397,160 @@ async function runParity(t, platform, available) {
   }
   return result;
 }
+
+test("topics use dash dates, create 文案/ folder, and ignore empty dirs without 选题.json", (t) => {
+  const wb = path.join(fixture(t), "workbench");
+  fs.mkdirSync(wb);
+  const topic = createTopic(wb, "测试选题", new Date(2026, 11, 7));
+  assert.equal(topic.id, "001EV-2026-12-07-01");
+  assert.ok(!topic.id.includes(":"));
+  for (const sub of ["文案", "工程", "素材", "成片"]) {
+    assert.ok(fs.statSync(path.join(topic.dir, sub)).isDirectory(), `missing ${sub}`);
+  }
+  // Empty stray dir with legacy colon name and no 选题.json must be ignored by listTopics
+  fs.mkdirSync(path.join(wb, "..", "项目输出", "002EV-2026:12:07-02"));
+  const topics = listTopics(wb);
+  assert.deepEqual(topics.map((x) => x.id), ["001EV-2026-12-07-01"]);
+});
+
+test("saveFinal blocks cross-topic overwrite when project.source differs from expectedSource", (t) => {
+  const { wb, addFilm } = exportHarness(t);
+  const a = addFilm("Alpha");
+  assert.throws(
+    () => saveFinal(wb, a.film.id, a.film.id, { ...a.project, source: "Beta-source" }, "Alpha"),
+    /跨选题覆写/,
+  );
+});
+
+test("validateNarrationProject resolves bundled ffprobe even with minimal PATH", async (t) => {
+  const { validateNarrationProject } = await import("../../tools/narration/audio-assets.mjs");
+  const dir = fixture(t);
+  const audioDir = path.join(dir, "narration");
+  fs.mkdirSync(audioDir, { recursive: true });
+  // Build a valid 0.25s 16-bit PCM mono 16kHz WAV file
+  const sr = 16000;
+  const numSamples = 4000;
+  const dataBytes = numSamples * 2;
+  const wav = Buffer.alloc(44 + dataBytes);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + dataBytes, 4);
+  wav.write("WAVE", 8);
+  wav.write("fmt ", 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sr, 24);
+  wav.writeUInt32LE(sr * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(dataBytes, 40);
+  fs.writeFileSync(path.join(audioDir, "clip.wav"), wav);
+
+  const origPath = process.env.PATH;
+  process.env.PATH = "/usr/bin:/bin";
+  try {
+    const count = validateNarrationProject({
+      fps: 30,
+      tracks: [{
+        hidden: false,
+        clips: [{ cardId: "audio-clip", audioRole: "voiceover", inOffset: 0, duration: 6, speed: 1, props: { file: "narration/clip.wav" } }],
+      }],
+    }, dir);
+    assert.equal(count, 1);
+  } finally {
+    process.env.PATH = origPath;
+  }
+});
+
+test("exportLibraryPlugin parses split multi-byte UTF-8 chunks and validates /reveal 404", async (t) => {
+  const { exportLibraryPlugin } = await import("../export-library-plugin.ts");
+  const wb = path.join(fixture(t), "workbench");
+  fs.mkdirSync(wb);
+  let handler = null;
+  const plugin = exportLibraryPlugin(wb, { switching: false, rendering: () => false });
+  plugin.configureServer({
+    config: { logger: { error() {} } },
+    middlewares: { use(prefix, fn) { if (prefix === "/api/export-library") handler = fn; } },
+    restart: async () => {},
+  });
+  assert.ok(handler);
+
+  const call = (method, url, bodyBufs = []) => new Promise((resolve) => {
+    const req = new EventEmitter();
+    req.method = method;
+    req.url = url;
+    req.headers = { host: "localhost:5198", origin: "http://localhost:5198" };
+    req.destroy = () => {};
+    let statusCode = 200;
+    const headers = {};
+    const res = {
+      writableEnded: false,
+      get statusCode() { return statusCode; },
+      set statusCode(v) { statusCode = v; },
+      setHeader(k, v) { headers[k] = v; },
+      end(body) {
+        this.writableEnded = true;
+        resolve({ status: statusCode, headers, body: body ? JSON.parse(String(body)) : null });
+      },
+    };
+    handler(req, res);
+    for (const chunk of bodyBufs) req.emit("data", chunk);
+    req.emit("end");
+  });
+
+  // Deliberately split a 3-byte Chinese UTF-8 character across two TCP chunks
+  const raw = Buffer.from(JSON.stringify({ title: "中文跨包测试" }), "utf8");
+  const splitAt = raw.indexOf(Buffer.from("跨", "utf8")) + 1;
+  const created = await call("POST", "/topics", [raw.subarray(0, splitAt), raw.subarray(splitAt)]);
+  assert.equal(created.status, 201);
+  assert.equal(created.body.title, "中文跨包测试");
+
+  const missingReveal = await call("POST", "/reveal", [Buffer.from(JSON.stringify({ id: "missing" }))]);
+  assert.equal(missingReveal.status, 404);
+});
+
+test("filmLibraryPlugin serves GET /api/films, returns 404 for unknown film, and rejects cross-origin", async (t) => {
+  const { filmLibraryPlugin } = await import("../film-library-plugin.ts");
+  const wb = path.join(fixture(t), "workbench");
+  fs.mkdirSync(wb);
+  let handler = null;
+  const plugin = filmLibraryPlugin(wb, { switching: false, rendering: () => false });
+  plugin.configureServer({
+    config: { logger: { error() {} } },
+    middlewares: { use(prefix, fn) { if (prefix === "/api/films") handler = fn; } },
+    restart: async () => {},
+  });
+  assert.ok(handler);
+
+  const call = (method, url, headers = {}, body = null) => new Promise((resolve) => {
+    const req = new EventEmitter();
+    req.method = method;
+    req.url = url;
+    req.headers = { host: "localhost:5198", origin: "http://localhost:5198", ...headers };
+    req.destroy = () => {};
+    let statusCode = 200;
+    let out = "";
+    const res = {
+      writableEnded: false,
+      get statusCode() { return statusCode; },
+      set statusCode(v) { statusCode = v; },
+      setHeader() {},
+      end(chunk = "") {
+        this.writableEnded = true;
+        out += String(chunk);
+        resolve({ status: statusCode, body: out ? JSON.parse(out) : null });
+      },
+    };
+    handler(req, res, () => resolve({ status: 404, body: null }));
+    if (body !== null) req.emit("data", Buffer.from(JSON.stringify(body), "utf8"));
+    req.emit("end");
+  });
+
+  const listRes = await call("GET", "/");
+  assert.equal(listRes.status, 200);
+  assert.ok(Array.isArray(listRes.body.films));
+
+  const notFound = await call("GET", "/00000000-0000-0000-0000-000000000000/download");
+  assert.equal(notFound.status, 404);
+});

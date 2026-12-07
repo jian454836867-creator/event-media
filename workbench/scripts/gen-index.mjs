@@ -13,11 +13,16 @@ import {
 import { dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { linkDir, restoreGitSymlink } from "./link.mjs";
+import { activeFilmId, filmManifestPath, migrateFilmDelivery, migrateLegacyLibrary, resolveProjectRoot } from "./film-delivery.mjs";
 
 const wb = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(wb, "..");
 const banner = "// 自动生成，勿手改：node scripts/gen-index.mjs\n";
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// 先迁移旧成片库，再建立仓库级 public/ 链接，避免迁移触发 syncProjectPublic 清掉仓库级软链
+try { migrateLegacyLibrary(wb); migrateFilmDelivery(wb); }
+catch (error) { console.warn("成片库迁移未完成：", error.message); }
 
 // —— 仓库级链接（相对符号链接，幂等）——
 const ensureLink = (linkPath, target) => {
@@ -91,7 +96,7 @@ const walkDemos = (dir) => {
       duration = cardMdFrames(category, slug); durationSource = "card";
       if (!duration) { duration = libDurFrames(slug); durationSource = "gallery"; }
       if (!duration) {
-        const im = /^const ([A-Z][A-Z0-9_]*(?:DUR|TOTAL|_END|FRAMES)[A-Z0-9_]*)\s*=\s*(\d+)\s*;/m.exec(src);
+        const im = /^const ([A-Z0-9_]*(?:DUR|TOTAL|_END|FRAMES)[A-Z0-9_]*)\s*=\s*(\d+)\s*;/m.exec(src);
         if (im) { duration = Number(im[2]); durationSource = "inline"; }
       }
       if (!duration) { duration = 150; durationSource = "default"; }
@@ -166,11 +171,34 @@ const cardBySlug = new Map(lib.cards.map((c) => [c.name, c]));
 const mediaDir = join(repo, "gallery/media");
 const filesPerSlug = new Map();
 for (const d of demos) filesPerSlug.set(d.slug, (filesPerSlug.get(d.slug) ?? 0) + 1);
+// 固化后缀变体 Demo 到画廊 style.key 的映射（原本仅存于 shot-polish/final-notes/*.json）
+const STEM_TO_STYLE_KEY = {
+  AxisRescaleShockV2: "axis-rescale-shock",
+  CrashImpactReal: "crash-impact",
+  CrashZoomReal: "crash-zoom",
+  CursorCastEnsemble: "cast-ensemble",
+  DiagramCascadeBuild: "diagram-cascade",
+  FreezeAnnotateReal: "freeze-annotate",
+  IconFlipBloomLogo: "icon-flip-bloom",
+  InputMorphsIntoLogo: "input-morph-assemble",
+  LetterformDriftAssembly: "drift-assembly",
+  MultiplaneReal: "multiplane",
+  OscilloscopeStreamV2: "oscilloscope-stream",
+  PanelToCanvasMaterialize: "panel-to-canvas",
+  PortalWipeV2: "mask-wipe",
+  RisoMisregistrationHit: "misregistration-hit",
+  SheenSweepRetry: "sheen-sweep",
+  SpotlightSweepReveal: "spotlight-sweep",
+  TypewriterErrorRetype: "error-retype",
+  UnitDotSwarmRegroupV2: "unit-dot-swarm-regroup",
+  WhipBrakeReal: "whip-pan",
+};
 const meta = {};
 for (const d of demos) {
   const card = cardBySlug.get(d.slug);
   const styles = card?.styles ?? [];
-  let style = styles.find((s) => norm(s.key) === norm(d.stem));
+  const mappedKey = STEM_TO_STYLE_KEY[d.stem];
+  let style = (mappedKey && styles.find((s) => s.key === mappedKey)) || styles.find((s) => norm(s.key) === norm(d.stem));
   if (!style && styles.length === 1 && filesPerSlug.get(d.slug) === 1) style = styles[0];
   const cardZh = i18n.cardsZh?.[d.slug] ?? d.slug;
   const name = style ? (i18n.stylesZh?.[style.key] ?? style.key) : `${cardZh} · ${d.stem}`;
@@ -238,7 +266,7 @@ const walk = (dir, rel) => {
     const p = join(dir, e.name);
     const r = rel ? `${rel}/${e.name}` : e.name;
     let st;
-    try { st = statSync(p); } catch { continue; } // 断掉的符号链接：跳过（statSync 跟随链接）
+    try { st = statSync(p); } catch (err) { console.warn(`gen-index: 跳过无法读取的素材链接 ${r} (${err.code ?? err.message})`); continue; }
     if (st.isDirectory()) { if (!rel && SKIP_TOP.has(e.name)) continue; walk(p, r); }
     else {
       const kind = KIND[extname(e.name).toLowerCase()];
@@ -281,18 +309,19 @@ writeFileSync(
 const projLink = join(wb, "proj");
 const projLinked = existsSync(projLink);
 let projDir = "";
-let hasManifest = false;
 if (projLinked) {
-  try { projDir = dirname(realpathSync(projLink)); } catch { projDir = ""; }
-  hasManifest = existsSync(join(projLink, "workbench.ts")) || existsSync(join(projLink, "workbench.tsx"));
+  try { projDir = resolveProjectRoot(realpathSync(projLink)); } catch { projDir = ""; }
 }
+const manifestPath = filmManifestPath(projLink);
+const hasManifest = Boolean(manifestPath);
 writeFileSync(
   join(wb, "src/projMeta.ts"),
   banner +
     "// 已链接的成片工程：按本机 proj 链接生成（不进库）\n" +
     `export const PROJ_LINKED = ${projLinked};\n` +
     `/** 成片工程根目录（src/ 的上级；未链接为空） */\nexport const PROJ_DIR = ${JSON.stringify(projDir)};\n` +
-    `/** 工程是否提供 src/workbench.ts 清单（没有就只能当素材库用，拆解导入不可用） */\nexport const PROJ_HAS_MANIFEST = ${hasManifest};\n`,
+    `export const PROJ_HAS_MANIFEST = ${hasManifest};\n` +
+    `export const PROJ_LIBRARY_ID: string | null = ${JSON.stringify(activeFilmId(wb))};\n`,
 );
 
 const srcCount = demos.reduce((a, d) => ((a[d.durationSource] = (a[d.durationSource] ?? 0) + 1), a), {});

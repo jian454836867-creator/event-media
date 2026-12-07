@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { mediaToolEnv, resolveMediaBinary } from "../../tools/narration/audio-assets.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -130,11 +131,11 @@ try {
       // 联系表：均匀取 sheetN 帧，4 列
       const picks = Array.from({ length: sheetN }, (_, k) => Math.round(((k + 0.5) * n) / sheetN));
       const sel = picks.map((p) => `eq(n\\,${p})`).join("+");
-      execFileSync("ffmpeg", [
+      execFileSync(resolveMediaBinary("ffmpeg"), [
         "-v", "error", "-y", "-i", mp4,
         "-vf", `select='${sel}',scale=480:-1,tile=4x${Math.ceil(sheetN / 4)}`,
-        "-frames:v", "1", "-vsync", "0", path.join(out, `${d.stem}.sheet.jpg`),
-      ]);
+        "-frames:v", "1", "-fps_mode", "passthrough", path.join(out, `${d.stem}.sheet.jpg`),
+      ], { env: mediaToolEnv(process.env) });
       console.log(`${d.stem}: ${n}f → ${mp4} (${((Date.now() - t0) / 1000).toFixed(1)}s), sheet frames ${picks.join(",")}`);
     }
   }

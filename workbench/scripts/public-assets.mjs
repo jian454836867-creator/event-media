@@ -13,18 +13,30 @@ const inspect = p => {
 };
 const safeName = name => typeof name === "string" && name.length > 0
   && !name.startsWith(".") && !/[\\/:]/.test(name);
+const REPO_MANAGED_LINKS = new Set(["cardpreviews", "bgmlib", "legacy-textures"]);
 const fingerprint = p => {
   const st = inspect(p);
   if (!st?.isFile()) return null; // Never follow a replacement symlink.
   return {
-    dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs,
-    ctimeMs: st.ctimeMs, birthtimeMs: st.birthtimeMs,
+    dev: st.dev,
+    ino: st.ino,
+    size: st.size,
+    mtimeMs: st.mtimeMs,
+    ctimeMs: st.ctimeMs,
+    birthtimeMs: st.birthtimeMs,
     sha256: createHash("sha256").update(readFileSync(p)).digest("hex"),
   };
 };
 const unchanged = (p, saved) => {
   const current = fingerprint(p);
-  return current && Object.keys(current).every(k => current[k] === saved[k]);
+  if (!current || !saved) return false;
+  if (current.size !== saved.size || current.sha256 !== saved.sha256) return false;
+  // On the same mounted volume, verify inode/timestamps to detect user file replacement.
+  // Across removable exFAT remounts (dev changed), fall back to size + mtime + sha256.
+  if (saved.dev !== undefined && current.dev === saved.dev) {
+    return current.ino === saved.ino && current.mtimeMs === saved.mtimeMs && current.ctimeMs === saved.ctimeMs;
+  }
+  return saved.mtimeMs === undefined || Math.abs(current.mtimeMs - saved.mtimeMs) < 2000;
 };
 
 // Bookkeeping stays outside public/ so it is not served or exported. It records
@@ -64,6 +76,7 @@ export function syncProjectPublic(publicSrc, pub, manifest, log = () => {}) {
   const save = () => writeFileSync(manifest, JSON.stringify({ version: 1, copies }, null, 2) + "\n");
   save(); // Forget missing/changed copies; never claim them again.
   for (const name of readdirSync(pub)) {
+    if (REPO_MANAGED_LINKS.has(name)) continue;
     const dest = join(pub, name);
     if (inspect(dest)?.isSymbolicLink()) unlinkSync(dest);
   }
