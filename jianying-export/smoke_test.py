@@ -69,7 +69,8 @@ def main() -> None:
         sys.exit(1)
     make_clip()
     draft_dir = build()
-    info = mac_draft.macify(draft_dir, DRAFT_NAME)
+    allow_missing = "--allow-missing-fingerprint" in sys.argv
+    info = mac_draft.macify(draft_dir, DRAFT_NAME, allow_missing_fingerprint=allow_missing)
     bak = mac_draft.install(draft_dir, DRAFT_NAME, info)
     print(f"[ok] 草稿已安装：{info['fold_path']}")
     print(f"[ok] 注册表备份：{bak}")

@@ -3,7 +3,7 @@ out/qa/
 template/out/
 # 发帖用社交封面图等本地素材，不进 skill 安装包
 assets/images/
-# 样片 mp4 存 gallery-media release，不进 git（poster 小图仍在 git）；
+# 样片 mp4 存 gallery-media release，不进 git；
 # 本地预览用 gallery/fetch-media.sh 拉取
 gallery/media/*.mp4
 # Showcase 用户投稿媒体与清单存 showcase-media release，不进 git
@@ -11,7 +11,10 @@ gallery/showcase-media/
 gallery/api/showcase.json
 # 本地教程视频
 /video-shotcraft教程.mp4
+# macOS exFAT AppleDouble 元数据与本机内置多媒体工具
+._*
 .DS_Store
+/.local-tools/
 .synapse/
 __pycache__/
 CLAUDE.md
@@ -34,3 +37,13 @@ PRODUCT.md
 /shot-polish/after-v1/
 /shot-polish/final/
 /shot-polish/_work/
+
+# 豆包配音的本机凭证与批量合成缓存
+/tools/doubao-tts/.env
+/tools/doubao-tts/studio_settings.json
+/tools/doubao-tts/cache/
+/tools/doubao-tts/.pronunciation_usage_stats.json
+/tools/doubao-tts/master_pronunciation.json.lock
+
+# 每期选题工程、素材、定稿和渲染产物
+/项目输出/

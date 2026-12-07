@@ -100,9 +100,15 @@ SFX = [
 
 
 def sfx_cap_frames(from_f: int, src: str) -> int:
-    # Main.tsx: keyboard 24f（搜索框打字）/ 44f（周报书写），其余 90f 内播完
+    # 与 template/src/aifl/Main.tsx 保持一致
     if src == "keyboard.mp3":
         return 44 if from_f > 700 else 24
+    if src == "riser-cine.mp3":
+        return 145
+    if src == "sparkle.mp3":
+        return 137
+    if src == "impact-cine.mp3":
+        return 122
     return 90
 
 

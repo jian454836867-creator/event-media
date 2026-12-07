@@ -40,7 +40,7 @@ def default_draft_root() -> str:
 def jianying_running() -> bool:
     out = subprocess.run(
         ["tasklist", "/FI", "IMAGENAME eq JianyingPro.exe", "/NH"],
-        capture_output=True, text=True).stdout
+        capture_output=True, encoding="utf-8", errors="replace").stdout
     return "JianyingPro" in out
 
 
@@ -124,6 +124,22 @@ def bundle_media(draft_dir: str, draft_name: str, draft_root: str) -> None:
             m["path"] = mapping[src]
 
     _write_json_atomic(content_path, content)
+
+    meta_path = os.path.join(draft_dir, "draft_meta_info.json")
+    if os.path.isfile(meta_path):
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+        now_us = int(time.time() * 1_000_000)
+        meta["draft_name"] = draft_name
+        meta["draft_fold_path"] = os.path.join(draft_root, draft_name)
+        meta["draft_root_path"] = draft_root
+        meta["tm_draft_modified"] = now_us
+        for group in meta.get("draft_materials", []):
+            for item in group.get("value", []):
+                old = item.get("file_Path")
+                if old in mapping:
+                    item["file_Path"] = mapping[old]
+        _write_json_atomic(meta_path, meta)
 
 
 def install(draft_dir: str, draft_name: str, draft_root: str | None = None,

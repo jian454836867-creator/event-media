@@ -282,3 +282,26 @@ class ReviewRegressionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RegressionAuditTests(unittest.TestCase):
+    def test_429_is_definitive_rejection_not_ambiguous(self):
+        self.assertIn(429, up.DEFINITIVE_REJECTIONS)
+
+    def test_parse_schedule_with_timezone_rejects_past_and_converts_utc(self):
+        with self.assertRaises(ValueError):
+            up.parse_schedule("2020-01-01T10:00:00", "Asia/Shanghai")
+        future = up.parse_schedule("2099-06-01T00:00:00Z", "Asia/Shanghai")
+        self.assertEqual(future, "2099-06-01T08:00:00")
+
+    def test_validate_args_rejects_missing_description_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = Path(td) / "clip.mp4"
+            v.write_bytes(b"fake")
+            args = up.build_parser().parse_args([
+                "--video", str(v), "--title", "hello", "--user", "u1",
+                "--platforms", "youtube", "--description-file", str(Path(td) / "nope.txt"),
+            ])
+            err = up.validate_args(args)
+            self.assertIsNotNone(err)
+            self.assertIn("--description-file", err)

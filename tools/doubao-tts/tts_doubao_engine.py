@@ -1,0 +1,1750 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Doubao TTS 3.0 Expressive Speech Synthesis & 60fps Word-Alignment Engine (event-media-v2)
+
+Capabilities:
+1. Volcengine Doubao Seed-TTS 3.0 streaming synthesis (`POST {base_url}/{voice_id}/streaming`)
+   with expressive role & director `voice_direction` instructions.
+2. Equal-length homophone lexicon mapping (`config/master_pronunciation.json` + episode `pronunciation.json`)
+   affecting spoken synthesis only while keeping written `display_text` untouched.
+3. Deterministic SHA-1 per-sentence PCM + word-alignment caching.
+4. Sample-invariant per-segment `-16.0 LUFS` static gain + tanh soft ceiling (zero word-alignment drift).
+5. Full-track two-pass linear `-14.0 LUFS` (`loudnorm=...:linear=true`) static normalization (`<= -1.0 dBTP`).
+6. 60fps episode-global & shot-local word timestamp alignment + pre-render audio QA report (`review/audio_qa_report.json`).
+7. `--test-connection` real handshake probe for studio settings health check.
+"""
+from __future__ import annotations
+
+import argparse
+import array
+import base64
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+CONFIG_DIR = PROJECT_ROOT
+# Shared caches from older runs are read-only. New audio belongs to the episode.
+LEGACY_TTS_CACHE = Path(os.environ.get("EVENT_MEDIA_TTS_CACHE_DIR") or (PROJECT_ROOT / "cache" / "tts_pcm")).resolve()
+
+TTS_NUMBER_NORM_VERSION = "zh-cardinal-v2"
+TTS_PRESYNTH_VERSION = "v3.0-zh-numnorm"
+
+FPS = 60
+DEFAULT_SR = 24000
+DEFAULT_BASE_URL = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech"
+DEFAULT_MODEL = "doubao-seed-tts-3.0"
+DEFAULT_VOICE_ID = "multi_male_youyoujunzi_v3_uranus_bigtts"
+DEFAULT_SPEED_PCT = 12  # V3 episode narration default speed (1.12x)
+SEG_TARGET_LUFS = -16.0
+SEG_SAMPLE_CEILING_DBFS = -4.0  # Guards 24k->48k inter-sample overshoot to stay <= -1.3 dBTP
+FULL_TARGET_LUFS = -14.0
+FULL_TP_TARGET_DBTP = -1.6
+
+EXPRESSIVE_BASE_INSTRUCTIONS = [
+    "像一位面对镜头娓娓道来的深度调查与科普创作者，不端播音腔，保留自然真人呼吸气口、思考停顿与克制的叙事张力",
+    "关键数字、时间节点与转折连词自然落重音，英文缩写与学术专有名词发音自然准确，整体音色音量稳定统一",
+]
+
+ROLE_PRESETS = {
+    "hook": {
+        "gap_before_s": 0.0,
+        "instructions": ["开场直接切入现场动作与反直觉悬念，略微贴近话筒，重音压在核心冲突与代价数字上"],
+    },
+    "setup": {
+        "gap_before_s": 0.28,
+        "instructions": ["平静清晰地交代背景与赌注，语速稳健，带出山雨欲来的暗流"],
+    },
+    "turn": {
+        "gap_before_s": 0.45,
+        "instructions": ["转折处语气明显沉下来，在『但是』『直到』等反转点留出微顿挫，强化意外感"],
+    },
+    "tension": {
+        "gap_before_s": 0.40,
+        "instructions": ["语气收紧克制，层层递进施压，在数据对撞与困境恶化处加重叙事张力"],
+    },
+    "causal_step": {
+        "gap_before_s": 0.30,
+        "instructions": ["像拆解精密仪器一样条理分明、环环相扣，关键机制词稍放慢咬准"],
+    },
+    "explain": {
+        "gap_before_s": 0.30,
+        "instructions": ["自然流畅地拆解核心原理，比喻处语气松弛生动，术语和数字清晰笃定"],
+    },
+    "climax": {
+        "gap_before_s": 0.50,
+        "instructions": ["高潮揭晓处沉稳有力，语速略微放慢，情感饱满克制，句句砸实"],
+    },
+    "payoff": {
+        "gap_before_s": 0.48,
+        "instructions": ["收束升维金句，呼应开场意象，语调沉静笃定，句尾留出思考余韵"],
+    },
+    "bookend": {
+        "gap_before_s": 0.48,
+        "instructions": ["首尾呼应的终章定格，克制而有穿透力，句尾自然收束留白"],
+    },
+}
+
+
+def load_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    env_file = PROJECT_ROOT / ".env"
+    if env_file.is_file():
+        for raw_line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            line = raw_line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip('"').strip("'")
+    for k, v in os.environ.items():
+        if v:
+            env[k] = v
+    return env
+
+
+def load_studio_settings() -> dict:
+    p = CONFIG_DIR / "studio_settings.json"
+    if p.is_file():
+        try:
+            return json.loads(p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _extract_lexicon_pairs(raw: object) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if isinstance(raw, dict):
+        # Support nested structures (both dict & list) for all standard container keys
+        for nested_key in ("lexicon", "mappings", "words", "polyphones", "terms", "entries", "items", "rules"):
+            sub = raw.get(nested_key)
+            if isinstance(sub, (dict, list)):
+                out.update(_extract_lexicon_pairs(sub))
+        for k, v in raw.items():
+            if k.startswith("_") or k in ("lexicon", "mappings", "words", "polyphones", "terms", "entries", "items", "rules", "episode_id", "generated_at", "notes", "audited_by", "verified_at", "cleared_terms", "conflicts_resolved", "promoted_to_system"):
+                continue
+            if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                out[k.strip()] = v.strip()
+            elif isinstance(k, str) and isinstance(v, dict):
+                spoken = v.get("spoken") or v.get("homophone") or v.get("replacement") or v.get("phonetic") or v.get("tts")
+                if isinstance(spoken, str) and k.strip() and spoken.strip():
+                    out[k.strip()] = spoken.strip()
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict):
+                src = item.get("src") or item.get("word") or item.get("term") or item.get("original") or item.get("source")
+                dst = item.get("spoken") or item.get("homophone") or item.get("replacement") or item.get("target") or item.get("tts")
+                if isinstance(src, str) and isinstance(dst, str) and src.strip() and dst.strip():
+                    out[src.strip()] = dst.strip()
+    return out
+
+
+def load_lexicon(episode_dir: Path, pron_file_override: Path | None = None) -> dict[str, str]:
+    """Load episode pronunciation first, then system master_pronunciation.json LAST so system lexicon is ALWAYS the authoritative anchor on any conflict."""
+    merged: dict[str, str] = {}
+    ep_p = pron_file_override if pron_file_override is not None else (episode_dir / "pronunciation.json")
+    env_master = os.environ.get("EVENT_MEDIA_MASTER_PRON_PATH")
+    master_p = Path(env_master).resolve() if env_master else (CONFIG_DIR / "master_pronunciation.json")
+
+    for p in (ep_p, master_p):
+        if p.is_file():
+            try:
+                raw = json.loads(p.read_text(encoding="utf-8-sig"))
+                merged.update(_extract_lexicon_pairs(raw))
+            except Exception as exc:
+                print(f"[TTS Warning] 解析发音词表 {p.name} 异常: {exc}", file=sys.stderr)
+    return merged
+
+
+def apply_lexicon(text: str, lex: dict[str, str]) -> tuple[str, list[dict]]:
+    """Apply longest-match homophone substitutions to TTS text only, tracking equal-length status & spans."""
+    out, hits, _ = apply_lexicon_with_spans(text, lex, [])
+    return out, hits
+
+
+def apply_lexicon_with_spans(
+    text: str,
+    lex: dict[str, str],
+    norm_records: list[dict],
+) -> tuple[str, list[dict], list[dict]]:
+    """Apply longest-match homophone substitutions while keeping normalized number spoken spans exact."""
+    hits: list[dict] = []
+    out = text
+    records = [
+        {
+            **rec,
+            "spoken_span": list(rec["spoken_span"]) if rec.get("spoken_span") else None,
+        }
+        for rec in (norm_records or [])
+    ]
+
+    for src in sorted(lex.keys(), key=len, reverse=True):
+        dst = lex[src]
+        if not src or not dst or src == dst:
+            continue
+        cnt = 0
+        search_pos = 0
+        while True:
+            idx = out.find(src, search_pos)
+            if idx < 0:
+                break
+            src_end = idx + len(src)
+            # Protect converted Chinese numeral spans from accidental partial lexicon corruption
+            overlaps_num = any(
+                rec.get("spoken_span")
+                and idx < rec["spoken_span"][1]
+                and src_end > rec["spoken_span"][0]
+                for rec in records
+            )
+            if overlaps_num:
+                search_pos = src_end
+                continue
+
+            out = out[:idx] + dst + out[src_end:]
+            delta = len(dst) - len(src)
+            if delta != 0:
+                for rec in records:
+                    sp = rec.get("spoken_span")
+                    if sp and sp[0] >= src_end:
+                        sp[0] += delta
+                        sp[1] += delta
+            cnt += 1
+            search_pos = idx + len(dst)
+
+        if cnt > 0:
+            hits.append({
+                "src": src,
+                "spoken": dst,
+                "count": cnt,
+                "equal_length": len(src) == len(dst),
+            })
+    return out, hits, records
+
+
+_CN_DIGITS = "零一二三四五六七八九"
+_HAN_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+_CJK_TOKEN_STOP_CHARS = set("，。！？；：、（）《》「」『』“”‘’【】〔〕—…·")
+_GROUPED_NUM_CANDIDATE_RE = re.compile(
+    r"(?P<sign>[-\u2212])?"
+    r"(?P<num>[1-9][0-9]{0,2}(?:,[0-9]{3})+)"
+    r"(?P<frac>\.[0-9]+)?"
+    r"(?P<pct>\s?[%％‰])?"
+)
+_UNIT_TAIL_RE = re.compile(
+    r"^\s*("
+    r"百万欧元|百万美元|千万欧元|千万美元|亿欧元|亿美元|百万英镑|百万日元|千万日元|"
+    r"百万元|千万元|万亿|亿元|万元|亿|万|千|百|"
+    r"人年|美元|欧元|日元|英镑|港元|人民币|元|小时|分钟|个月|秒|天|年|周|岁|"
+    r"平方公里|平方米|立方米|公里|千米|厘米|毫米|微米|纳米|千瓦时|千瓦|兆瓦|千克|毫克|摄氏度|赫兹|字节|"
+    r"倍|人|位|名|份|篇|页|行|条|项|次|个|家|座|套|台|辆|件|例|户|吨|米|克|样本|像素|帧|"
+    r"kWh|MHz|GHz|kHz|Hz|dBTP|dB|LUFS|GB|MB|KB|TB|km|cm|mm|kg|ms|USD|EUR|RMB|CNY|[mkgs]"
+    r")(?=$|[^A-Za-z0-9_])"
+)
+_VERSION_PREFIX_RE = re.compile(
+    r"(?:version|ver\.?|release|build|rev\.?|版本号?|修订版)\s*(?:为|是)?\s*[:：=#.\-]?\s*$",
+    re.I,
+)
+_FILENAME_PREFIX_RE = re.compile(
+    r"(?:文件名|文件路径|路径|file(?:name)?|path)\s*(?:为|是)?\s*[:：=]?\s*$",
+    re.I,
+)
+_ID_PREFIX_RE = re.compile(
+    r"(?:[\u4e00-\u9fff]{0,2}(?:编号|序号|工号|学号|单号|订单号|发票号|合同号|批号|序列号|凭证号|专利号|"
+    r"流水号|型号|货号|票号|题号|案号|标准号|文件号|项目号|账号|卡号|房号|门牌号|档案号|样本号|样品号|"
+    r"代号|证号|刊号|卷号|期号|款号|版号)|"
+    r"代码|编码|电话|手机|邮编|传真|QQ|SKU|SN|"
+    r"ID|No\.?|NO\.?|Ref\.?|Serial|Code|ISBN|ISSN)\s*(?:为|是)?\s*[:：=#\-]?\s*$",
+    re.I,
+)
+_ID_SUFFIX_RE = re.compile(
+    r"^\s*号(?=$|[\s，。！？；：、,.!?;:）)》」”的]|码|牌|楼|室|院|厅|线|馆|栋|座|区|库|站|房|位|窗|门|口|台|机|车|船|舰|令|"
+    r"文件|文档|样本|样品|选手|工位|展位|专利|标准|案件|订单|合同|提案|方案|测试|实验|记录|条目|房间|车厢|座位|席位|展厅|病房)"
+)
+_YEAR_PREFIX_RE = re.compile(r"(?:公元前?|年份|year)\s*(?:为|是)?\s*[:：]?\s*$|年\s*[:：]\s*$", re.I)
+_YEAR_MONTH_SUFFIX_RE = re.compile(r"^\s*年\s*[0-9]{1,2}\s*月")
+_EXT_OR_PATH_TOKEN_RE = re.compile(r"(?:https?://|file://|[/\\_])|\.[A-Za-z][A-Za-z0-9]{0,7}(?:$|[?#])", re.I)
+
+
+def _four_digit_to_zh(n: int, is_top: bool = True, before_big_unit: bool = False) -> str:
+    """Convert an integer 1..9999 into natural Mandarin Chinese cardinal digits."""
+    if n <= 0 or n >= 10000:
+        raise ValueError(f"Expected 1..9999, got {n}")
+    d3 = n // 1000
+    d2 = (n // 100) % 10
+    d1 = (n // 10) % 10
+    d0 = n % 10
+    digits = [d3, d2, d1, d0]
+    units = ["千", "百", "十", ""]
+
+    # Leading 10..19 omits "一" at the top of a standalone number ("十万", "十五"),
+    # but keeps "一十" after higher places ("一千零一十", "十万零一十五").
+    if is_top and d3 == 0 and d2 == 0 and d1 == 1:
+        return "十" + ("" if d0 == 0 else _CN_DIGITS[d0])
+
+    first_nz = next(i for i, d in enumerate(digits) if d != 0)
+    last_nz = max(i for i, d in enumerate(digits) if d != 0)
+    out: list[str] = []
+    need_zero = False
+
+    for idx in range(first_nz, last_nz + 1):
+        d = digits[idx]
+        if d == 0:
+            need_zero = True
+            continue
+        if need_zero:
+            out.append("零")
+            need_zero = False
+        if d == 2:
+            if idx == 0:
+                ch = "两"
+            elif idx == 1:
+                ch = "两" if d3 == 0 else "二"
+            elif idx == 2:
+                ch = "二"
+            else:
+                ch = "两" if (before_big_unit and d3 == 0 and d2 == 0 and d1 == 0) else "二"
+        else:
+            ch = _CN_DIGITS[d]
+        out.append(ch + units[idx])
+    return "".join(out)
+
+
+def _int_to_zh_rec(n: int, is_top: bool = True, before_big_unit: bool = False) -> str:
+    if n == 0:
+        return "零"
+    if n >= 100_000_000:
+        yi = n // 100_000_000
+        rem = n % 100_000_000
+        yi_str = _int_to_zh_rec(yi, is_top=is_top, before_big_unit=True) + "亿"
+        if rem == 0:
+            return yi_str
+        if rem < 10_000_000:
+            return yi_str + "零" + _int_to_zh_rec(rem, is_top=False, before_big_unit=False)
+        return yi_str + _int_to_zh_rec(rem, is_top=False, before_big_unit=False)
+    if n >= 10_000:
+        wan = n // 10_000
+        rem = n % 10_000
+        wan_str = _four_digit_to_zh(wan, is_top=is_top, before_big_unit=True) + "万"
+        if rem == 0:
+            return wan_str
+        if rem < 1_000:
+            return wan_str + "零" + _four_digit_to_zh(rem, is_top=False, before_big_unit=False)
+        return wan_str + _four_digit_to_zh(rem, is_top=False, before_big_unit=False)
+    return _four_digit_to_zh(n, is_top=is_top, before_big_unit=before_big_unit)
+
+
+def int_to_chinese_cardinal(n: int) -> str:
+    """Convert any non-negative integer into natural Mandarin Chinese cardinal words."""
+    if n < 0:
+        return "负" + _int_to_zh_rec(-n, is_top=True, before_big_unit=False)
+    return _int_to_zh_rec(n, is_top=True, before_big_unit=False)
+
+
+def decimal_to_chinese_cardinal(
+    int_str: str,
+    frac_str: str | None = None,
+    is_negative: bool = False,
+    pct_symbol: str | None = None,
+) -> str:
+    """Convert parsed integer + optional digit-by-digit decimal + sign + %/‰ into Chinese speech."""
+    core_zh = int_to_chinese_cardinal(int(int_str))
+    if frac_str:
+        frac_zh = "点" + "".join(_CN_DIGITS[int(ch)] for ch in frac_str)
+        core_zh += frac_zh
+    if pct_symbol:
+        sym = pct_symbol.strip()
+        prefix = "千分之" if sym == "‰" else "百分之"
+        core_zh = prefix + core_zh
+    if is_negative:
+        core_zh = "负" + core_zh
+    return core_zh
+
+
+def _is_han_char(ch: str) -> bool:
+    return bool(ch and _HAN_CHAR_RE.match(ch))
+
+
+def _is_foreign_word_char(ch: str) -> bool:
+    """True for ASCII letters/digits or non-Han Unicode alphanumeric chars (distinct from Chinese Han context)."""
+    return bool(ch and ch.isalnum() and not _is_han_char(ch))
+
+
+def _is_token_boundary_char(ch: str) -> bool:
+    """Stop contiguous path/URL/filename scanning on whitespace, Han characters, or CJK punctuation."""
+    return bool(ch.isspace() or _is_han_char(ch) or ch in _CJK_TOKEN_STOP_CHARS)
+
+
+def _contiguous_non_ws_token(text: str, start: int, end: int) -> str:
+    left = start
+    while left > 0 and not _is_token_boundary_char(text[left - 1]):
+        left -= 1
+    right = end
+    while right < len(text) and not _is_token_boundary_char(text[right]):
+        right += 1
+    return text[left:right]
+
+
+def normalize_tts_grouped_numbers(text: str) -> tuple[str, list[dict]]:
+    """
+    Recognize valid comma-grouped numbers with context/unit guards and convert them into
+    Chinese natural cardinal words for Doubao TTS synthesis only.
+
+    - Valid: 15,000 人年 / 12,690 美元 / 1,847.1 百万欧元 / -1,250.5% / multiple numbers.
+    - Never misconverted: years, version numbers, filenames/paths, IDs/codes,
+      Chinese-comma or space-separated digits, malformed digit groups, or ordinary clause commas.
+    """
+    s = str(text or "")
+    if not s or "," not in s:
+        return s, []
+
+    accepted: list[dict] = []
+    prev_raw_end = -1
+
+    for m in _GROUPED_NUM_CANDIDATE_RE.finditer(s):
+        raw_sign = m.group("sign") or ""
+        num_str = m.group("num")
+        frac_group = m.group("frac") or ""
+        pct_group = m.group("pct") or ""
+
+        raw_start = m.start()
+        num_start = m.start("num")
+        num_end = m.end("frac") if frac_group else m.end("num")
+        raw_end = m.end()
+
+        is_negative = False
+        eff_start = num_start
+
+        if raw_sign:
+            prev_before_sign = s[raw_start - 1] if raw_start > 0 else ""
+            if raw_sign == "-" and (_is_foreign_word_char(prev_before_sign) or prev_before_sign == "_"):
+                # Allow range like `10,000-15,000` only if immediately preceded by an accepted grouped number;
+                # reject IDs/codes like `EV-12,690` or `005-12,690`, while allowing tight CJK prefix like `亏损-15,000人年`.
+                if raw_start == prev_raw_end:
+                    is_negative = False
+                    eff_start = num_start
+                else:
+                    continue
+            elif prev_before_sign in {"/", "\\", "#", "@", "."}:
+                continue
+            elif prev_before_sign == "," and raw_start >= 2 and s[raw_start - 2].isdigit():
+                continue
+            else:
+                is_negative = True
+                eff_start = raw_start
+
+        prev_ch = s[eff_start - 1] if eff_start > 0 else ""
+        if not is_negative and prev_ch:
+            if prev_ch == "-" and eff_start - 1 != prev_raw_end:
+                continue
+            if prev_ch in {".", "_", "/", "\\", "#", "@"} or _is_foreign_word_char(prev_ch):
+                continue
+            if prev_ch in {":", ","} and eff_start >= 2 and s[eff_start - 2].isdigit():
+                continue
+
+        after_num = s[num_end:]
+        if after_num:
+            nxt = after_num[0]
+            if nxt.isdigit():
+                continue
+            if nxt == "," and len(after_num) > 1 and after_num[1].isdigit():
+                continue
+            if nxt == "." and len(after_num) > 1 and (
+                _is_foreign_word_char(after_num[1]) or after_num[1] == "_"
+            ):
+                continue
+            if nxt in {"_", "\\", "#", "@"}:
+                continue
+            if nxt == ":" and len(after_num) > 1 and (
+                _is_foreign_word_char(after_num[1]) or after_num[1] == "_"
+            ):
+                continue
+            if nxt == "/" and re.match(r"^/[A-Za-z0-9_.-]", after_num):
+                continue
+            if nxt == "-" and len(after_num) > 1 and (
+                _is_foreign_word_char(after_num[1]) or after_num[1] == "_"
+            ):
+                # Allow `10,000-15,000` only when right side starts another valid grouped number
+                if not re.match(r"^-[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?(?=$|[^A-Za-z0-9_.,])", after_num):
+                    continue
+            if nxt.isalpha() and nxt.isascii():
+                ascii_tail = re.match(r"^[A-Za-z0-9_.-]+", after_num)
+                if ascii_tail:
+                    tail_tok = ascii_tail.group(0)
+                    if "_" in tail_tok or any(c.isdigit() for c in tail_tok) or re.search(r"\.[A-Za-z0-9_]", tail_tok):
+                        continue
+                # Reject ASCII identifiers/codes glued directly after the number unless it is a recognized ASCII unit
+                if not pct_group and not _UNIT_TAIL_RE.match(after_num):
+                    continue
+
+        # Check contiguous ASCII/path token (bounded by whitespace/CJK) for filename / URL / path signatures
+        whole_tok = _contiguous_non_ws_token(s, eff_start, num_end)
+        if _EXT_OR_PATH_TOKEN_RE.search(whole_tok):
+            # Allow `15,000/人年` or `12,690/篇` where `/` is followed by CJK unit
+            is_cjk_per_unit = bool(
+                re.match(r"^[-\u2212]?[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?/$", whole_tok)
+                and re.match(r"^/[\u4e00-\u9fff]+", after_num)
+            )
+            if not is_cjk_per_unit:
+                continue
+
+        # Clause-level semantic context guards (version / filename / ID / calendar year)
+        clause_before = re.split(r"[，。！？；;!?\n]", s[:eff_start])[-1]
+        if _VERSION_PREFIX_RE.search(clause_before):
+            continue
+        if _FILENAME_PREFIX_RE.search(clause_before):
+            continue
+        if _ID_PREFIX_RE.search(clause_before):
+            continue
+        if not pct_group and (
+            _ID_SUFFIX_RE.match(after_num)
+            or (re.search(r"第\s*$", clause_before) and re.match(r"^\s*号", after_num))
+            or (re.search(r"第\s*$", clause_before) and re.match(r"^-[1-9][0-9]{0,2}(?:,[0-9]{3})+\s*号", after_num))
+        ):
+            continue
+
+        int_clean = num_str.replace(",", "")
+        frac_clean = frac_group[1:] if frac_group else None
+        int_val = int(int_clean)
+        if frac_clean is None and not pct_group and not is_negative and 1000 <= int_val <= 2999:
+            if _YEAR_PREFIX_RE.search(clause_before) or _YEAR_MONTH_SUFFIX_RE.match(after_num):
+                continue
+
+        # Unit recognition
+        unit = ""
+        if pct_group:
+            unit = pct_group.strip()
+        else:
+            unit_m = _UNIT_TAIL_RE.match(s[raw_end:])
+            if unit_m:
+                unit = unit_m.group(1)
+
+        spoken_token = decimal_to_chinese_cardinal(
+            int_clean,
+            frac_clean,
+            is_negative=is_negative,
+            pct_symbol=pct_group.strip() if pct_group else None,
+        )
+
+        num_value: int | float = float(f"{'-' if is_negative else ''}{int_clean}.{frac_clean}") if frac_clean else (
+            -int_val if is_negative else int_val
+        )
+        if pct_group:
+            ctx_kind = "percent"
+        elif is_negative:
+            ctx_kind = "negative_quantity"
+        elif frac_clean is not None:
+            ctx_kind = "decimal_quantity"
+        else:
+            ctx_kind = "quantity"
+
+        accepted.append({
+            "index": len(accepted),
+            "source_token": s[eff_start:raw_end],
+            "core_number_token": s[num_start:num_end],
+            "spoken_token": spoken_token,
+            "numeric_value": num_value,
+            "is_negative": is_negative,
+            "is_percent": bool(pct_group),
+            "percent_symbol": pct_group.strip() if pct_group else "",
+            "unit": unit,
+            "context_kind": ctx_kind,
+            "source_span": [eff_start, raw_end],
+        })
+        prev_raw_end = raw_end
+
+    if not accepted:
+        return s, []
+
+    # Rebuild normalized text while cleanly stripping pure CJK-to-number padding spaces
+    # (e.g. "相当于 15,000 人年" -> "相当于一万五千人年") without gluing separate numbers ("1,200 15,000")
+    out_parts: list[str] = []
+    out_len = 0
+    pos = 0
+
+    for idx, rec in enumerate(accepted):
+        eff_start, raw_end = rec["source_span"]
+        gap = s[pos:eff_start]
+        if gap:
+            # Strip trailing padding spaces in gap only when preceded by a real CJK Han character
+            # (never stripping between two adjacent converted numbers like "1,200 15,000").
+            gap_no_sp = gap.rstrip(" \t")
+            if len(gap_no_sp) < len(gap) and gap_no_sp and _is_han_char(gap_no_sp[-1]):
+                gap = gap_no_sp
+            out_parts.append(gap)
+            out_len += len(gap)
+
+        spk_start = out_len
+        spoken_tok = rec["spoken_token"]
+        out_parts.append(spoken_tok)
+        out_len += len(spoken_tok)
+        rec["spoken_span"] = [spk_start, out_len]
+
+        pos = raw_end
+        # Strip spaces right after the converted number if directly followed by a CJK Han character
+        next_start = accepted[idx + 1]["source_span"][0] if idx + 1 < len(accepted) else len(s)
+        probe = pos
+        while probe < next_start and s[probe] in (" ", "\t"):
+            probe += 1
+        if probe > pos and probe < next_start and _is_han_char(s[probe]):
+            pos = probe
+
+    if pos < len(s):
+        out_parts.append(s[pos:])
+
+    return "".join(out_parts), accepted
+
+
+def prepare_tts_spoken_text(raw_text: str, lexicon: dict[str, str] | None = None) -> dict:
+    """Full shared Doubao TTS text preparation: clean tags -> grouped numbers -> lexicon."""
+    cleaned_tts = clean_tts_input(raw_text)
+    normalized_tts, norm_records = normalize_tts_grouped_numbers(cleaned_tts)
+    spoken_text, hits, updated_records = apply_lexicon_with_spans(
+        normalized_tts,
+        lexicon or {},
+        norm_records,
+    )
+    return {
+        "cleaned_text": cleaned_tts,
+        "normalized_text": normalized_tts,
+        "spoken_text": spoken_text,
+        "lexicon_hits": hits,
+        "number_mappings": updated_records,
+    }
+
+
+def _find_display_span(
+    display_text: str,
+    source_token: str,
+    core_token: str,
+    cursor: int,
+    unit: str = "",
+    source_span: list[int] | None = None,
+    cleaned_text: str = "",
+) -> tuple[list[int] | None, int]:
+    if not display_text:
+        return None, cursor
+
+    src_st = int(source_span[0]) if source_span and len(source_span) == 2 else -1
+    src_ed = int(source_span[1]) if source_span and len(source_span) == 2 else -1
+    left_ctx = cleaned_text[max(0, src_st - 6):src_st] if cleaned_text and src_st >= 0 else ""
+    right_ctx = cleaned_text[src_ed:src_ed + 6] if cleaned_text and src_ed >= 0 else ""
+
+    for needle in (source_token, core_token):
+        if not needle:
+            continue
+        candidates: list[int] = []
+        pos = cursor
+        while True:
+            idx = display_text.find(needle, pos)
+            if idx < 0:
+                break
+            candidates.append(idx)
+            pos = idx + 1
+        if not candidates and cursor > 0:
+            pos = 0
+            while True:
+                idx = display_text.find(needle, pos)
+                if idx < 0:
+                    break
+                candidates.append(idx)
+                pos = idx + 1
+        if not candidates:
+            continue
+        if len(candidates) == 1:
+            idx = candidates[0]
+            end = idx + len(needle)
+            return [idx, end], end
+
+        best_idx = candidates[0]
+        best_score = -10**9
+        for idx in candidates:
+            end = idx + len(needle)
+            score = 0
+            if idx == src_st:
+                score += 4
+            if left_ctx:
+                cand_left = display_text[max(0, idx - len(left_ctx)):idx]
+                for k in range(1, min(len(left_ctx), len(cand_left)) + 1):
+                    if left_ctx[-k] == cand_left[-k]:
+                        score += 2
+                    else:
+                        break
+            if right_ctx:
+                cand_right = display_text[end:end + len(right_ctx)]
+                for k in range(min(len(right_ctx), len(cand_right))):
+                    if right_ctx[k] == cand_right[k]:
+                        score += 2
+                    else:
+                        break
+            if unit:
+                tail = display_text[end:].lstrip()
+                if tail.startswith(unit):
+                    score += 6
+            clause_left = re.split(r"[，。！？；;!?\n]", display_text[:idx])[-1]
+            if (
+                _ID_PREFIX_RE.search(clause_left)
+                or _VERSION_PREFIX_RE.search(clause_left)
+                or _FILENAME_PREFIX_RE.search(clause_left)
+                or _ID_SUFFIX_RE.match(display_text[end:])
+                or (re.search(r"第\s*$", clause_left) and re.match(r"^\s*号", display_text[end:]))
+            ):
+                score -= 20
+            if score > best_score:
+                best_score = score
+                best_idx = idx
+
+        end = best_idx + len(needle)
+        return [best_idx, end], end
+    return None, cursor
+
+
+def map_words_to_number_alignments(
+    words: list[dict],
+    spoken_text: str,
+    norm_records: list[dict],
+    display_text: str = "",
+    cleaned_text: str = "",
+) -> list[dict]:
+    """
+    Map Chinese word-level alignment entries (`words`) back to original grouped-number spans
+    in `text` and `display_text`, annotating matching words and producing `number_alignments[]`.
+    """
+    if not norm_records:
+        return []
+
+    non_ws: list[tuple[int, str]] = [
+        (orig_i, ch) for orig_i, ch in enumerate(spoken_text) if not ch.isspace()
+    ]
+    compact_str = "".join(ch for _, ch in non_ws)
+    compact_cursor = 0
+
+    word_spans: list[tuple[int, int] | None] = [None] * len(words)
+    clean_toks = ["".join(str(w.get("word") or "").split()) for w in words]
+    for w_idx, tok in enumerate(clean_toks):
+        if not tok:
+            continue
+        found = -1
+        if compact_str.startswith(tok, compact_cursor):
+            found = compact_cursor
+        else:
+            # Allow skipping a few punctuation characters immediately ahead
+            near_limit = min(len(compact_str), compact_cursor + 6)
+            found = compact_str.find(tok, compact_cursor, near_limit)
+            if found < 0:
+                far_limit = min(len(compact_str), compact_cursor + 48)
+                cand = compact_str.find(tok, compact_cursor, far_limit)
+                if cand >= 0:
+                    # Confirm larger jump using next word token when current token is 1 char
+                    if len(tok) >= 2:
+                        found = cand
+                    elif w_idx + 1 < len(clean_toks) and clean_toks[w_idx + 1]:
+                        nxt_tok = clean_toks[w_idx + 1]
+                        nxt_pos = compact_str.find(nxt_tok, cand + len(tok), min(len(compact_str), cand + len(tok) + 6))
+                        if nxt_pos >= 0:
+                            found = cand
+        if found >= 0:
+            c_end = found + len(tok)
+            w_spk_start = non_ws[found][0]
+            w_spk_end = non_ws[c_end - 1][0] + 1
+            word_spans[w_idx] = (w_spk_start, w_spk_end)
+            compact_cursor = c_end
+
+    disp_cursor = 0
+    number_alignments: list[dict] = []
+
+    for rec in norm_records:
+        spk_span = rec.get("spoken_span") or [0, 0]
+        spk_st, spk_ed = int(spk_span[0]), int(spk_span[1])
+        disp_span, disp_cursor = _find_display_span(
+            display_text,
+            rec.get("source_token", ""),
+            rec.get("core_number_token", ""),
+            disp_cursor,
+            unit=rec.get("unit", ""),
+            source_span=rec.get("source_span"),
+            cleaned_text=cleaned_text,
+        )
+
+        matched_indices: list[int] = []
+        for w_idx, wsp in enumerate(word_spans):
+            if wsp is None:
+                continue
+            if wsp[0] < spk_ed and wsp[1] > spk_st:
+                matched_indices.append(w_idx)
+
+        if matched_indices:
+            first_i = min(matched_indices)
+            last_i = max(matched_indices)
+            for idx in range(first_i, last_i + 1):
+                words[idx]["source_number"] = rec["source_token"]
+                words[idx]["source_span"] = rec["source_span"]
+                if disp_span is not None:
+                    words[idx]["display_span"] = disp_span
+                words[idx]["spoken_number_span"] = spk_span
+
+            first_w = words[first_i]
+            last_w = words[last_i]
+            num_start_s = float(first_w["start_s"])
+            num_end_s = max(num_start_s, float(last_w["end_s"]))
+            num_start_f = int(first_w["start_frame"])
+            num_end_f = max(num_start_f + 1, int(last_w["end_frame"]))
+            num_local_st_f = int(first_w["local_start_frame"])
+            num_local_ed_f = max(num_local_st_f + 1, int(last_w["local_end_frame"]))
+            spoken_words = [str(words[i]["word"]) for i in range(first_i, last_i + 1)]
+            word_range = [first_i, last_i]
+        else:
+            num_start_s = 0.0
+            num_end_s = 0.0
+            num_start_f = 0
+            num_end_f = 0
+            num_local_st_f = 0
+            num_local_ed_f = 0
+            spoken_words = []
+            word_range = None
+
+        number_alignments.append({
+            "index": rec["index"],
+            "source_token": rec["source_token"],
+            "core_number_token": rec["core_number_token"],
+            "spoken_token": rec["spoken_token"],
+            "numeric_value": rec["numeric_value"],
+            "is_negative": rec["is_negative"],
+            "is_percent": rec["is_percent"],
+            "unit": rec["unit"],
+            "context_kind": rec["context_kind"],
+            "source_span": rec["source_span"],
+            "display_span": disp_span,
+            "spoken_span": spk_span,
+            "word_index_range": word_range,
+            "spoken_words": spoken_words,
+            "start_s": round(num_start_s, 4),
+            "end_s": round(num_end_s, 4),
+            "start_frame": num_start_f,
+            "end_frame": num_end_f,
+            "local_start_frame": num_local_st_f,
+            "local_end_frame": num_local_ed_f,
+        })
+
+    return number_alignments
+
+
+def clean_tts_input(raw_text: str) -> str:
+    s = str(raw_text or "").strip()
+    s = re.sub(r"<break\b[^>]*\/?>", "，", s, flags=re.I)
+    s = re.sub(r"\[(?:pause|breath|sil|break)(?:=[^\]]*)?\]", "，", s, flags=re.I)
+    s = re.sub(r"\|+", "，", s)
+    s = re.sub(r"\s+", " ", s)
+    return s.strip()
+
+
+def resolve_tts_credentials(env: dict[str, str], settings: dict, args: argparse.Namespace) -> dict:
+    tts_cfg = settings.get("tts") if isinstance(settings.get("tts"), dict) else {}
+    api_key = (
+        getattr(args, "api_key", None)
+        or tts_cfg.get("api_key")
+        or tts_cfg.get("apiKey")
+        or env.get("DOUBAO_API_KEY")
+        or env.get("VOLC_TTS_API_KEY")
+        or env.get("TTS_API_KEY")
+        or ""
+    ).strip()
+    app_id = (
+        getattr(args, "app_id", None)
+        or tts_cfg.get("app_id")
+        or tts_cfg.get("appId")
+        or env.get("VOLC_TTS_APP_ID")
+        or ""
+    ).strip()
+    access_token = (
+        getattr(args, "access_token", None)
+        or tts_cfg.get("access_token")
+        or tts_cfg.get("accessToken")
+        or env.get("VOLC_TTS_ACCESS_TOKEN")
+        or ""
+    ).strip()
+    voice_id = (
+        getattr(args, "voice", None)
+        or tts_cfg.get("voice_id")
+        or tts_cfg.get("voiceId")
+        or env.get("VOLC_VOICE_ID")
+        or DEFAULT_VOICE_ID
+    ).strip()
+    env_base_url = (os.environ.get("EVENT_MEDIA_TTS_BASE_URL") or "").strip()
+    base_url = (
+        getattr(args, "base_url", None)
+        or env_base_url
+        or tts_cfg.get("endpoint")
+        or tts_cfg.get("base_url")
+        or env.get("DOUBAO_TTS_BASE_URL")
+        or DEFAULT_BASE_URL
+    ).strip().rstrip("/")
+    # Normalize if user pasted full streaming URL in endpoint
+    if base_url.endswith("/streaming"):
+        base_url = base_url[: -len("/streaming")].rsplit("/", 1)[0]
+
+    return {
+        "api_key": api_key,
+        "app_id": app_id,
+        "access_token": access_token,
+        "voice_id": voice_id,
+        "base_url": base_url,
+    }
+
+
+def synth_doubao_v3(
+    text: str,
+    creds: dict,
+    speed_pct: int = 0,
+    instructions: list[str] | None = None,
+    enable_subtitle: bool = True,
+    sample_rate: int = DEFAULT_SR,
+    timeout_s: int = 180,
+) -> tuple[bytes, list[dict]]:
+    api_key = creds["api_key"]
+    app_id = creds["app_id"]
+    access_token = creds["access_token"]
+    voice_id = creds["voice_id"]
+    base_url = creds["base_url"]
+
+    if api_key.startswith("ark-"):
+        raise RuntimeError("检测到 ark- 方舟密钥：豆包语音 3.0 接口需使用语音控制台 X-Api-Key (DOUBAO_API_KEY)，ark- 密钥会返回 401")
+
+    headers = {
+        "Content-Type": "application/json",
+        "X-Request-Id": str(uuid.uuid4()),
+    }
+    if api_key:
+        headers["X-Api-Key"] = api_key
+    elif app_id and access_token:
+        headers["X-Api-App-Id"] = app_id
+        headers["X-Api-Access-Key"] = access_token
+    else:
+        raise RuntimeError("缺少豆包 TTS 凭证：请在 .env 或系统设置中配置 DOUBAO_API_KEY（或 VOLC_TTS_APP_ID + VOLC_TTS_ACCESS_TOKEN）")
+
+    speed_ratio = max(0.6, min(1.5, 1.0 + (speed_pct / 100.0)))
+    voice_settings: dict = {"speed": round(speed_ratio, 3)}
+    if instructions:
+        voice_settings["instructions"] = instructions
+
+    # Normalize any valid grouped numbers right at the shared Doubao synthesis boundary too
+    # (idempotent if already normalized upstream; never sends raw 15,000 to the engine).
+    synth_text, _ = normalize_tts_grouped_numbers(text)
+
+    payload = {
+        "text": synth_text,
+        "model_id": DEFAULT_MODEL,
+        "output_format": {"format": "pcm", "sample_rate": sample_rate},
+        "enable_subtitle": enable_subtitle,
+        "voice_settings": voice_settings,
+    }
+
+    url = f"{base_url}/{voice_id}/streaming"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        method="POST",
+        headers=headers,
+    )
+
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            resp = urllib.request.urlopen(req, timeout=timeout_s)
+            blob = bytearray()
+            aligns: list[dict] = []
+            buf = b""
+            while True:
+                chunk = resp.read(8192)
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise RuntimeError(f"豆包 TTS 流式 JSON 损坏: {exc}") from exc
+                    ev_type = ev.get("event")
+                    if ev_type == "audio" and ev.get("audio"):
+                        blob.extend(base64.b64decode(ev["audio"]))
+                    elif ev_type == "alignment":
+                        aligns.append(ev)
+                    elif ev_type == "error":
+                        err_obj = ev.get("error") or {}
+                        raise RuntimeError(f"豆包 TTS 流内错误 {err_obj.get('code')}: {err_obj.get('message')}")
+            if buf.strip():
+                try:
+                    ev = json.loads(buf.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise RuntimeError(f"豆包 TTS 流式尾缓冲损坏: {exc}") from exc
+                if ev.get("event") == "audio" and ev.get("audio"):
+                    blob.extend(base64.b64decode(ev["audio"]))
+                elif ev.get("event") == "alignment":
+                    aligns.append(ev)
+                elif ev.get("event") == "error":
+                    err_obj = ev.get("error") or {}
+                    raise RuntimeError(f"豆包 TTS 流内错误 {err_obj.get('code')}: {err_obj.get('message')}")
+            if not blob:
+                raise RuntimeError("豆包 TTS 返回空音频流")
+            if len(blob) % 2 == 1:
+                raise RuntimeError(f"豆包 TTS 返回非偶数长度 PCM 流（{len(blob)} 字节）")
+            if enable_subtitle:
+                expected_chars = _norm_alnum(synth_text)
+                got_chars = _norm_alnum("".join(str(w.get("word") or "") for ev in aligns for w in (ev.get("words") or [])))
+                if expected_chars and len(got_chars) < max(1, int(len(expected_chars) * 0.75)):
+                    raise RuntimeError(f"豆包 TTS 词级对齐不完整（{len(got_chars)}/{len(expected_chars)}）")
+            return bytes(blob), aligns
+        except urllib.error.HTTPError as http_err:
+            err_body = http_err.read().decode("utf-8", "replace")[:400]
+            last_err = RuntimeError(f"豆包 TTS HTTP {http_err.code}: {err_body}")
+            if http_err.code in (401, 403, 400):
+                raise last_err
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+        except Exception as exc:
+            last_err = exc
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+    raise RuntimeError(str(last_err or "豆包 TTS 请求失败"))
+
+
+def _resolve_ffmpeg_bin() -> str:
+    local = PROJECT_ROOT.parent.parent / ".local-tools" / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    return str(local) if local.is_file() else "ffmpeg"
+
+
+def run_ffmpeg(*args: str) -> str:
+    proc = subprocess.run(
+        [_resolve_ffmpeg_bin(), "-hide_banner", "-nostdin", *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg 执行失败:\n{proc.stderr[-800:]}")
+    return proc.stderr
+
+
+def measure_loudnorm_wav(wav_path: Path, target_lufs: float = FULL_TARGET_LUFS, tp_target: float = FULL_TP_TARGET_DBTP) -> dict:
+    log = run_ffmpeg(
+        "-i", str(wav_path),
+        "-af", f"loudnorm=I={target_lufs}:TP={tp_target}:LRA=11:print_format=json",
+        "-f", "null", "-",
+    )
+    matches = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", log, re.S)
+    if not matches:
+        raise RuntimeError(f"FFmpeg 未能解析响度 JSON: {wav_path}")
+    return json.loads(matches[-1])
+
+
+def _measure_pcm_rms_dbfs(pcm: bytes) -> tuple[float, float]:
+    if not pcm or len(pcm) < 2:
+        raise RuntimeError("PCM 音频为空，无法测量电平")
+    samples = array.array("h")
+    samples.frombytes(pcm[: len(pcm) - (len(pcm) % 2)])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    n = len(samples)
+    sum_sq = sum(s * s for s in samples)
+    peak = max(abs(s) for s in samples)
+    if peak == 0 or sum_sq == 0:
+        raise RuntimeError("PCM 音频为纯静音，无法测量响度")
+    rms = math.sqrt(sum_sq / n) / 32768.0
+    peak_lin = peak / 32768.0
+    # Approximate LUFS from RMS for ultra-short (<400ms) utterances where EBU R128 gating returns -inf
+    est_lufs = 20.0 * math.log10(rms) - 0.691
+    peak_dbfs = 20.0 * math.log10(peak_lin)
+    return est_lufs, peak_dbfs
+
+
+def measure_pcm_lufs(pcm: bytes, sr: int = DEFAULT_SR) -> tuple[float, float]:
+    with tempfile.NamedTemporaryFile(suffix=".pcm", delete=False) as tf:
+        tf.write(pcm)
+        raw_path = Path(tf.name)
+    try:
+        log = run_ffmpeg(
+            "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", str(raw_path),
+            "-af", f"loudnorm=I={SEG_TARGET_LUFS}:TP={FULL_TP_TARGET_DBTP}:LRA=11:print_format=json",
+            "-f", "null", "-",
+        )
+        matches = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", log, re.S)
+        if not matches:
+            return _measure_pcm_rms_dbfs(pcm)
+        d = json.loads(matches[-1])
+        in_i = float(d["input_i"])
+        in_tp = float(d["input_tp"])
+        if not math.isfinite(in_i):
+            rms_lufs, peak_dbfs = _measure_pcm_rms_dbfs(pcm)
+            return rms_lufs, (in_tp if math.isfinite(in_tp) else peak_dbfs)
+        return in_i, (in_tp if math.isfinite(in_tp) else _measure_pcm_rms_dbfs(pcm)[1])
+    finally:
+        raw_path.unlink(missing_ok=True)
+
+
+def static_gain_pcm_s16le(pcm: bytes, gain_db: float, ceiling_dbfs: float = SEG_SAMPLE_CEILING_DBFS) -> bytes:
+    """Apply pure sample-invariant static linear gain + smooth tanh peak ceiling (zero sample count drift)."""
+    if abs(gain_db) < 0.04 or not pcm:
+        return pcm
+    samples = array.array("h")
+    samples.frombytes(pcm)
+    gain_lin = 10.0 ** (gain_db / 20.0)
+    ceiling = 32767.0 * (10.0 ** (ceiling_dbfs / 20.0))
+    headroom = max(1.0, 32767.0 - ceiling)
+
+    for idx in range(len(samples)):
+        val = samples[idx] * gain_lin
+        mag = abs(val)
+        if mag > ceiling:
+            val = math.copysign(ceiling + headroom * math.tanh((mag - ceiling) / headroom), val)
+        if val > 32767.0:
+            samples[idx] = 32767
+        elif val < -32768.0:
+            samples[idx] = -32768
+        else:
+            samples[idx] = int(round(val))
+    return samples.tobytes()
+
+
+def normalize_segment_pcm(pcm: bytes, target_lufs: float = SEG_TARGET_LUFS, sr: int = DEFAULT_SR) -> tuple[bytes, float, float, float]:
+    before_i, _ = measure_pcm_lufs(pcm, sr)
+    cur = pcm
+    for _ in range(3):
+        cur_i, _ = measure_pcm_lufs(cur, sr)
+        delta = max(-18.0, min(18.0, target_lufs - cur_i))
+        if abs(delta) < 0.25:
+            break
+        cur = static_gain_pcm_s16le(cur, delta, SEG_SAMPLE_CEILING_DBFS)
+    after_i, after_tp = measure_pcm_lufs(cur, sr)
+    return cur, before_i, after_i, after_tp
+
+
+def write_pcm_to_48k_wav(pcm: bytes, wav_path: Path, sr: int = DEFAULT_SR, channels: int = 1) -> float:
+    wav_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(suffix=".pcm", delete=False) as tf:
+        tf.write(pcm)
+        raw_path = Path(tf.name)
+    try:
+        run_ffmpeg(
+            "-loglevel", "error", "-y",
+            "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", str(raw_path),
+            "-ar", "48000", "-ac", str(channels), "-c:a", "pcm_s16le",
+            str(wav_path),
+        )
+    finally:
+        raw_path.unlink(missing_ok=True)
+    return len(pcm) / 2.0 / float(sr)
+
+
+def finalize_full_track_two_pass_linear(full_pcm: bytes, wav_out: Path, sr: int = DEFAULT_SR, target_lufs: float = FULL_TARGET_LUFS) -> tuple[float, float, float]:
+    """Two-pass linear loudnorm (`linear=true`) to -14.0 LUFS / <= -1.0 dBTP without dynamic pumping."""
+    wav_out.parent.mkdir(parents=True, exist_ok=True)
+    run_tag = f"{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    raw_wav = wav_out.with_name(f"{wav_out.stem}.{run_tag}.raw48k.wav")
+    total_dur_s = write_pcm_to_48k_wav(full_pcm, raw_wav, sr=sr, channels=2)
+
+    try:
+        m = measure_loudnorm_wav(raw_wav, target_lufs=target_lufs, tp_target=FULL_TP_TARGET_DBTP)
+        af = (
+            f"loudnorm=I={target_lufs}:TP={FULL_TP_TARGET_DBTP}:LRA=11"
+            f":measured_I={m['input_i']}:measured_TP={m['input_tp']}"
+            f":measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}"
+            f":offset={m['target_offset']}:linear=true"
+        )
+        run_ffmpeg(
+            "-loglevel", "error", "-y",
+            "-i", str(raw_wav),
+            "-af", af,
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+            str(wav_out),
+        )
+    finally:
+        raw_wav.unlink(missing_ok=True)
+
+    # Static micro-trim if two-pass linear landed > 0.30 LU away due to limiter interaction
+    limit_lin = 10.0 ** (-1.25 / 20.0)
+    for _ in range(2):
+        rep = measure_loudnorm_wav(wav_out, target_lufs=target_lufs, tp_target=FULL_TP_TARGET_DBTP)
+        cur_i = float(rep["input_i"])
+        cur_tp = float(rep["input_tp"])
+        err = target_lufs - cur_i
+        if abs(err) <= 0.30 and cur_tp <= -1.05:
+            return total_dur_s, cur_i, cur_tp
+        fix_wav = wav_out.with_name(f"{wav_out.stem}.{run_tag}.fix.wav")
+        af_fix = f"volume={err:+.2f}dB,alimiter=limit={limit_lin:.6f}:attack=5:release=50:level=false"
+        prefix = ("-loglevel", "error", "-y", "-i", str(wav_out))
+        suffix = ("-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(fix_wav))
+        try:
+            try:
+                run_ffmpeg(*prefix, "-af", af_fix, *suffix)
+            except RuntimeError as exc:
+                if "No such filter: 'alimiter'" not in str(exc):
+                    raise
+                # The bundled Remotion FFmpeg can lack alimiter. Cap the uniform
+                # gain using the measured true peak and keep the final QA check.
+                safe_gain = min(err, -1.25 - cur_tp)
+                run_ffmpeg(*prefix, "-af", f"volume={safe_gain:+.2f}dB", *suffix)
+            fix_wav.replace(wav_out)
+        finally:
+            fix_wav.unlink(missing_ok=True)
+
+    final_rep = measure_loudnorm_wav(wav_out, target_lufs=target_lufs, tp_target=FULL_TP_TARGET_DBTP)
+    return total_dur_s, float(final_rep["input_i"]), float(final_rep["input_tp"])
+
+
+def _norm_alnum(s: str) -> str:
+    return "".join(ch.lower() for ch in s if ch.isalnum())
+
+
+def build_word_alignments(align_events: list[dict], cursor_s: float, dur_s: float, spoken_text: str) -> tuple[list[dict], str]:
+    start_frame_global = round(cursor_s * FPS)
+    dur_frames = max(1, round(dur_s * FPS))
+    end_frame_global = start_frame_global + dur_frames
+
+    words: list[dict] = []
+    prev_st_s = cursor_s
+    prev_st_f = start_frame_global
+    for ev in align_events:
+        for w in ev.get("words") or []:
+            token = str(w.get("word") or "")
+            if not token.strip():
+                continue
+            try:
+                local_st_s = max(0.0, float(w["startTime"]))
+                local_ed_s = min(dur_s, max(local_st_s + 0.01, float(w["endTime"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+            abs_st_s = max(prev_st_s, min(cursor_s + dur_s, cursor_s + local_st_s))
+            abs_ed_s = max(abs_st_s, min(cursor_s + dur_s, cursor_s + local_ed_s))
+            abs_st_f = max(prev_st_f, start_frame_global, min(end_frame_global - 1, round(abs_st_s * FPS)))
+            abs_ed_f = max(abs_st_f + 1, min(end_frame_global, round(abs_ed_s * FPS)))
+            prev_st_s = abs_st_s
+            prev_st_f = abs_st_f
+            words.append({
+                "word": token,
+                "start_s": round(abs_st_s, 4),
+                "end_s": round(abs_ed_s, 4),
+                "start_frame": abs_st_f,
+                "end_frame": abs_ed_f,
+                "local_start_frame": abs_st_f - start_frame_global,
+                "local_end_frame": abs_ed_f - start_frame_global,
+            })
+
+    expected_chars = _norm_alnum(spoken_text)
+    got_chars = _norm_alnum("".join(w["word"] for w in words))
+
+    if words and len(got_chars) >= max(1, int(len(expected_chars) * 0.75)):
+        return words, "service_word_alignment"
+
+    # Proportional deterministic fallback if streaming alignment events were truncated
+    chars = [ch for ch in spoken_text if ch.isalnum()]
+    if not chars:
+        chars = [spoken_text.strip() or "…"]
+    n = len(chars)
+    fallback_words: list[dict] = []
+    for idx, ch in enumerate(chars):
+        local_st_s = (dur_s * idx) / n
+        local_ed_s = (dur_s * (idx + 1)) / n
+        abs_st_s = cursor_s + local_st_s
+        abs_ed_s = cursor_s + local_ed_s
+        abs_st_f = max(start_frame_global, min(end_frame_global - 1, round(abs_st_s * FPS)))
+        abs_ed_f = max(abs_st_f + 1, min(end_frame_global, round(abs_ed_s * FPS)))
+        fallback_words.append({
+            "word": ch,
+            "start_s": round(abs_st_s, 4),
+            "end_s": round(abs_ed_s, 4),
+            "start_frame": abs_st_f,
+            "end_frame": abs_ed_f,
+            "local_start_frame": abs_st_f - start_frame_global,
+            "local_end_frame": abs_ed_f - start_frame_global,
+        })
+    return fallback_words, "proportional_char_fallback"
+
+
+def extract_segments_from_script(script_data: object) -> list[dict]:
+    if isinstance(script_data, dict):
+        arr = script_data.get("segments")
+        if isinstance(arr, list) and arr:
+            return arr
+    raise RuntimeError("script.json 必须包含非空的 segments 数组")
+
+
+def resolve_role_key(seg: dict, idx: int, total: int) -> str:
+    raw = str(seg.get("beat_role") or seg.get("tag") or seg.get("role") or "").strip().lower()
+    if raw in ROLE_PRESETS:
+        return raw
+    if "hook" in raw or idx == 0:
+        return "hook"
+    if "turn" in raw or "twist" in raw or "reversal" in raw:
+        return "turn"
+    if "climax" in raw or "peak" in raw:
+        return "climax"
+    if "payoff" in raw or "bookend" in raw or "outro" in raw or idx == total - 1:
+        return "payoff"
+    if "tension" in raw or "cost" in raw or "conflict" in raw:
+        return "tension"
+    if "step" in raw or "causal" in raw:
+        return "causal_step"
+    return "explain"
+
+
+def run_connection_test(creds: dict) -> int:
+    t0 = time.perf_counter()
+    try:
+        pcm, aligns = synth_doubao_v3(
+            "语音连接正常。",
+            creds=creds,
+            speed_pct=0,
+            instructions=["自然平稳地朗读"],
+            enable_subtitle=True,
+            timeout_s=25,
+        )
+        latency_ms = round((time.perf_counter() - t0) * 1000)
+        dur_s = round(len(pcm) / 2.0 / DEFAULT_SR, 2)
+        res = {
+            "ok": True,
+            "provider": "tts",
+            "latency_ms": latency_ms,
+            "voice_id": creds["voice_id"],
+            "sample_bytes": len(pcm),
+            "duration_s": dur_s,
+            "alignment_events": len(aligns),
+            "detail": f"豆包 TTS 3.0 握手成功（音色 {creds['voice_id']}，返回 {dur_s}s PCM 音频，延迟 {latency_ms}ms）",
+        }
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - t0) * 1000)
+        res = {
+            "ok": False,
+            "provider": "tts",
+            "latency_ms": latency_ms,
+            "voice_id": creds.get("voice_id", ""),
+            "detail": str(exc),
+            "error": str(exc),
+        }
+        print(json.dumps(res, ensure_ascii=False))
+        return 1
+
+
+def load_reviewed_episode(episode_dir: Path, script_path: Path, pron_path: Path) -> dict:
+    """Get the exact script and applied lexicon validated by the v2 audit gate."""
+    proc = subprocess.run(
+        ["node", str(PROJECT_ROOT / "hotwords.mjs"), "snapshot",
+         str(episode_dir), str(script_path), str(pron_path)],
+        capture_output=True, encoding="utf-8", timeout=30,
+    )
+    try:
+        result = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("无法读取热词审校结果") from exc
+    if proc.returncode != 0 or not result.get("ok"):
+        reasons = result.get("blockers") or [result.get("error") or "尚未通过当期热词审校"]
+        raise RuntimeError("配音前热词审校未通过：" + "；".join(reasons))
+    return result
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Doubao TTS 3.0 Expressive Synthesis & Alignment Engine")
+    ap.add_argument("--episode-dir", default=None, help="Episode directory under 项目输出/<episodeId>")
+    ap.add_argument("--script", default=None, help="Path to script.json (or frozen snapshot)")
+    ap.add_argument("--pron-file", default=None, help="Optional frozen pronunciation.json snapshot path")
+    ap.add_argument("--out-dir", default=None, help="Output cache directory (defaults to <episode-dir>/cache)")
+    ap.add_argument("--voice", default=None, help="Override Doubao 3.0 voice_id")
+    ap.add_argument("--api-key", default=None, help="Override DOUBAO_API_KEY")
+    ap.add_argument("--app-id", default=None, help="Override VOLC_TTS_APP_ID")
+    ap.add_argument("--access-token", default=None, help="Override VOLC_TTS_ACCESS_TOKEN")
+    ap.add_argument("--base-url", default=None, help="Override TTS endpoint")
+    ap.add_argument("--shotcraft-project", type=Path, help="Generate narration tracks in this film project after QA")
+    ap.add_argument("--shotcraft-fps", type=float, default=30, help="Target film fps for generated tracks")
+    ap.add_argument("--speed-pct", type=int, default=DEFAULT_SPEED_PCT, help="Base synthesis speed percentage (default 12 = 1.12x)")
+    ap.add_argument("--emit-voice-full", action="store_true", help="Also synthesize merged voice_full.wav (-14 LUFS) for listening review")
+    ap.add_argument("--allow-estimated-alignment", action="store_true", help="Allow proportional char fallback when service word alignment is unavailable")
+    ap.add_argument("--cache-only", action="store_true", help="Use cached PCM only; fail if missing")
+    ap.add_argument("--test-connection", action="store_true", help="Run minimal live TTS connectivity test")
+    args = ap.parse_args()
+
+    env = load_env()
+    settings = load_studio_settings()
+    creds = resolve_tts_credentials(env, settings, args)
+
+    if args.test_connection:
+        return run_connection_test(creds)
+
+    if not args.episode_dir and not args.script:
+        raise SystemExit("必须提供 --episode-dir 或 --script")
+
+    script_path = Path(args.script).resolve() if args.script else (Path(args.episode_dir).resolve() / "script.json")
+    episode_dir = Path(args.episode_dir).resolve() if args.episode_dir else script_path.parent
+    out_dir = Path(args.out_dir).resolve() if args.out_dir else (episode_dir / "cache")
+
+    if not script_path.is_file():
+        raise SystemExit(f"找不到剧本文件: {script_path}")
+
+    pron_path = Path(args.pron_file).resolve() if args.pron_file else episode_dir / "pronunciation.json"
+    reviewed = load_reviewed_episode(episode_dir, script_path, pron_path)
+    lexicon = reviewed["lexicon"]
+    script_raw = reviewed["script"]
+    segments = extract_segments_from_script(script_raw)
+
+    ready_path = out_dir / "narration-ready.json"
+    audio_dir = out_dir / "audio"
+    ep_pcm_cache = audio_dir / "pcm_cache"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    ep_pcm_cache.mkdir(parents=True, exist_ok=True)
+
+    lock_path = out_dir / ".tts-engine.lock"
+    lock_fd = None
+    for _ in range(40):
+        try:
+            lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(lock_fd, f"{os.getpid()}:{int(time.time())}\n".encode("utf-8"))
+            os.close(lock_fd)
+            lock_fd = None
+            break
+        except FileExistsError:
+            try:
+                raw_lock = lock_path.read_text(encoding="utf-8").strip()
+                parts = raw_lock.split(":")
+                lock_pid = int(parts[0]) if parts and parts[0].isdigit() else -1
+                lock_ts = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                stale = (time.time() - lock_ts) > 1800
+                if lock_pid > 1:
+                    try:
+                        os.kill(lock_pid, 0)
+                    except OSError:
+                        stale = True
+                if stale:
+                    lock_path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.25)
+    else:
+        raise SystemExit(f"同一分期正在执行 TTS 合成，请稍后重试（锁文件：{lock_path}）")
+
+    try:
+        return _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments)
+    finally:
+        lock_path.unlink(missing_ok=True)
+
+
+def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments) -> int:
+    ready_path.unlink(missing_ok=True)
+
+    studio_lufs = float(
+        (settings.get("studio") or {}).get("target_lufs", FULL_TARGET_LUFS)
+        if isinstance(settings.get("studio"), dict)
+        else FULL_TARGET_LUFS
+    )
+
+    cursor_s = 0.0
+    full_pcm_chunks: list[bytes] = []
+    segment_alignments: list[dict] = []
+
+    for idx, seg in enumerate(segments):
+        shot_id = str(seg.get("id") or seg.get("shot_id") or f"S{idx + 1:02d}").strip()
+        role_key = resolve_role_key(seg, idx, len(segments))
+        preset = ROLE_PRESETS[role_key]
+
+        raw_tts_text = seg.get("tts_text") or seg.get("vo") or seg.get("text") or seg.get("display_text") or ""
+        display_text = seg.get("display_text") or seg.get("text") or raw_tts_text
+        prep = prepare_tts_spoken_text(raw_tts_text, lexicon)
+        cleaned_tts = prep["cleaned_text"]
+        if not cleaned_tts:
+            raise RuntimeError(f"分镜 {shot_id} 的配音文本为空")
+
+        gap_s = float(seg.get("gap_before_s")) if seg.get("gap_before_s") is not None else float(preset["gap_before_s"])
+        gap_s = max(0.0, min(2.0, gap_s))
+        if idx == 0:
+            gap_s = 0.0
+
+        if cursor_s > 0.0 and gap_s > 0.0:
+            gap_samples = round(gap_s * DEFAULT_SR)
+            full_pcm_chunks.append(b"\x00\x00" * gap_samples)
+            cursor_s += gap_samples / float(DEFAULT_SR)
+
+        spoken_text = prep["spoken_text"]
+        hits = prep["lexicon_hits"]
+        norm_records = prep["number_mappings"]
+
+        voice_dir = str(seg.get("voice_direction") or "").strip()
+        speed_pct = int(seg["speed_pct"]) if seg.get("speed_pct") is not None else int(args.speed_pct)
+
+        instructions = list(EXPRESSIVE_BASE_INSTRUCTIONS) + list(preset["instructions"])
+        if voice_dir:
+            instructions.append(voice_dir)
+
+        cache_payload = {
+            "spoken": spoken_text,
+            "voice": creds["voice_id"],
+            "speed_pct": speed_pct,
+            "instructions": instructions,
+            "model": DEFAULT_MODEL,
+            "sr": DEFAULT_SR,
+            "v": TTS_PRESYNTH_VERSION,
+            "num_norm_version": TTS_NUMBER_NORM_VERSION,
+        }
+        ck = hashlib.sha1(json.dumps(cache_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+
+        ep_pcm_f = ep_pcm_cache / f"{ck}.pcm"
+        ep_al_f = ep_pcm_cache / f"{ck}.align.json"
+        sh_pcm_f = LEGACY_TTS_CACHE / f"{ck}.pcm"
+        sh_al_f = LEGACY_TTS_CACHE / f"{ck}.align.json"
+
+        cache_hit = False
+        if ep_pcm_f.is_file() and ep_al_f.is_file():
+            pcm_raw = ep_pcm_f.read_bytes()
+            align_events = json.loads(ep_al_f.read_text(encoding="utf-8"))
+            cache_hit = True
+        elif sh_pcm_f.is_file() and sh_al_f.is_file():
+            pcm_raw = sh_pcm_f.read_bytes()
+            align_events = json.loads(sh_al_f.read_text(encoding="utf-8"))
+            ep_pcm_f.write_bytes(pcm_raw)
+            ep_al_f.write_text(json.dumps(align_events, ensure_ascii=False), encoding="utf-8")
+            cache_hit = True
+        elif args.cache_only:
+            raise RuntimeError(f"--cache-only 模式下未命中分镜 {shot_id} 的语音缓存 ({ck})")
+        else:
+            pcm_raw, align_events = synth_doubao_v3(
+                spoken_text,
+                creds=creds,
+                speed_pct=speed_pct,
+                instructions=instructions,
+                enable_subtitle=True,
+                sample_rate=DEFAULT_SR,
+            )
+
+        # Per-segment static -16.0 LUFS normalization (sample count strictly preserved!)
+        norm_pcm, before_lufs, after_lufs, after_tp = normalize_segment_pcm(pcm_raw, target_lufs=SEG_TARGET_LUFS, sr=DEFAULT_SR)
+        seg_dur_s = len(norm_pcm) / 2.0 / float(DEFAULT_SR)
+        seg_wav_path = audio_dir / f"{shot_id}.wav"
+        write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
+
+        # Measure true peak & loudness on the actual delivered 48kHz WAV (guards 24k->48k inter-sample peaks)
+        wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
+        wav_48k_lufs = float(wav_48k_rep["input_i"])
+        wav_48k_tp = float(wav_48k_rep["input_tp"])
+        if not math.isfinite(wav_48k_lufs):
+            wav_48k_lufs = after_lufs
+        if not math.isfinite(wav_48k_tp):
+            wav_48k_tp = after_tp
+        if wav_48k_tp > -1.0:
+            trim_db = -1.25 - wav_48k_tp
+            norm_pcm = static_gain_pcm_s16le(norm_pcm, trim_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
+            write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
+            wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
+            wav_48k_lufs = float(wav_48k_rep["input_i"]) if math.isfinite(float(wav_48k_rep["input_i"])) else (after_lufs + trim_db)
+            wav_48k_tp = float(wav_48k_rep["input_tp"]) if math.isfinite(float(wav_48k_rep["input_tp"])) else -1.25
+
+        words, timing_source = build_word_alignments(align_events, cursor_s, seg_dur_s, spoken_text)
+        if timing_source == "service_word_alignment":
+            if not cache_hit:
+                ep_pcm_f.write_bytes(pcm_raw)
+                ep_al_f.write_text(json.dumps(align_events, ensure_ascii=False), encoding="utf-8")
+        else:
+            print(
+                f"[WARN] 分镜 {shot_id} 缺少服务级词轴，已退化为 {timing_source}（不写入持久化缓存）",
+                file=sys.stderr,
+            )
+            if not args.allow_estimated_alignment:
+                raise RuntimeError(
+                    f"分镜 {shot_id} 词级对齐退化为 {timing_source}，已阻止静默放行；"
+                    f"请重试合成或显式传 --allow-estimated-alignment"
+                )
+
+        number_alignments = map_words_to_number_alignments(words, spoken_text, norm_records, display_text, cleaned_tts)
+        start_frame = round(cursor_s * FPS)
+        duration_frames = max(1, round((cursor_s + seg_dur_s) * FPS) - start_frame)
+
+        alignment_doc = {
+            "shot_id": shot_id,
+            "tag": role_key,
+            "beat_role": seg.get("beat_role") or role_key,
+            "text": cleaned_tts,
+            "display_text": display_text,
+            "spoken_text": spoken_text,
+            "spoken_char_count": len(spoken_text),
+            "lexicon_hits": hits,
+            "pronunciation_fingerprint": reviewed["script_fingerprint"],
+            "episode_lexicon_hash": reviewed["episode_lexicon_hash"],
+            "number_alignments": number_alignments,
+            "presynth_version": TTS_PRESYNTH_VERSION,
+            "num_norm_version": TTS_NUMBER_NORM_VERSION,
+            "cache_key": ck,
+            "cache_hit": cache_hit,
+            "gap_before_s": round(gap_s, 4),
+            "start_sample": round(cursor_s * DEFAULT_SR),
+            "sample_rate": DEFAULT_SR,
+            "start_s": round(cursor_s, 4),
+            "duration_s": round(seg_dur_s, 4),
+            "end_s": round(cursor_s + seg_dur_s, 4),
+            "start_frame": start_frame,
+            "duration_frames": duration_frames,
+            "end_frame": start_frame + duration_frames,
+            "timing_source": timing_source,
+            "loudness_before_lufs": round(before_lufs, 2),
+            "gain_db": round(wav_48k_lufs - before_lufs, 2),
+            "loudness_after_lufs": round(wav_48k_lufs, 2),
+            "true_peak_dbtp": round(wav_48k_tp, 2),
+            "words": words,
+        }
+        (out_dir / f"alignment_{shot_id}.json").write_text(
+            json.dumps(alignment_doc, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        segment_alignments.append(alignment_doc)
+        full_pcm_chunks.append(norm_pcm)
+        cursor_s += seg_dur_s
+
+    total_dur_s = cursor_s
+    voice_full_path = None
+    final_lufs = None
+    final_tp = None
+    if args.emit_voice_full:
+        voice_full_path = audio_dir / "voice_full.wav"
+        total_dur_s, final_lufs, final_tp = finalize_full_track_two_pass_linear(
+            b"".join(full_pcm_chunks),
+            voice_full_path,
+            sr=DEFAULT_SR,
+            target_lufs=studio_lufs,
+        )
+
+    # Pre-render Audio QA checks (directly validating the delivered 48kHz per-segment WAVs)
+    seg_lufs_vals = [a["loudness_after_lufs"] for a in segment_alignments if math.isfinite(a["loudness_after_lufs"])]
+    lufs_spread = (max(seg_lufs_vals) - min(seg_lufs_vals)) if len(seg_lufs_vals) > 1 else 0.0
+    max_seg_tp = max((a["true_peak_dbtp"] for a in segment_alignments), default=-99.0)
+    service_aligned_count = sum(1 for a in segment_alignments if a["timing_source"] == "service_word_alignment")
+
+    qa_checks = [
+        {
+            "name": "segment_alignments_complete",
+            "expect": f"{len(segments)} 段全部具备服务级词轴",
+            "actual": f"{service_aligned_count}/{len(segments)} 段",
+            "pass": (
+                len(segment_alignments) == len(segments)
+                and all(len(a["words"]) > 0 for a in segment_alignments)
+                and (args.allow_estimated_alignment or service_aligned_count == len(segments))
+            ),
+        },
+        {
+            "name": "segment_static_loudness_spread",
+            "expect": "逐段交付 48kHz 响度极差 <= 1.8 LU",
+            "actual": f"{lufs_spread:.2f} LU",
+            "pass": lufs_spread <= 1.8,
+        },
+        {
+            "name": "segment_delivered_true_peak",
+            "expect": "全部交付 48kHz 单段真峰值 <= -1.0 dBTP",
+            "actual": f"{max_seg_tp:.2f} dBTP",
+            "pass": max_seg_tp <= -1.0,
+        },
+    ]
+    if args.emit_voice_full and final_lufs is not None and final_tp is not None:
+        qa_checks.extend([
+            {
+                "name": "voice_full_integrated_lufs",
+                "expect": f"{studio_lufs:.1f} ± 1.0 LUFS",
+                "actual": f"{final_lufs:.2f} LUFS",
+                "pass": abs(final_lufs - studio_lufs) <= 1.0,
+            },
+            {
+                "name": "voice_full_true_peak",
+                "expect": "<= -1.0 dBTP",
+                "actual": f"{final_tp:.2f} dBTP",
+                "pass": final_tp <= -1.0,
+            },
+        ])
+    qa_passed = all(c["pass"] for c in qa_checks)
+
+    review_dir = episode_dir / "review"
+    review_dir.mkdir(parents=True, exist_ok=True)
+    qa_report = {
+        "episode_id": episode_dir.name,
+        "verdict": "PASS" if qa_passed else "FAIL",
+        "passed": qa_passed,
+        "voice_id": creds["voice_id"],
+        "speed_pct": int(args.speed_pct),
+        "presynth_version": TTS_PRESYNTH_VERSION,
+        "num_norm_version": TTS_NUMBER_NORM_VERSION,
+        "segment_count": len(segment_alignments),
+        "duration_s": round(total_dur_s, 4),
+        "total_frames": round(total_dur_s * FPS),
+        "segment_target_lufs": SEG_TARGET_LUFS,
+        "segment_lufs_spread": round(lufs_spread, 2),
+        "segment_max_tp_dbtp": round(max_seg_tp, 2),
+        "voice_full_lufs": round(final_lufs, 2) if final_lufs is not None else None,
+        "voice_full_tp_dbtp": round(final_tp, 2) if final_tp is not None else None,
+        "lexicon_total_entries": len(lexicon),
+        "checks": qa_checks,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    (review_dir / "audio_qa_report.json").write_text(json.dumps(qa_report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(json.dumps({
+        "ok": qa_passed,
+        "voice_full": str(voice_full_path) if voice_full_path else None,
+        "voice_id": creds["voice_id"],
+        "speed_pct": int(args.speed_pct),
+        "presynth_version": TTS_PRESYNTH_VERSION,
+        "num_norm_version": TTS_NUMBER_NORM_VERSION,
+        "duration_s": round(total_dur_s, 4),
+        "total_frames": round(total_dur_s * FPS),
+        "segment_lufs_spread": round(lufs_spread, 2),
+        "segment_max_tp_dbtp": round(max_seg_tp, 2),
+        "segments": len(segment_alignments),
+    }, ensure_ascii=False))
+
+    if not qa_passed:
+        failed_names = ", ".join(c["name"] for c in qa_checks if not c["pass"])
+        raise SystemExit(f"配音前置响度/词轴质检未通过: {failed_names}")
+    receipt = {
+        "scriptFingerprint": reviewed["script_fingerprint"],
+        "lexiconHash": reviewed["episode_lexicon_hash"],
+        "voiceId": creds["voice_id"],
+        "speedPct": int(args.speed_pct),
+        "segments": [
+            {
+                "id": item["shot_id"],
+                "wavHash": hashlib.sha256((audio_dir / f"{item['shot_id']}.wav").read_bytes()).hexdigest(),
+                "alignmentHash": hashlib.sha256((out_dir / f"alignment_{item['shot_id']}.json").read_bytes()).hexdigest(),
+            }
+            for item in segment_alignments
+        ],
+    }
+    tmp_ready = out_dir / f".narration-ready-{uuid.uuid4().hex}.json"
+    try:
+        tmp_ready.write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")
+        tmp_ready.replace(ready_path)
+    finally:
+        tmp_ready.unlink(missing_ok=True)
+
+    if args.shotcraft_project:
+        cli = PROJECT_ROOT.parent / "narration" / "prepare.mjs"
+        subprocess.run(
+            ["node", str(cli), str(episode_dir), str(args.shotcraft_project.resolve()),
+             str(args.shotcraft_fps), str(out_dir)],
+            check=True,
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

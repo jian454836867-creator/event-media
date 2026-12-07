@@ -243,16 +243,21 @@ def macify(draft_dir: str, draft_name: str, bundle_media: bool = True,
 
     # 封面：从第一个视频素材抽首帧（缺封面时草稿列表显示异常）。
     # 打包模式下素材路径已指向安装后的最终位置，抽帧要用暂存目录里的副本
+    cover_ok = False
     videos = content["materials"].get("videos", [])
     if videos:
         cover_src = videos[0]["path"]
         if bundle_media:
             cover_src = os.path.join(draft_dir, "Resources",
                                      os.path.basename(cover_src))
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
-                        "-i", cover_src, "-frames:v", "1",
-                        os.path.join(draft_dir, "draft_cover.jpg")],
-                       check=False)
+        cover_path = os.path.join(draft_dir, "draft_cover.jpg")
+        proc = subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+                               "-i", cover_src, "-frames:v", "1",
+                               cover_path],
+                              capture_output=True, text=True, check=False)
+        cover_ok = proc.returncode == 0 and os.path.isfile(cover_path) and os.path.getsize(cover_path) > 0
+        if not cover_ok:
+            print(f"[mac_draft] 警告：封面抽帧失败（已跳过写入 draft_cover）：{proc.stderr.strip()}", file=sys.stderr)
 
     # 统一原子写盘（走到这里之前的任何失败都不触碰原 JSON）。
     # Mac 版入口文件名是 draft_info.json；draft_content.json 留着给 Windows 工具
@@ -266,6 +271,7 @@ def macify(draft_dir: str, draft_name: str, bundle_media: bool = True,
         "duration": content["duration"],
         "materials_size": materials_size,
         "tm": now_us,
+        "has_cover": cover_ok,
     }
 
 
@@ -279,7 +285,7 @@ def _registry_entry(info: dict, draft_name: str) -> dict:
         "draft_cloud_template_id": "",
         "draft_cloud_tutorial_info": "",
         "draft_cloud_videocut_purchase_info": "",
-        "draft_cover": os.path.join(info["fold_path"], "draft_cover.jpg"),
+        "draft_cover": os.path.join(info["fold_path"], "draft_cover.jpg") if info.get("has_cover") else "",
         "draft_fold_path": info["fold_path"],
         "draft_id": info["draft_id"],
         "draft_is_ai_shorts": False,

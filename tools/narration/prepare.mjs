@@ -1,0 +1,148 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { atomicWriteJson, readJsonSafe, segmentId } from '../doubao-tts/pronunciation-files.mjs';
+import { validatePronunciationGate } from '../doubao-tts/pronunciation-guard.mjs';
+import { probeAudio, pcmLevels } from './audio-assets.mjs';
+import { buildSubtitleCuesForShot } from './subtitle-splitter.mjs';
+
+const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+function copyImmutable(source, dest, checksum) {
+  if (existsSync(dest) && sha256(dest) === checksum) return;
+  const temp = dest + `.${randomUUID()}.tmp`;
+  try {
+    copyFileSync(source, temp);
+    if (sha256(temp) !== checksum) throw new Error(`素材在处理期间发生变化：${source}`);
+    renameSync(temp, dest);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(episodeDir, 'cache'), options = {}) {
+  if (!Number.isFinite(fps) || fps < 1 || fps > 120) throw new Error('fps 必须在 1 至 120 之间');
+  const srcDir = path.join(filmDir, 'src');
+  if (!existsSync(srcDir) || !statSync(srcDir).isDirectory()) {
+    throw new Error(`找不到成片工程的 src 目录：${srcDir}（请先初始化 Remotion 工程再执行 prepare.mjs）`);
+  }
+  const approved = validatePronunciationGate(episodeDir);
+  if (!approved.ok) throw new Error(approved.blockers.join('；'));
+  const report = readJsonSafe(path.join(cacheDir, 'narration-ready.json'), null);
+  if (!report || report.scriptFingerprint !== approved.script_fingerprint || report.lexiconHash !== approved.episode_lexicon_hash) {
+    throw new Error('找不到与当前定稿和词表匹配的完整合成记录，请先跑完批量配音');
+  }
+  if (options.expectedVoiceId && report.voiceId && report.voiceId !== options.expectedVoiceId) {
+    throw new Error(`合成音色已变更（缓存为 ${report.voiceId}，当前要求 ${options.expectedVoiceId}），请重新跑批量配音`);
+  }
+  if (options.expectedSpeedPct !== undefined && report.speedPct !== undefined && Number(report.speedPct) !== Number(options.expectedSpeedPct)) {
+    throw new Error(`合成语速已变更（缓存为 ${report.speedPct}，当前要求 ${options.expectedSpeedPct}），请重新跑批量配音`);
+  }
+
+  let cursor = 0;
+  let previousEnd = 0;
+  const clips = [];
+  const captions = [];
+  const shots = [];
+  const estimated = [];
+  for (const [index, segment] of approved.script.segments.entries()) {
+    const id = segmentId(segment, index);
+    const alignmentFile = path.join(cacheDir, `alignment_${id}.json`);
+    const wav = path.join(cacheDir, 'audio', `${id}.wav`);
+    const checksum = sha256(wav);
+    const receipt = report.segments?.[index];
+    if (receipt?.id !== id || receipt.wavHash !== checksum || receipt.alignmentHash !== sha256(alignmentFile)) {
+      throw new Error(`镜头 ${id} 的音频或时间戳与合成记录不符，请重新合成`);
+    }
+    const alignment = readJsonSafe(alignmentFile, null);
+    const info = probeAudio(wav);
+    if (alignment?.shot_id !== id || !Number.isFinite(alignment?.start_s) || !Number.isFinite(alignment?.duration_s) ||
+        Math.abs(info.duration - alignment.duration_s) > 0.001 || alignment.start_s < previousEnd - 0.001) {
+      throw new Error(`镜头 ${id} 的音频时长或时间戳有误`);
+    }
+
+    const startSeconds = Number.isSafeInteger(alignment.start_sample) && alignment.sample_rate > 0
+      ? alignment.start_sample / alignment.sample_rate
+      : alignment.start_s;
+    previousEnd = startSeconds + info.duration;
+    const from = Math.max(cursor, Math.round(startSeconds * fps));
+    const end = Math.max(from + 1, Math.round(previousEnd * fps));
+    const duration = end - from;
+    if (!alignment.words?.length) throw new Error(`镜头 ${id} 缺少旁白对齐数据`);
+    if (alignment.timing_source !== 'service_word_alignment') estimated.push(id);
+    const file = `narration/${id}-${checksum.slice(0, 16)}.wav`;
+    clips.push({
+      wav, checksum,
+      cue: { from, duration, src: file, volume: 1, label: id, voiceLevels: pcmLevels(wav, fps, duration, info) },
+    });
+    // Gaps emitted before a narration segment belong to that shot.
+    shots.push({ id, from: cursor, duration: end - cursor });
+    for (const caption of buildSubtitleCuesForShot({ alignment, shotId: id, fps, startFrame: from, durationFrames: duration })) {
+      captions.push({ id: `narration-${id}-${caption.start_frame}`, from: caption.start_frame,
+        duration: caption.end_frame - caption.start_frame, text: caption.text });
+    }
+    cursor = end;
+  }
+
+  if (estimated.length > 0 && !options.allowEstimatedAlignment) {
+    throw new Error(
+      `以下镜头缺少豆包服务级词轴（已退化为字符估算）：${estimated.join(', ')}。` +
+      `请重新合成或确认无误后显式传 --allow-estimated-alignment 放行`,
+    );
+  }
+
+  const assetDir = path.join(filmDir, 'public', 'narration');
+  mkdirSync(assetDir, { recursive: true });
+  const activeNames = new Set();
+  for (const { cue, wav, checksum } of clips) {
+    activeNames.add(path.basename(cue.src));
+    copyImmutable(wav, path.join(filmDir, 'public', cue.src), checksum);
+  }
+  // Remove stale hashed narration WAVs from previous synthesis runs so public/narration never bloats.
+  for (const entry of readdirSync(assetDir)) {
+    if (entry.endsWith('.wav') && !activeNames.has(entry)) {
+      rmSync(path.join(assetDir, entry), { force: true });
+    }
+  }
+
+  copyImmutable(path.join(path.dirname(fileURLToPath(import.meta.url)), 'workbench-adapter.ts'),
+    path.join(srcDir, 'narration.workbench.ts'),
+    sha256(path.join(path.dirname(fileURLToPath(import.meta.url)), 'workbench-adapter.ts')));
+  const plan = {
+    fps,
+    total: cursor,
+    ...(report.voiceId ? { voiceId: report.voiceId } : {}),
+    ...(report.speedPct !== undefined ? { speedPct: report.speedPct } : {}),
+    shots,
+    voiceover: clips.map(({ cue }) => cue),
+    captions,
+    estimated,
+  };
+  atomicWriteJson(path.join(srcDir, 'narration.generated.json'), plan);
+  return plan;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const argv = process.argv.slice(2);
+    const allowEstimatedAlignment = argv.includes('--allow-estimated-alignment');
+    const positional = argv.filter((a) => !a.startsWith('--'));
+    const [episode, film, fps = '30', cache] = positional;
+    if (!episode || !film) {
+      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [fps] [合成缓存] [--allow-estimated-alignment]');
+    }
+    const plan = prepareNarration(
+      path.resolve(episode),
+      path.resolve(film),
+      Number(fps),
+      cache && path.resolve(cache),
+      { allowEstimatedAlignment },
+    );
+    console.log(JSON.stringify({ fps: plan.fps, total: plan.total, shots: plan.shots.length,
+      captions: plan.captions.length, estimated: plan.estimated }));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

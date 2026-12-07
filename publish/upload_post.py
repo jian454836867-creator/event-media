@@ -79,7 +79,7 @@ NETWORK_ERRORS = (urllib.error.URLError, socket.timeout, ConnectionError, Timeou
                   http.client.HTTPException)
 # 只有这些是"服务端受理前明确拒绝"：可以直接判失败。其余（5xx、网关错误、
 # 超时、2xx 却无有效 JSON）都算"不确定"，文件可能已被受理，绝不能重发。
-DEFINITIVE_REJECTIONS = {400, 401, 403, 422}
+DEFINITIVE_REJECTIONS = {400, 401, 403, 422, 429}
 PROBE_ATTEMPTS = 6          # 不确定时按同一 request_id 探查的次数（×POLL_INTERVAL_SECS）
 NOT_FOUND_GRACE_POLLS = 6   # 已受理后 status 仍 not_found 的容忍次数（记录可能稍晚写入）
 MAX_POLL_ERRORS = 6         # 轮询期间连续出错的容忍次数
@@ -338,8 +338,19 @@ def summarize_results(status: dict) -> list[dict]:
 def parse_schedule(value: str, tz: str | None) -> str:
     raw = value.strip()
     dt = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
-    if tz:  # 带 --timezone 时保持本地时间，由 API 按该时区解释
-        return dt.replace(tzinfo=None).strftime("%Y-%m-%dT%H:%M:%S")
+    if tz:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            zi = ZoneInfo(tz)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError(f"unknown timezone: {tz}") from exc
+        if dt.tzinfo is None:
+            dt_local = dt.replace(tzinfo=zi)
+        else:
+            dt_local = dt.astimezone(zi)
+        if dt_local.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+            raise ValueError("in the past")
+        return dt_local.replace(tzinfo=None).strftime("%Y-%m-%dT%H:%M:%S")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     dt = dt.astimezone(timezone.utc)
@@ -379,6 +390,8 @@ def validate_args(args) -> str | None:
             return f"--schedule must be a future ISO8601 timestamp: {args.schedule}"
     if args.thumbnail and not Path(args.thumbnail).exists():
         return f"--thumbnail not found: {args.thumbnail}"
+    if args.description_file and not Path(args.description_file).exists():
+        return f"--description-file not found: {args.description_file}"
     return None
 
 
@@ -509,10 +522,10 @@ def main() -> None:
             log(f"?? auth not ready: {auth_msg}")
         if missing:
             log(f"?? not connected on '{args.user}': {', '.join(missing)}: these would be skipped.")
-        emit({"success": True, "dryRun": True, "authOk": auth_ok, "authError": auth_msg,
+        emit({"success": auth_ok, "dryRun": True, "authOk": auth_ok, "authError": auth_msg,
               "user": args.user, "platforms": args.platforms,
               "connectedPlatforms": connected, "missingPlatforms": missing}, args.json_out)
-        sys.exit(0)
+        sys.exit(0 if auth_ok else 1)
 
     # 发送前先记下恢复用的 id：进程中途退出时，用它查询而不是重跑发布
     log(f"-> request_id {request_id}. If this run is interrupted, do NOT re-run it; check with: "
