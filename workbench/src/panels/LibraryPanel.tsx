@@ -9,7 +9,6 @@ import { MANIFEST } from "../cards/projectCards";
 import { useStore } from "../store";
 import { sfxUsage } from "../projectImport";
 import { BGM_LIB, MEDIA_ITEMS } from "../mediaManifest";
-import { PROJ_HAS_MANIFEST, PROJ_LINKED } from "../projMeta";
 import { clearDragPayload, setDragPayload } from "../dnd";
 import { FilmLibrary } from "./FilmLibrary";
 import { ThemePanel } from './ThemePanel';
@@ -254,7 +253,9 @@ export const LibraryPanel: React.FC = () => {
   const projectCards = CARD_LIST.filter((c) => c.category === "成片单元");
   const usage = sfxUsage(MANIFEST);
   const projectAudio = MEDIA_ITEMS.filter((m) => m.kind === "audio");
-  const projectVisual = MEDIA_ITEMS.filter((m) => m.kind !== "audio");
+  const projectVisual = MEDIA_ITEMS.filter(
+    (m) => m.kind !== "audio" && m.dir !== "textures/live" && !m.file.startsWith("textures/live/") && !m.file.startsWith("legacy-textures/"),
+  );
 
   // 动效库：工作台原生卡靳前，然后按画廊分类
   const motionGroups = ["工作台", ...DEMO_CATEGORIES]
@@ -396,16 +397,6 @@ export const LibraryPanel: React.FC = () => {
             )}
           </>
         )}
-      </div>
-
-      <div className="lib-foot dim">
-        {tab === 'themes' ? t("lib.foot.themes") : <>
-        {t("lib.foot.cards", { n: motionCards.length, m: motionCards.filter((c) => c.schema.length > 0).length })}
-        {t("lib.foot.sfx", { n: projectAudio.length })}
-        {PROJ_LINKED && PROJ_HAS_MANIFEST ? t("lib.foot.units", { n: projectCards.length }) : ""}
-        <br />
-        {t("lib.foot.hint")}
-        </>}
       </div>
     </div>
   );
