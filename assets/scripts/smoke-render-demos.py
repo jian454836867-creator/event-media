@@ -129,20 +129,35 @@ def resolve_frames(duration, spec='start,mid,tail'):
     return sorted(set(picks)) or [0]
 
 
-def render_one(stem, out_dir, duration=90, frames_spec='start,mid,tail'):
+def bundle_smoke_root(bundle_dir):
+    """一次性打包 smoke-root.tsx，避免每个 demo 重复 webpack 打包并在出错时打印完整报错。"""
+    r = subprocess.run(
+        ['npx', 'remotion', 'bundle', 'src/smoke-root.tsx', '--out-dir', str(bundle_dir)],
+        cwd=TEMPLATE,
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout or '').strip()
+        return False, msg[:2000]
+    return True, None
+
+
+def render_one(bundle_dir, stem, out_dir, duration=90, frames_spec='start,mid,tail'):
     """渲染单个 demo 指定帧（默认首帧 + 中段帧 + 尾帧，捕获延迟挂载与尾段未 clamp 故障）。"""
     frames = resolve_frames(duration, frames_spec)
     for frame in frames:
         out = out_dir / f'{stem}.f{frame}.png'
         r = subprocess.run(
-            ['npx', 'remotion', 'still', 'src/smoke-root.tsx', stem,
+            ['npx', 'remotion', 'still', str(bundle_dir), stem,
              f'--frame={frame}', str(out), '--log=error'],
             cwd=TEMPLATE,
             capture_output=True,
             text=True,
         )
         if r.returncode != 0:
-            return False, f'frame={frame}: {r.stderr[-400:]}'
+            err_msg = (r.stderr or r.stdout or '').strip()
+            return False, f'frame={frame}: {err_msg[:800]}'
         if not out.exists() or out.stat().st_size == 0:
             return False, f'frame={frame}: rendered but empty output'
     return True, None
@@ -186,9 +201,14 @@ def main():
     try:
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
+            bundle_dir = out_dir / 'bundle'
+            ok, err = bundle_smoke_root(bundle_dir)
+            if not ok:
+                print(f'打包 smoke-root.tsx 失败:\n{err}')
+                return 1
             failed = []
             for f, durname, stem, dur in run:
-                ok, err = render_one(stem, out_dir, duration=dur, frames_spec=args.frames)
+                ok, err = render_one(bundle_dir, stem, out_dir, duration=dur, frames_spec=args.frames)
                 if ok:
                     print(f'  ✓ {stem} (dur={dur}f)')
                 else:
