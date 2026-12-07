@@ -36,8 +36,33 @@ export const setDragPayload = (e: React.DragEvent, payload: DragPayload) => {
   }
   e.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
   // Safari / macOS WebKit requires a standard MIME type such as text/plain to initiate HTML5 drag
-  e.dataTransfer.setData("text/plain", payload.label || payload.cardId);
+  const textLabel = payload.label || card?.name || payload.cardId;
+  e.dataTransfer.setData("text/plain", textLabel);
   e.dataTransfer.effectAllowed = "copy";
+  // Render a lightweight single-card pill as the drag image so Chromium/WebKit never snapshots the whole sidebar panel
+  if (typeof document !== "undefined" && e.dataTransfer.setDragImage) {
+    const ghost = document.createElement("div");
+    ghost.textContent = textLabel;
+    Object.assign(ghost.style, {
+      position: "fixed",
+      top: "-9999px",
+      left: "-9999px",
+      padding: "6px 12px",
+      borderRadius: "8px",
+      background: "#1c1c22",
+      color: "#f5f5f7",
+      border: "1px solid rgba(255,255,255,0.22)",
+      fontSize: "12px",
+      fontWeight: "600",
+      whiteSpace: "nowrap",
+      pointerEvents: "none",
+      boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
+      zIndex: "99999",
+    });
+    document.body.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, 16, 16);
+    requestAnimationFrame(() => ghost.remove());
+  }
 };
 
 export const readDragPayload = (e: React.DragEvent): DragPayload | null => {
