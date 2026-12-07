@@ -8,7 +8,10 @@
 
 # event-media (v3)
 
-**中文** ([README_CN.md](README_CN.md)) | **English**
+<p>
+  <a href="./README_CN.md"><img src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-README__CN-16a34a?style=for-the-badge" alt="中文文档"></a>
+  <a href="./README.md"><img src="https://img.shields.io/badge/English-Current-2563eb?style=for-the-badge" alt="English README"></a>
+</p>
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Remotion](https://img.shields.io/badge/Remotion-4.0-2563eb)](template/package.json)
