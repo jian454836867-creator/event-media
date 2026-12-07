@@ -3,6 +3,7 @@ import { Player } from "@remotion/player";
 import { MainComposition } from "./Composition";
 import { playerRef, seekTo, togglePlay } from "../playerRef";
 import { projectDuration, useStore } from "../store";
+import { projectEndFrame } from "../types";
 import type { PreviewItem } from "../store";
 import { fmtFrames } from "../time";
 import { CARDS } from "../cards/registry";
@@ -79,11 +80,12 @@ const ItemPreview: React.FC<{ item: NonNullable<PreviewItem>; onClose: () => voi
  *  不能让 frameupdate 波及包含 <Player> 的父组件。 */
 const Transport: React.FC<{
   duration: number;
+  contentEnd: number;
   fps: number;
   loop: boolean;
   setLoop: (b: boolean) => void;
   sizeLabel: string;
-}> = ({ duration, fps, loop, setLoop, sizeLabel }) => {
+}> = ({ duration, contentEnd, fps, loop, setLoop, sizeLabel }) => {
   const playhead = useStore((s) => s.playhead);
   const playing = useStore((s) => s.playing);
   const setPlayhead = useStore((s) => s.setPlayhead);
@@ -92,18 +94,38 @@ const Transport: React.FC<{
   useEffect(() => {
     const p = playerRef.current;
     if (!p) return;
-    const onFrame = (e: { detail: { frame: number } }) => setPlayhead(e.detail.frame);
-    const onPlay = () => setPlaying(true);
+    const lastPlayableFrame = contentEnd > 0 ? contentEnd - 1 : Math.max(0, duration - 1);
+    const onFrame = (e: { detail: { frame: number } }) => {
+      const frame = e.detail.frame;
+      if (!loop && contentEnd > 0 && p.isPlaying() && frame >= lastPlayableFrame) {
+        p.pause();
+        if (frame !== lastPlayableFrame) p.seekTo(lastPlayableFrame);
+        setPlayhead(lastPlayableFrame);
+        setPlaying(false);
+        return;
+      }
+      setPlayhead(frame);
+    };
+    const onPlay = () => {
+      if (!loop && contentEnd > 0 && p.getCurrentFrame() >= lastPlayableFrame) {
+        p.seekTo(0);
+        setPlayhead(0);
+      }
+      setPlaying(true);
+    };
     const onPause = () => setPlaying(false);
+    const onEnded = () => setPlaying(false);
     p.addEventListener("frameupdate", onFrame);
     p.addEventListener("play", onPlay);
     p.addEventListener("pause", onPause);
+    p.addEventListener("ended", onEnded);
     return () => {
       p.removeEventListener("frameupdate", onFrame);
       p.removeEventListener("play", onPlay);
       p.removeEventListener("pause", onPause);
+      p.removeEventListener("ended", onEnded);
     };
-  }, [setPlayhead, setPlaying]);
+  }, [contentEnd, duration, loop, setPlayhead, setPlaying]);
 
   return (
     <div className="transport">
@@ -132,8 +154,9 @@ export const PreviewPanel: React.FC = () => {
   const project = useStore((s) => s.project);
   const previewItem = useStore((s) => s.previewItem);
   const setPreview = useStore((s) => s.setPreview);
-  const [loop, setLoop] = useState(true);
+  const [loop, setLoop] = useState(false);
 
+  const contentEnd = projectEndFrame(project);
   const duration = projectDuration(project);
   const inputProps = useMemo(() => ({ project }), [project]);
 
@@ -164,6 +187,7 @@ export const PreviewPanel: React.FC = () => {
       {!previewItem && (
         <Transport
           duration={duration}
+          contentEnd={contentEnd}
           fps={project.fps}
           loop={loop}
           setLoop={setLoop}
