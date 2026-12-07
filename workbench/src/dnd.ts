@@ -35,6 +35,8 @@ export const setDragPayload = (e: React.DragEvent, payload: DragPayload) => {
     e.dataTransfer.setData(DURATION_MIME + duration, String(duration));
   }
   e.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
+  // Safari / macOS WebKit requires a standard MIME type such as text/plain to initiate HTML5 drag
+  e.dataTransfer.setData("text/plain", payload.label || payload.cardId);
   e.dataTransfer.effectAllowed = "copy";
 };
 

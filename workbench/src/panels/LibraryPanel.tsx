@@ -151,6 +151,72 @@ const groupBy = <T,>(items: T[], key: (t: T) => string) => {
   return [...m.entries()];
 };
 
+/** 网格单元通用外壳：点击=中屏预览，拖拽=上轨（定义在模块顶层避免父组件重渲染时卸载重建 DOM 打断拖拽） */
+const Cell: React.FC<{
+  name: string;
+  meta?: string;
+  title?: string;
+  onClick: () => void;
+  payload: Parameters<typeof setDragPayload>[1];
+  children: React.ReactNode;
+}> = ({ name, meta, title, onClick, payload, children }) => {
+  const t = useT();
+  return (
+    <div
+      className="lib-cell"
+      draggable={true}
+      onDragStart={(e) => setDragPayload(e, payload)}
+      onClick={onClick}
+      title={`${name}${title ? `\n${title}` : ""}\n${t("lib.cellHint")}`}
+    >
+      {children}
+      <div className="lib-cell-name">{name}</div>
+      {meta && <div className="lib-cell-meta dim">{meta}</div>}
+    </div>
+  );
+};
+
+/** 动效卡网格单元 */
+const CardCell: React.FC<{ card: CardDef }> = ({ card }) => {
+  const t = useT();
+  const setPreview = useStore((s) => s.setPreview);
+  return (
+    <Cell
+      name={cardName(card)}
+      meta={`${(card.durationInFrames / cardFps(card)).toFixed(1)}s${card.schema.length > 0 ? t("lib.tunable") : ""}`}
+      title={cardSummary(card)}
+      onClick={() => setPreview({ kind: "card", cardId: card.id })}
+      payload={{ cardId: card.id }}
+    >
+      {card.preview ? <LazyLoopVideo src={`/${card.preview}`} /> : <LazyCardLoop card={card} />}
+    </Cell>
+  );
+};
+
+/** 音效等无画面素材的列表行 */
+const Row: React.FC<{
+  dot: string;
+  name: string;
+  meta?: string;
+  onClick: () => void;
+  payload: Parameters<typeof setDragPayload>[1];
+}> = ({ dot, name, meta, onClick, payload }) => {
+  const t = useT();
+  return (
+    <div
+      className="lib-card"
+      draggable={true}
+      onDragStart={(e) => setDragPayload(e, payload)}
+      onClick={onClick}
+      title={`${name} · ${t("lib.cellHint")}`}
+    >
+      <span className="lib-dot" style={{ background: dot }} />
+      <span className="lib-name">{name}</span>
+      {meta && <span className="lib-dur">{meta}</span>}
+    </div>
+  );
+};
+
 export const LibraryPanel: React.FC = () => {
   const t = useT();
   const tx = useTx();
@@ -165,62 +231,6 @@ export const LibraryPanel: React.FC = () => {
       else next.add(cat);
       return next;
     });
-
-  /** 网格单元通用外壳：点击=中屏预览，拖拽=上轨 */
-  const Cell: React.FC<{
-    name: string;
-    meta?: string;
-    title?: string;
-    onClick: () => void;
-    payload: Parameters<typeof setDragPayload>[1];
-    children: React.ReactNode;
-  }> = ({ name, meta, title, onClick, payload, children }) => (
-    <div
-      className="lib-cell"
-      draggable
-      onDragStart={(e) => setDragPayload(e, payload)}
-      onClick={onClick}
-      title={`${name}${title ? `\n${title}` : ""}\n${t("lib.cellHint")}`}
-    >
-      {children}
-      <div className="lib-cell-name">{name}</div>
-      {meta && <div className="lib-cell-meta dim">{meta}</div>}
-    </div>
-  );
-
-  /** 动效卡网格单元 */
-  const CardCell: React.FC<{ card: CardDef }> = ({ card }) => (
-    <Cell
-      name={cardName(card)}
-      meta={`${(card.durationInFrames / cardFps(card)).toFixed(1)}s${card.schema.length > 0 ? t("lib.tunable") : ""}`}
-      title={cardSummary(card)}
-      onClick={() => setPreview({ kind: "card", cardId: card.id })}
-      payload={{ cardId: card.id }}
-    >
-      {card.preview ? <LazyLoopVideo src={`/${card.preview}`} /> : <LazyCardLoop card={card} />}
-    </Cell>
-  );
-
-  /** 音效等无画面素材的列表行 */
-  const Row: React.FC<{
-    dot: string;
-    name: string;
-    meta?: string;
-    onClick: () => void;
-    payload: Parameters<typeof setDragPayload>[1];
-  }> = ({ dot, name, meta, onClick, payload }) => (
-    <div
-      className="lib-card"
-      draggable
-      onDragStart={(e) => setDragPayload(e, payload)}
-      onClick={onClick}
-      title={`${name} · ${t("lib.cellHint")}`}
-    >
-      <span className="lib-dot" style={{ background: dot }} />
-      <span className="lib-name">{name}</span>
-      {meta && <span className="lib-dur">{meta}</span>}
-    </div>
-  );
 
   /** 可折叠分组标题 */
   const Group: React.FC<{ id: string; label: string; count: number; children: React.ReactNode; defaultOpen?: boolean }> =

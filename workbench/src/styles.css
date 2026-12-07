@@ -175,7 +175,11 @@ body {
 
 /* 素材网格（循环视频/实时卡片预览） */
 .lib-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; margin-bottom: 10px; }
-.lib-cell { cursor: grab; min-width: 0; }
+.lib-cell {
+  cursor: grab; min-width: 0;
+  user-select: none; -webkit-user-select: none; -webkit-user-drag: element;
+}
+.lib-card { user-select: none; -webkit-user-select: none; -webkit-user-drag: element; }
 .lib-thumb {
   display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover;
   background: #0c0c0e; border: 0; border-radius: var(--r-m); pointer-events: none;
