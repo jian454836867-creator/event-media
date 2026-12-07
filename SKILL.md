@@ -169,6 +169,10 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 
 ## 工作流
 
+新选题立项时运行 `node workbench/scripts/new-topic.mjs "选题名称"`，或在「导出库」点「新建选题」。
+用分配好的 `项目输出/<编号>/`（`00XEV-YYYY-MM-DD-NN`）保存该选题的全部资料：`文案/`（定稿剧本、审音表、豆包配音缓存与 QA 报告）、`素材/`、`工程/` 和 `成片/`。模板路线从仓库的共享模板复制到选题的 `工程/` 再制作。
+采用本机豆包口播时，先在 `文案/` 按 `tools/doubao-tts/README.md` 完成热词审音与批量配音，待阶段 5 初始化 `工程/src/` 后再按 `tools/narration/README.md` 生成旁白轨道与字幕清单。
+
 自主自由创作按 `references/pipeline.md` 从阶段 0 连续执行，不逐阶段等待用户确认。
 共同创作先按 `references/guided-free-creation.md` 完成阶段 0–3 的产品理解、视觉方向、
 镜头映射和分镜确认，再从流水线阶段 4 的最终素材采集继续，不得重复提问或重新设计。
@@ -181,11 +185,11 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 成片交付后**先主动打开动效工作台**（不要等用户问）：
 
 ```bash
-node workbench/scripts/open.mjs <成片工程目录>   # 链接工程 → 起 dev server（5198）→ 浏览器自动导入成片
+node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --title "选题名称"
 ```
 
-告知用户地址 http://localhost:5198 并用一句话说明：片子已按镜头 / 转场 / 字幕 / 音效拆成
-多轨，字卡文案、颜色、字号、位置、变速逐项可视化调，改完点「导出成片」。要拆解导入，
+告知用户地址 http://localhost:5198。在「成片库」按选题点击「导入正片」可按镜头 / 转场 / 字幕 / 音效拆成
+多轨，字卡文案、颜色、字号、位置、变速逐项可视化调。改完点「保存定稿」，在「导出库」选择一部或多部并按勾选顺序渲染，各自输出到选题的 `成片/`。该选题也可直接「导出工程」。要拆解导入，
 工程须有 `src/workbench.ts` 清单——制作阶段按 `references/workbench.md` §2–3 写好
 （模板路线已自带）。
 
@@ -230,9 +234,10 @@ node workbench/scripts/open.mjs <成片工程目录>   # 链接工程 → 起 de
 | 分镜设计 | sequences/ 桥段模板（全片骨架先填空）；shots/ 全部 frontmatter；选中的卡读全文 |
 | 逐镜头实现 | 该镜头卡全文 + 按“参考实现”定位的准确 demo 源码全文 + assets/lib/ 对应组件 |
 | 声音设计 | sound-design.md + sfx-sourcing.md（Freesound 选材、下载、许可与来源记录） |
+| 豆包口播与旁白字幕 | `tools/doubao-tts/README.md`（热词审音 + 批量配音）+ `tools/narration/README.md`（`prepare.mjs` 旁白轨道与字幕接入） |
 | 验收 | final-review.md + aesthetic-rules.md 全文过 checklist（独立 subagent 执行） |
 | 逐镜头实现时写 `src/workbench.ts` 清单 / 镜头 props+schema | workbench.md §2–3（范例 `template/src/workbench.ts`） |
-| 成片交付后（打开动效工作台） | workbench.md（`node workbench/scripts/open.mjs <工程>`；工作台自身文档 `workbench/README.md`） |
+| 成片交付后（打开动效工作台） | workbench.md（`node workbench/scripts/open.mjs <工程> --deliver`；工作台自身文档 `workbench/README.md`） |
 | 成片交付后（剪映工程导出） | jianying-export.md + `jianying-export/` 平台模块 |
 | 用户要求发布到社交平台 | publish-upload-post.md + `publish/upload_post.py` |
 

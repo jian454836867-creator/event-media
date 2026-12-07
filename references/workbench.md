@@ -10,10 +10,15 @@ skill 渲出成片后**主动打开它**，用户不用回到代码里改 tsx �
 
 ```bash
 # 在 skill 根目录执行；<成片工程目录> = 含 package.json / remotion.config.ts 的那一层
-node workbench/scripts/open.mjs <成片工程目录>
-# → 链接工程 src/ 与 public/ → 生成索引 → 起 dev server（5198）→ 浏览器打开并自动导入成片
+node workbench/scripts/open.mjs <成片工程目录> --deliver --title "选题名称"
 ```
 
+立项时在「导出库」新建选题，或运行 `node workbench/scripts/new-topic.mjs "选题名称"`。
+工程、原始素材和 MP4 分别写到 `项目输出/<编号>/工程/`、`素材/` 和 `成片/`。
+交付入口在该选题的 `交付/` 留存用于工作台导入的工程版本，并打开工作台。「成片库」空库显示黄灯，有归档时显示绿灯。
+选择选题后点击「导入正片」可打开对应的时间轴和素材，每个选题的工作台修改分开保存。
+「导出工程」可直接下载该次交付的源码和素材包（`.tar.gz`）。工作台上的最新微调可用顶栏「导出 JSON」保存。
+点击「保存定稿」会写出该选题的 `定稿.json`。导出库按勾选顺序逐部渲染，使用提交批次时已保存的版本。
 首次会自动 `npm install`（一次性，约 1 分钟）。dev server 后台常驻，`kill $(cat workbench/.dev.pid)` 停。
 两个 skill 的工作台端口错开（talkcraft 5199 / shotcraft 5198），可同时开。
 
@@ -130,10 +135,8 @@ demo 全部 schema 为空（时间/图层可编辑，属性不可编辑）——
 
 ## 5. 导出、Studio 与无损校验
 
-- **导出成片**：顶栏「导出成片」→ dev server 内起 Remotion CLI 渲当前工程（`workbench/exports/`）。
-  渲染前会把 `public/` 解引用同步到 `.render-public/`（Remotion 静态服务器拒绝服务符号链接）。
-  `remotion.config.ts` 与 template 同口径：jpeg 帧、ANGLE GL、并发 4。
-  导出 API 的错误格式为 `{ error: { code, details? } }`；失败任务的轮询结果也包含 `error`。
+- **导出库**：Remotion CLI 读取各选题的定稿和交付源码。渲染素材和参数在选题目录内临时准备，结束后清理。MP4 保存在 `项目输出/<编号>/成片/`。
+  `remotion.config.ts` 使用 JPEG 帧、ANGLE GL，单部片内默认并发 4。
   `code` 为 `alreadyRunning`、`invalidProject`、`syncFailed`、`spawnFailed`、`notFound` 或
   `renderFailed`（见 `workbench/src/export-errors.ts`）。客户端按当前 English / 中文 / Русский
   翻译提示，保留原始技术详情；`lastLine` / `logTail` 仍为原始渲染日志。

@@ -122,7 +122,7 @@ ln -s "$(pwd)" ~/.codex/skills/video-shotcraft    # Codex
 
 | 你说 | 会发生什么 |
 |---|---|
-| `用 video-shotcraft 给我的产品做一支宣传片。` | agent 先介绍 Ink Press 模板并问你是否采用，然后抓取页面、做片 |
+| `用 video-shotcraft 给我的产品做一支宣传片。` | agent 先做最小只读检查，并列给出三种制作模式（模板复刻 / 自主自由创作 / 共同创作）与推荐，再按选定模式制作 |
 | `用 Ink Press 模板给这个仓库做一支发布片。` | 最快的路径：把你的截图、文案和标志放进已验收的模板 |
 | `用 deck-deal-flyin 和 row-embed 两张镜头卡展示这个功能。` | 你按名字点镜头（名字可以直接从 Gallery 复制） |
 | `参考 spotlight-hero-card，为这个页面设计一个产品特写镜头。` | 单个镜头，按你的产品改编 |
@@ -160,8 +160,8 @@ ln -s "$(pwd)" ~/.codex/skills/video-shotcraft    # Codex
 
 ## 动效工作台
 
-交付后 skill 会在浏览器里打开一个剪映式的编辑器（`node workbench/scripts/open.mjs <工程>`）。成片按原始镜头
-拆成镜头 / 转场 / 字幕 / 音效多轨；选中任意镜头可以改文案、字号和颜色，镜头可挪、可裁、可变速，镜头库里的
+交付后 skill 会将工程加入「成片库」并打开工作台（`node workbench/scripts/open.mjs <工程> --deliver`）。可按选题导出工程，或点击「导入正片」按原始镜头
+拆成镜头 / 转场 / 字幕 / 音效多轨。选中任意镜头可以改文案、字号和颜色，镜头可挪、可裁、可变速，镜头库里的
 150 个镜头都能直接拖上轨，改完用 Remotion 导出。预览与渲染逐帧一致。
 
 ![动效工作台](workbench/docs/overview.png)

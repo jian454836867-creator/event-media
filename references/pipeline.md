@@ -41,6 +41,10 @@
 
 ## 阶段 0：产品理解与执行约束
 
+立项时运行 `node workbench/scripts/new-topic.mjs "选题名称"`，或在工作台「导出库」里新建选题。
+命令返回 `项目输出/<编号>/`。本期简报、定稿和采集素材都放在该选题目录，原始素材放 `素材/`，可运行的 Remotion 工程放 `工程/`。
+镜头实际引用的媒体整理到 `工程/public/`，随工程交付。仓库根目录用于流水线代码和可复用资源。
+
 在写视频代码或采集最终素材前，只读检查项目的定位、主要功能、页面状态、视觉
 tokens、启动方式和数据风险。根据项目证据和用户已有描述，生成产品简报与需求到
 执行决策表，明确用途、受众、核心卖点、必须展示功能、时长/画幅/语言、音频和
@@ -161,6 +165,12 @@ tokens、启动方式和数据风险。根据项目证据和用户已有描述�
 - 时长预算不含呼吸位：动效排满每一帧，后期逐镜头补 hold 等于全线挪帧。
 
 ---
+
+### 采用本机豆包旁白时
+
+将定稿旁白按分镜 ID 写入选题的 `文案/script.json`。
+1. **阶段 3 末（锁定镜头时长）**：按[热词审校流程](../tools/doubao-tts/README.md#按期审音与热词表)运行 `hotwords.mjs scan` / `verify-pronunciation`，再执行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（**此时不传 `--shotcraft-project`**，因为阶段 5 才建 `工程/src/`），产出 48kHz 单段 WAV、服务级词轴与 `review/audio_qa_report.json`，按实测时长锁定镜头帧数。
+2. **阶段 5 初始化 `工程/src/` 后**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30`，生成 `public/narration/*.wav`、`src/narration.workbench.ts` 与 `src/narration.generated.json`，通过 `withNarration()` 注入旁白与字幕轨。工作台预览和导出共用自动侧链闪避曲线（不要在工程里再手写一次 BGM 压低）。
 
 ## 阶段 4：最终素材采集
 
@@ -332,7 +342,7 @@ CC BY 素材的署名随交付提供，发布时进入说明或成片署名。
    然后 `npx remotion render … --props=props-nobgm.json`（跨平台可靠；
    macOS/Linux 也可内联 `--props='{"bgm":false}'`，Windows shell 会剥掉
    内联 JSON 的双引号，必须走文件）。不另建工程、不用 ffmpeg 后期抽轨。
-   命名区分（如 `promo.mp4` / `promo-nobgm.mp4`）。
+   命名区分（如 `promo.mp4` / `promo-nobgm.mp4`）。若工程通过 `withNarration` 接入了豆包旁白，可在工作台「导出库」勾选「同时导出无 BGM 版（终检 A8）」一键同源产出带 BGM / 无 BGM 两版，或在原生合成挂载旁白与字幕轨后按相同 `props-nobgm.json` 导出两版。
 2. **独立终检（必做）**：派一个干净上下文的 subagent 做第三方审查。
    不给它制作过程中的辩解、修改历史或“应该通过”的暗示，只提供：最新版成片
    （配 BGM 的片子含两版，供 A8 校验）、
@@ -362,8 +372,10 @@ CC BY 素材的署名随交付提供，发布时进入说明或成片署名。
 
 **交付物**：审查报告 + 成片两版（带 BGM + 无 BGM）。
 
-交付后先 `node workbench/scripts/open.mjs <工程目录>` 主动打开动效工作台（浏览器自动
-把成片拆成多轨，用户可视化微调后直接导出；见 `references/workbench.md`），再在最后按
+交付后先 `node workbench/scripts/open.mjs <工程目录> --deliver --title "选题名称"` 将工程归档并打开动效工作台。
+在「成片库」中按选题导入正片或下载工程包。微调完成后点「保存定稿」，再在「导出库」按需要的顺序勾选并渲染。
+输出写入各选题自己的 `成片/` 目录。
+接入方式见 `references/workbench.md`。最后按
 1-2-3 依次说三件事：① 发布时推荐（非强制）在简介 @ 一下
 skill 作者（三个平台账号都带链接）；② 邀请把成片放到作品展示页（用日常语言
 说，可留自己的账号）；③ 可以导出剪映工程文件（需要则读

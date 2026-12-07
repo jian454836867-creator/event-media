@@ -2,7 +2,7 @@
 
 > 面向使用者的图文指南（各区域与功能、截图）见 [GUIDE.md](GUIDE.md)；本文是技术说明。
 
-剪映式的成片后期台：多轨时间线 + 素材库（成片单元 / 150 个镜头卡 demo / 音效库 / 背景）+
+剪映式的成片后期台：多轨时间线 + 素材库（成片单元 / 150 个镜头卡 demo / 音效与 BGM / 主题）+
 schema 属性面板 + Remotion 实时预览 + 一键导出。skill 交付成片后由
 `scripts/open.mjs` 自动打开，用户不用回到代码里改 tsx 就能挪镜头、改文案、换音效、变速、导出。
 移植自 [video-talkcraft/workbench](https://github.com/Vincentwei1021/video-talkcraft)，
@@ -11,8 +11,8 @@ schema 属性面板 + Remotion 实时预览 + 一键导出。skill 交付成片�
 方法论与成片接入契约见 [`references/workbench.md`](../references/workbench.md)。
 
 ```bash
-# 交付后（在 skill 根目录）：链接成片工程 → 生成索引 → 起 dev server → 浏览器打开并自动导入
-node workbench/scripts/open.mjs <成片工程目录>
+# 交付后（在 skill 根目录）：把工程加入成片库并打开工作台
+node workbench/scripts/open.mjs <成片工程目录> --deliver --title "选题名称"
 
 # 单独把玩（不接成片）：
 cd workbench && npm install && npm run dev      # http://localhost:5198
@@ -20,8 +20,8 @@ cd workbench && npm install && npm run dev      # http://localhost:5198
 
 ## 能做什么
 
-- **素材库四 tab**：素材（成片单元 + 工程 public/ 里的图片视频）· 动效库（demos/ 150 个 demo 按画廊
-  10 类折叠，有本地样片的循环预览，没样片的卡显示定妆帧、悬停才播放）· 音效（本片音频 + Freesound 搜索入口 + 5 首 BGM）· 背景（纸底 / 纯白 / 墨黑 / 纸底提亮）。**点击=中屏预览，拖拽到时间轨=添加**
+- **素材库四 tab**：素材（成片库 + 成片单元 + 工程 public/ 里的图片视频；未链接工程时显示接入提示）· 动效库（demos/ 150 个 demo 按画廊
+  10 类折叠，有本地样片的循环预览，没样片的卡显示定妆帧、悬停才播放）· 音效（本片音频 + Freesound 搜索入口 + 5 首 BGM）· 主题（9 套视觉调色板与实时色盘编辑）。**点击=中屏预览，拖拽到时间轨=添加**
 - **时间轨**：多轨道（上层覆盖下层，拖轨道头排序）、拖动、两端裁剪、跨轨、吸附、分割（S）、
   复制（⌘D）、缩放/适配；三栏与时间轨的分隔条都能拖
 - **属性面板（schema 驱动）**：成片单元与工作台原生卡的文案 / 颜色 / 字号 / 位置逐项可调；
@@ -38,8 +38,7 @@ cd workbench && npm install && npm run dev      # http://localhost:5198
   （`nameEn` / `summaryEn`），俄文取 `i18n/ru/*.json`（平铺的「中文原文 → 俄文」，生成 `DEMO_TEXT_RU`，含 `_legacy/` 兼容卡的名称与分类）；
   主题预设名写成「中文 · English」按语言取半段，俄文按中文半段查词典。加界面文案三种语言都要写；
   改原生卡或模板清单的中文标签 / 一句话要同步两份词典；新增或改写 demo 时同步补 `i18n/ru/*.json`
-- **导出成片**：顶栏「导出成片」→ dev server 内起 Remotion CLI 渲当前工程为 MP4 → `exports/`
-  错误提示随界面语言切换（English / 中文 / Русский），同时保留文件系统和渲染器的原始诊断信息。
+- **导出库**：点击「保存定稿」写入该选题的 `定稿.json`。在「导出库」按顺序勾选选题后，Remotion CLI 串行渲染，MP4 各自写进 `项目输出/<编号>/成片/`。单个渲染失败时，队列继续处理下一项。
 - **Remotion Studio**：`npm run studio`（每张卡 Zod schema 自动生成；`ProjImported` / `ProjOriginal` 对照）
 - **无损校验**：`npm run parity`——退出码 0 一致 / 1 有差异 / 2 无法比对（缺 python3+Pillow），不假绿
 
@@ -47,19 +46,23 @@ cd workbench && npm install && npm run dev      # http://localhost:5198
 
 ```bash
 node scripts/open.mjs <成片工程目录>        # 目录 = 含 package.json 的那层，源码在 src/ 或 remotion/src/
+node scripts/open.mjs <成片工程目录> --deliver  # 终检完成后归档，省略 --title 时以目录名显示
 node scripts/open.mjs                     # 沿用上次链接的工程（只重启/复用 dev server）
 node scripts/open.mjs <dir> --no-open     # 不弹浏览器
 ```
 
-做的事：`ln -sfn <工程>/src proj`、把 `<工程>/public/*` 逐项链接进 `public/`、跑 `gen-index`、
-起 vite（5198）、打开 `http://localhost:5198/?import=project`（存档不是这一版成片时按清单自动导入，
-旧存档进撤销栈；是这一版则保留你的改动）。目录在 Windows 上用 junction，其余平台用符号链接。
+新建选题可用 `node workbench/scripts/new-topic.mjs "选题名称"` 或工作台「导出库」中的「新建选题」。目录名沿用 `001EV-2026:12:07-01` 这样的格式，Windows 使用连字符表示日期。
+从该选题的 `工程/` 执行交付时，工程副本写入同一选题下的 `交付/`，并打开 `http://localhost:5198/`。
+从「成片库」选题导入正片时，工作台链接该选题的源码和 `public/` 素材，再生成索引。各选题的时间轴编辑分开保存。
+库内「导出工程」下载交付时的源码和素材包。依赖按工程锁文件另行安装。
+普通接入沿用 `?import=project` 的预览入口，首次打开这一版时加载清单，同一版保留你的改动。
+目录在 Windows 上用 junction，其余平台用符号链接。
 Windows 文件符号链接报 `EPERM`（未开开发者模式）时，根目录文件改为复制，不再跳过图片或音频。
 副本归属记在 `.public-copies.json`；切换工程只清理身份和内容都未变的托管副本，不覆盖真实用户文件，
 同名冲突会报错。复制不会实时跟随源文件变化：更新源素材后重新运行 `open.mjs <工程目录>`。
 链接、副本和记录都是机器本地产物，不进库。
 
-给了工程目录就会重启 dev server（`@proj` 别名在 vite 启动时定死），但只重启本脚本自己起的那个
+从命令行直接链接工程会重启 dev server（`@proj` 别名在 vite 启动时确定），但只重启本脚本自己起的那个
 （`.dev.pid` + 进程命令行核实，pid 被复用不会误杀）；端口被手动 `npm run dev` 占着时直接报错，
 请先停掉它或加 `--port`。
 
@@ -108,7 +111,7 @@ proj-stub/                未链接成片工程时的降级实现
 demosrc -> ../demos       demo 源码（相对符号链接，进库）
 public/                   全部由脚本按本机链接生成（不进库）
 remotion.config.ts        CLI 打包配置（@proj/@demos 别名 + jpeg/angle/并发 4，与 template 同口径）
-vite.config.ts            Vite + 导出渲染 API（POST /api/export → Remotion CLI）
+vite.config.ts            Vite、成片库和导出库接口
 ```
 
 ## 已知边界
@@ -116,8 +119,6 @@ vite.config.ts            Vite + 导出渲染 API（POST /api/export → Remotio
 - 同轨允许 clip 重叠（层级用多轨表达）；变速为匀速重映射（无曲线变速）
 - 卡片库按 30fps 编排、成片单元按成片 fps；非 30fps 工程里拖卡上轨会换算时长 + 反向变速（媒体卡只换算时长），播放速度不变；按秒计时（spring）的 demo 节奏会偏，面板有提示
 - demo 卡 schema 为空：能裁剪 / 变速 / 定格 / 图层变换，不能改文案颜色——要可调参先把 CONFIG 提成 props
-- 导出走 dev server（`npm run dev` 时可用）。Remotion 静态服务器拒绝服务符号链接，所以导出前
-  自动把 `public/` 解引用同步到 `.render-public/`；命令行手动渲染同理：
-  `npx remotion render src/remotion/index.ts Main out.mp4 --props=<{"project":…,"renderExact":true}> --public-dir=.render-public`
+- 工作台导出由本地 dev server 执行。每个渲染任务读取该选题的交付源码、素材和定稿，临时素材随任务结束清理。
 - 工程源码以符号链接方式打包进工作台，`react`/`remotion` 解析到工作台的 node_modules
   （remotion 4.0.484 / React 19；已装 `@remotion/motion-blur` `@remotion/three` `three` `@react-three/fiber` `@remotion/google-fonts`）

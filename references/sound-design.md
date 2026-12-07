@@ -26,7 +26,7 @@ Freesound 路线负责 SFX。BGM 保留用户指定音乐或 `assets/audio/bgm/`
   候选曲垫进成片试听，避免只因“欢快/好听”选择与产品气质不符的音乐。
 - 音量按素材实测给。模板中 0.34 的 BGM、0.2–0.6 的 SFX 只是历史参考，
   `volume` 是乘法系数，不是目标响度。多轨叠加后检查削波和人声/SFX 是否被掩盖。
-- 用 `interpolate` 做首尾淡入淡出；有配音时在说话段压低音乐。
+- 用 `interpolate` 做首尾淡入淡出。若通过 `withNarration` 接入豆包旁白并在工作台渲染，工作台 `ducking.ts` 已自动对 `bgm` 轨执行侧链压低，**禁止**再在工程源码中手写 `interpolate` 压低说话段 BGM（避免双重降音把音乐压没）；仅无工作台闪避的纯原生配音工程才手写 `interpolate` 压低。
 - BGM `<Audio>` 单独受 `bgm` inputProp（默认 true）控制；配 BGM 的片子从同一
   时间线交付带 BGM / 无 BGM（保留 SFX）两版。跨平台无 BGM 渲染使用
   `--props=props-nobgm.json`，文件内容 `{"bgm":false}`。

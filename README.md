@@ -126,7 +126,7 @@ Just describe the film. No command needed.
 
 | Say | What happens |
 |---|---|
-| `Use video-shotcraft to make a promo for my product.` | The agent introduces the Ink Press template and asks whether to use it, then captures your pages and builds the film |
+| `Use video-shotcraft to make a promo for my product.` | The agent runs a minimal read-only check, presents all three modes (Template / Autonomous Free Creation / Guided Co-Creation) side by side with a recommendation, then builds the film |
 | `Make a launch film for this repo with the Ink Press template.` | The fastest path: your screenshots, copy and logo dropped into a validated template |
 | `Use the deck-deal-flyin and row-embed shot cards to present this feature.` | You pick the shots by name (copy names straight from the Gallery) |
 | `Design a product close-up inspired by spotlight-hero-card.` | One shot, adapted to your product |
@@ -164,8 +164,8 @@ Each card lives in `references/shots/<category>/<card>.md`, with its Remotion im
 
 ## Motion Workbench
 
-After delivery the skill opens a CapCut-style editor in your browser
-(`node workbench/scripts/open.mjs <project>`). The film is split into shot, transition, caption and SFX tracks
+After delivery the skill archives the project into the Film Library and opens the CapCut-style editor in your browser
+(`node workbench/scripts/open.mjs <project> --deliver --title "<topic>"`). The film is split into shot, transition, caption, voiceover, BGM and SFX tracks
 exactly as authored. Select any shot to edit its copy, font sizes and colours, move, trim or speed-ramp clips,
 drag in any of the 150 library shots, then export with Remotion. Preview and render are frame-identical.
 
