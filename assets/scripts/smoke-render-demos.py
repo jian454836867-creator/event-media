@@ -116,11 +116,22 @@ def ensure_textures():
     return copied
 
 
-def render_one(stem, out_dir, duration=90):
-    """渲染单个 demo 首帧 + 中段帧 + 尾帧，捕获延迟挂载与尾段未 clamp 故障。"""
+def resolve_frames(duration, spec='start,mid,tail'):
     last = max(0, duration - 1)
     mid = max(0, duration // 2)
-    frames = sorted({0, mid, last})
+    mapping = {'start': 0, 'mid': mid, 'tail': last}
+    picks = []
+    for token in (t.strip() for t in spec.split(',') if t.strip()):
+        if token in mapping:
+            picks.append(mapping[token])
+        else:
+            picks.append(min(last, max(0, int(token))))
+    return sorted(set(picks)) or [0]
+
+
+def render_one(stem, out_dir, duration=90, frames_spec='start,mid,tail'):
+    """渲染单个 demo 指定帧（默认首帧 + 中段帧 + 尾帧，捕获延迟挂载与尾段未 clamp 故障）。"""
+    frames = resolve_frames(duration, frames_spec)
     for frame in frames:
         out = out_dir / f'{stem}.f{frame}.png'
         r = subprocess.run(
@@ -140,6 +151,7 @@ def render_one(stem, out_dir, duration=90):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--subset', help='逗号分隔的组件名, 只渲染这些')
+    ap.add_argument('--frames', default='start,mid,tail', help='抽检帧规格（默认 start,mid,tail，也可用 start 或数字帧）')
     ap.add_argument('--list', action='store_true', help='只列出可渲染 demo')
     args = ap.parse_args()
 
@@ -176,7 +188,7 @@ def main():
             out_dir = Path(tmp)
             failed = []
             for f, durname, stem, dur in run:
-                ok, err = render_one(stem, out_dir, duration=dur)
+                ok, err = render_one(stem, out_dir, duration=dur, frames_spec=args.frames)
                 if ok:
                     print(f'  ✓ {stem} (dur={dur}f)')
                 else:

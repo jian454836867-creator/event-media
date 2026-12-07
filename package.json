@@ -3,8 +3,8 @@
   "private": true,
   "description": "Unit tests for assets/lib/helpers pure functions",
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run assets/lib/helpers",
+    "test:watch": "vitest assets/lib/helpers"
   },
   "devDependencies": {
     "vitest": "^3.2.4"

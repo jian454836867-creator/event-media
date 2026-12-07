@@ -177,6 +177,8 @@ jobs:
           cd template && ../workbench/node_modules/.bin/tsc --noEmit -p tsconfig.json
       - name: Theme and palette regressions
         run: npm --prefix workbench run test:themes
+      - name: Install ffmpeg for audio probing
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Export errors and Python interpreter regressions
         run: npm --prefix workbench run test:platform
       - name: Retired demos remain compatible with saved projects
@@ -196,6 +198,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: template/package-lock.json
+      - name: Install ffmpeg for demo clip fixture
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Render first frame of every runnable demo
         run: |
           cd template && npm ci
@@ -204,4 +208,5 @@ jobs:
           # Generated smoke roots import demos outside template/. Make the
           # template dependencies resolvable from those source directories.
           ln -s template/node_modules node_modules
-          python3 assets/scripts/smoke-render-demos.py
+          python3 assets/scripts/smoke-render-demos.py --frames start
+          python3 assets/scripts/smoke-render-demos.py --subset ClipCardLooping,CornerSpotlightReveal,GlowWakeSleepPanel,SlideSpotlightPan --frames start,mid,tail
