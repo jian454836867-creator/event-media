@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runPostRenderQa } from "../../tools/qa/post-render-qa.mjs";
 import { mediaToolEnv, validateNarrationProject } from "../../tools/narration/audio-assets.mjs";
@@ -8,7 +8,53 @@ import { getFilm, resolveProjectPublicDir } from "./film-delivery.mjs";
 import { listTopics, readJson, topicsRoot, writeJson } from "./topics.mjs";
 
 const savedFile = (topic) => join(topic.dir, "定稿.json");
+const historyFile = (wb) => join(wb, ".export-history.json");
 const DEFAULT_RENDER_TIMEOUT_MS = 15 * 60 * 1000;
+
+function scanExportedTopicsFallback(wb) {
+  const out = [];
+  for (const topic of listTopics(wb)) {
+    const saved = readJson(savedFile(topic));
+    if (!saved?.exportedAt) continue;
+    const outDir = join(topic.dir, "成片");
+    if (!existsSync(outDir)) continue;
+    const mp4s = readdirSync(outDir)
+      .filter((f) => f.endsWith(".mp4") && !f.startsWith("._"))
+      .sort();
+    if (!mp4s.length) continue;
+    const jobs = mp4s.map((file) => {
+      const qa = readJson(join(outDir, file.replace(/\.mp4$/, ".qa.json")));
+      const is4k = /_4K_/i.test(file);
+      const is60 = /_60fps/i.test(file);
+      const isNoBgm = /_无BGM/i.test(file);
+      const tag = `${is4k ? "4K" : "1080P"} ${is60 ? "60fps" : "30fps"}${isNoBgm ? " 无BGM" : ""}`;
+      return {
+        id: `${topic.id}:${file}`,
+        topicId: topic.id,
+        title: `${topic.title} [${tag}]`,
+        status: "done",
+        progress: 1,
+        output: file,
+        outputPath: join(outDir, file),
+        ...(qa ? { qa: { ok: Boolean(qa.ok), warnings: qa.warnings || [], blockers: qa.blockers || [] } } : {}),
+      };
+    });
+    out.push({ topicId: topic.id, title: topic.title, exportedAt: saved.exportedAt, jobs });
+  }
+  return out.sort((a, b) => String(b.exportedAt).localeCompare(String(a.exportedAt))).slice(0, 3);
+}
+
+export function readExportHistory(wb) {
+  const raw = readJson(historyFile(wb));
+  const list = Array.isArray(raw) ? raw.slice(0, 3) : [];
+  if (list.length > 0) return list;
+  return scanExportedTopicsFallback(wb);
+}
+
+function recordExportHistory(wb, record) {
+  const prev = readExportHistory(wb).filter((item) => item?.topicId !== record.topicId);
+  writeJson(historyFile(wb), [record, ...prev].slice(0, 3));
+}
 
 function isValidProjectShape(project) {
   return Boolean(
@@ -318,20 +364,30 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
     };
     batch = runningBatch;
     const topicProgress = new Map();
-    for (const target of targets) {
-      if (!target.topicDir) continue;
-      const entry = topicProgress.get(target.topicId) ?? { remaining: 0, failed: false, topicDir: target.topicDir, savedAt: target.savedAt };
+    for (const [idx, target] of targets.entries()) {
+      const key = target.topicId || `direct-${idx}`;
+      const entry = topicProgress.get(key) ?? {
+        remaining: 0,
+        failed: false,
+        topicId: target.topicId,
+        baseTitle: target.baseTitle || target.title,
+        topicDir: target.topicDir,
+        savedAt: target.savedAt,
+        jobs: [],
+      };
       entry.remaining += 1;
-      topicProgress.set(target.topicId, entry);
+      entry.jobs.push(runningBatch.jobs[idx]);
+      topicProgress.set(key, entry);
     }
     void (async () => {
       try {
         for (const [index, target] of targets.entries()) {
           const job = runningBatch.jobs[index];
+          const key = target.topicId || `direct-${index}`;
           if (state.cancelled) {
             job.status = "error";
-            job.error = { code: "renderFailed", details: "渲染任务已取消" };
-            const tp = topicProgress.get(target.topicId);
+            job.error = { code: "renderFailed", details: "已手动取消" };
+            const tp = topicProgress.get(key);
             if (tp) { tp.failed = true; tp.remaining -= 1; }
             continue;
           }
@@ -341,12 +397,34 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
           job.status = error ? "error" : "done";
           if (error) job.error = error;
           else job.progress = 1;
-          const tp = topicProgress.get(target.topicId);
+          const tp = topicProgress.get(key);
           if (tp) {
             if (error) tp.failed = true;
             tp.remaining -= 1;
-            if (tp.remaining === 0 && !tp.failed && target.autoRemoveOnSuccess) {
-              try { markTopicExported(tp.topicDir, tp.savedAt); } catch { /* non-fatal */ }
+            if (tp.remaining === 0) {
+              if (!tp.failed && target.autoRemoveOnSuccess && tp.topicDir) {
+                try { markTopicExported(tp.topicDir, tp.savedAt); } catch { /* non-fatal */ }
+              }
+              if (tp.jobs.some((j) => j.status === "done")) {
+                try {
+                  recordExportHistory(wb, {
+                    topicId: tp.topicId,
+                    title: tp.baseTitle,
+                    exportedAt: new Date().toISOString(),
+                    jobs: tp.jobs.map((j) => ({
+                      id: j.id,
+                      topicId: j.topicId,
+                      title: j.title,
+                      status: j.status,
+                      progress: j.progress,
+                      output: j.output,
+                      outputPath: j.outputPath,
+                      qa: j.qa,
+                      error: j.error,
+                    })),
+                  });
+                } catch { /* non-fatal */ }
+              }
             }
           }
         }

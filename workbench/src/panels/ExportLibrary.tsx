@@ -24,7 +24,17 @@ type Job = {
   };
   error?: ExportError;
 };
-type Library = { saved: Final[]; batch: { running: boolean; jobs: Job[] } | null };
+type ExportRecord = {
+  topicId: string;
+  title: string;
+  exportedAt?: string;
+  jobs: Job[];
+};
+type Library = { saved: Final[]; batch: { running: boolean; jobs: Job[] } | null; history?: ExportRecord[] };
+
+function stripVariantSuffix(title: string): string {
+  return title.replace(/\s*\[[^\]]+\]\s*$/, "").trim() || title;
+}
 
 async function post(route: string, data: object) {
   const response = await fetch(`/api/export-library/${route}`, {
@@ -137,6 +147,35 @@ export function ExportLibrary() {
 
   const selectedCount = selected.filter((id) => library.saved.some((item) => item.topicId === id)).length;
   const formatDate = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+
+  // 按选题合并导出记录，且最多只展示最近 3 期
+  const recentRecords = useMemo<ExportRecord[]>(() => {
+    const merged: ExportRecord[] = [];
+    const seen = new Set<string>();
+    if (library.batch?.jobs?.length) {
+      const byTopic = new Map<string, ExportRecord>();
+      for (const job of library.batch.jobs) {
+        const key = job.topicId || job.id;
+        let rec = byTopic.get(key);
+        if (!rec) {
+          rec = { topicId: job.topicId, title: stripVariantSuffix(job.title), jobs: [] };
+          byTopic.set(key, rec);
+        }
+        rec.jobs.push(job);
+      }
+      for (const rec of byTopic.values()) {
+        seen.add(rec.topicId);
+        merged.push(rec);
+      }
+    }
+    for (const h of library.history ?? []) {
+      if (!seen.has(h.topicId)) {
+        seen.add(h.topicId);
+        merged.push(h);
+      }
+    }
+    return merged.slice(0, 3);
+  }, [library.batch, library.history]);
   return (
     <>
       <button
@@ -218,39 +257,138 @@ export function ExportLibrary() {
             </div>
           </>
         )}
-        {library.batch && (
-          <ol className="export-library-list export-jobs">
-            {library.batch.jobs.map((job, index) => (
-              <li key={job.id}>
-                <div className="export-library-row">
-                  <span className="export-order">{index + 1}</span>
-                  <span className="export-library-name">
-                    <strong>{job.title}</strong>
-                    <span className="dim">{t(`exportLibrary.job.${job.status}`, { percent: Math.round(job.progress * 100) })}</span>
-                  </span>
-                  {job.status === "done" && job.output && <button className="btn" onClick={() => void action(async () => { await post("reveal", { id: job.id }); })}>
-                    {t("exportLibrary.reveal")}
-                  </button>}
-                </div>
-                {job.output && <p className="dim export-output">{job.topicId === "直出成片" ? `项目输出/直出成片/${job.output}` : `项目输出/${job.topicId}/成片/${job.output}`}</p>}
-                {job.qa && (
-                  <p className={job.qa.ok ? "dim export-output" : "export-error export-output"}>
-                    {job.qa.ok
-                      ? `✓ 渲染后机检通过${job.qa.warnings?.length ? `（提示：${job.qa.warnings.join("；")}）` : ""}`
-                      : `⚠ 渲染后机检告警：${(job.qa.blockers || []).concat(job.qa.warnings || []).join("；")}`}
-                  </p>
-                )}
-                {job.error && (
-                  <div className="export-error export-output">
-                    <p>{formatJobError(job)}</p>
-                    {Array.isArray(job.error.logTail) && job.error.logTail.length > 0 && (
-                      <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", marginTop: 4 }}>{job.error.logTail.join("\n")}</pre>
+        {recentRecords.length > 0 && (
+          <>
+            <p className="dim" style={{ margin: "12px 0 6px" }}>最近导出（仅显示最近 3 期）</p>
+            <ol className="export-library-list export-jobs">
+              {recentRecords.map((rec, index) => {
+                const total = rec.jobs.length;
+                const doneCount = rec.jobs.filter((j) => j.status === "done").length;
+                const errJob = rec.jobs.find((j) => j.status === "error");
+                const runJob = rec.jobs.find((j) => j.status === "running");
+                const qaWarnings = rec.jobs.flatMap((j) =>
+                  j.qa && !j.qa.ok ? (j.qa.blockers || []).concat(j.qa.warnings || []) : [],
+                );
+                const allQaOk = doneCount === total && total > 0 && rec.jobs.every((j) => !j.qa || j.qa.ok);
+                const statusText = runJob
+                  ? `渲染中 ${doneCount}/${total}（${Math.round(runJob.progress * 100)}%）`
+                  : errJob
+                    ? `未完成（${doneCount}/${total}）`
+                    : doneCount === total && total > 0
+                      ? `已导出 ${total}/${total}`
+                      : `排队中 ${doneCount}/${total}`;
+                const pillState = runJob
+                  ? {
+                      text: `渲染中 ${doneCount}/${total} · ${Math.round(runJob.progress * 100)}%`,
+                      dot: "#38bdf8",
+                      color: "#93c5fd",
+                      bg: "rgba(56, 189, 248, 0.14)",
+                      border: "rgba(56, 189, 248, 0.38)",
+                    }
+                  : errJob
+                    ? {
+                        text: errJob.error?.details === "已手动取消" ? "已取消" : "渲染失败",
+                        dot: "#ef4444",
+                        color: "#fca5a5",
+                        bg: "rgba(239, 68, 68, 0.14)",
+                        border: "rgba(239, 68, 68, 0.38)",
+                      }
+                    : qaWarnings.length > 0
+                      ? {
+                          text: `机检告警 (${qaWarnings.length})`,
+                          dot: "#f59e0b",
+                          color: "#fcd34d",
+                          bg: "rgba(245, 158, 11, 0.14)",
+                          border: "rgba(245, 158, 11, 0.42)",
+                        }
+                      : allQaOk
+                        ? {
+                            text: `${total} 版机检通过`,
+                            dot: "#22c55e",
+                            color: "#86efac",
+                            bg: "rgba(34, 197, 94, 0.14)",
+                            border: "rgba(34, 197, 94, 0.38)",
+                          }
+                        : {
+                            text: "排队中",
+                            dot: "#94a3b8",
+                            color: "#cbd5e1",
+                            bg: "rgba(148, 163, 184, 0.12)",
+                            border: "rgba(148, 163, 184, 0.3)",
+                          };
+                const revealId = rec.jobs.find((j) => j.status === "done" && j.output)?.id;
+                return (
+                  <li key={`${rec.topicId}-${index}`}>
+                    <div className="export-library-row">
+                      <span className="export-order">{index + 1}</span>
+                      <span className="export-library-name">
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <strong>{rec.title}</strong>
+                          <span
+                            title="状态由渲染队列（render-queue.mjs）与渲染后机检（post-render-qa.mjs）实时同步"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              fontSize: 11,
+                              fontWeight: 500,
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              background: pillState.bg,
+                              border: `1px solid ${pillState.border}`,
+                              color: pillState.color,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                background: pillState.dot,
+                                boxShadow: `0 0 6px ${pillState.dot}`,
+                              }}
+                            />
+                            {pillState.text}
+                          </span>
+                        </span>
+                        <span className="dim">
+                          {rec.topicId} · {statusText}
+                          {rec.exportedAt ? ` · ${formatDate.format(new Date(rec.exportedAt))}` : ""}
+                        </span>
+                      </span>
+                      {doneCount > 0 && (
+                        <button
+                          className="btn"
+                          onClick={() =>
+                            void action(async () => {
+                              await post("reveal", revealId ? { id: revealId, topicId: rec.topicId } : { topicId: rec.topicId });
+                            })
+                          }
+                        >
+                          打开目录
+                        </button>
+                      )}
+                    </div>
+                    {qaWarnings.length > 0 && (
+                      <p className="export-error export-output" style={{ marginTop: 4 }}>
+                        ⚠ 机检告警：{qaWarnings.join("；")}
+                      </p>
                     )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
+                    {errJob && (
+                      <div className="export-error export-output" style={{ marginTop: 4 }}>
+                        <p>{formatJobError(errJob)}</p>
+                        {Array.isArray(errJob.error?.logTail) && errJob.error.logTail.length > 0 && (
+                          <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", marginTop: 4 }}>{errJob.error.logTail.join("\n")}</pre>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </>
         )}
       </dialog>
     </>

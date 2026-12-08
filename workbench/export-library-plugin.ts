@@ -5,7 +5,7 @@ import type { IncomingMessage } from "node:http";
 import type { Plugin } from "vite";
 import { buildSrtFromCaptions } from "../tools/narration/prepare.mjs";
 import { activeFilmId, archiveFilm, linkFilmProject, markFilmFinalized, resolveProjectRoot } from "./scripts/film-delivery.mjs";
-import { createRenderQueue, listFinals, saveFinal } from "./scripts/render-queue.mjs";
+import { createRenderQueue, listFinals, readExportHistory, saveFinal } from "./scripts/render-queue.mjs";
 import { createTopic, getTopic } from "./scripts/topics.mjs";
 import type { ProjectRuntime } from "./film-library-plugin.ts";
 
@@ -68,7 +68,7 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
         };
         const route = (req.url ?? "/").split("?")[0];
         if (req.method === "GET" && (route === "/" || route === "")) {
-          return send(200, { saved: listFinals(root), batch: queue.status() });
+          return send(200, { saved: listFinals(root), batch: queue.status(), history: readExportHistory(root) });
         }
         if (req.method !== "POST" || !isAllowedOrigin(req)) {
           return send(403, { error: "请求来源不受支持" });
@@ -175,6 +175,10 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 } else if (job?.output) {
                   const topic = getTopic(root, job.topicId);
                   if (topic) filePath = join(topic.dir, "成片", job.output);
+                } else if (typeof data.topicId === "string" && data.topicId) {
+                  const topic = getTopic(root, data.topicId);
+                  if (topic) filePath = join(topic.dir, "成片");
+                  else if (data.topicId === "直出成片") filePath = join(root, "..", "项目输出", "直出成片");
                 }
                 if (!filePath || !existsSync(filePath)) return send(404, { error: "找不到成片文件" });
                 try {
