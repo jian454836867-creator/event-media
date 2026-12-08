@@ -1,3 +1,4 @@
+import type React from "react";
 import { createRef } from "react";
 import type { PlayerRef } from "@remotion/player";
 
@@ -8,9 +9,9 @@ export const seekTo = (frame: number) => {
   playerRef.current?.seekTo(Math.max(0, Math.round(frame)));
 };
 
-export const togglePlay = () => {
+export const togglePlay = (e?: React.SyntheticEvent) => {
   const p = playerRef.current;
   if (!p) return;
   if (p.isPlaying()) p.pause();
-  else p.play();
+  else p.play(e);
 };

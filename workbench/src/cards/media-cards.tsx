@@ -94,7 +94,6 @@ const AudioClip: React.FC<{ file?: string; volume?: number | ((frame: number) =>
         volume={volume}
         {...(trim > 0 ? { trimBefore: trim } : {})}
         playbackRate={speed}
-        pauseWhenBuffering
       />
     );
   };

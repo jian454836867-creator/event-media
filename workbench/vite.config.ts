@@ -28,7 +28,7 @@ export default defineConfig({
     host: "::",
     port: 5198,
     strictPort: true,
-    watch: { ignored: ["**/.film-library/**"] },
+    watch: { ignored: ["**/.film-library/**", "**/._*", "**/.DS_Store"] },
     fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/tools/doubao-tts/**"] },
   },
   resolve: {
