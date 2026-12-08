@@ -22,6 +22,7 @@ const VideoClip: React.FC<{
         playbackRate={speed}
         muted={muted}
         volume={volume}
+        pauseWhenBuffering={false}
         style={{ width: "100%", height: "100%", objectFit: fit as React.CSSProperties["objectFit"] }}
       />
     </AbsoluteFill>
@@ -94,6 +95,8 @@ const AudioClip: React.FC<{ file?: string; volume?: number | ((frame: number) =>
         volume={volume}
         {...(trim > 0 ? { trimBefore: trim } : {})}
         playbackRate={speed}
+        pauseWhenBuffering={false}
+        acceptableTimeShiftInSeconds={1.5}
       />
     );
   };

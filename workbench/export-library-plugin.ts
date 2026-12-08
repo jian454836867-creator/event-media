@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Plugin } from "vite";
 import { buildSrtFromCaptions } from "../tools/narration/prepare.mjs";
-import { activeFilmId, archiveFilm, linkFilmProject, resolveProjectRoot } from "./scripts/film-delivery.mjs";
+import { activeFilmId, archiveFilm, linkFilmProject, markFilmFinalized, resolveProjectRoot } from "./scripts/film-delivery.mjs";
 import { createRenderQueue, listFinals, saveFinal } from "./scripts/render-queue.mjs";
 import { createTopic, getTopic } from "./scripts/topics.mjs";
 import type { ProjectRuntime } from "./film-library-plugin.ts";
@@ -51,7 +51,8 @@ function revealInFileManager(filePath: string): Promise<void> {
 }
 
 export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin {
-  const queue = queues.get(root) ?? createRenderQueue(root);
+  const existingQueue = queues.get(root);
+  const queue = existingQueue?.isRunning() ? existingQueue : createRenderQueue(root);
   queues.set(root, queue);
   runtime.rendering = queue.isRunning;
   return {
@@ -120,15 +121,25 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                     if (existsSync(ytDir)) writeFileSync(join(ytDir, "subtitles.srt"), srt, "utf8");
                   }
                 } catch { /* non-fatal SRT sync */ }
-                return send(200, { topicId: snapshot.topicId, savedAt: snapshot.savedAt });
+                if (typeof data.filmId === "string" && data.filmId) {
+                  try { markFilmFinalized(root, data.filmId); } catch { /* non-fatal */ }
+                }
+                return send(200, { alreadySaved: false, topicId: snapshot.topicId, savedAt: snapshot.savedAt });
               }
               if (route === "/batch") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
-                return send(202, { batch: queue.start(data.ids, { includeNoBgm: Boolean(data.includeNoBgm) }) });
+                return send(202, {
+                  batch: queue.start(data.ids, { triple: true }),
+                });
               }
               if (route === "/render-direct") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
-                return send(202, { batch: queue.startDirect(data.project, { noBgm: Boolean(data.noBgm) }) });
+                return send(202, {
+                  batch: queue.startDirect(data.project, {
+                    noBgm: Boolean(data.noBgm),
+                    scale: data.scale === 2 ? 2 : 1,
+                  }),
+                });
               }
               if (route === "/archive-current") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });

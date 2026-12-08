@@ -40,7 +40,11 @@ body {
   background: var(--panel); border-bottom: 1px solid var(--line);
   flex: none;
 }
-.logo { font-size: 13px; letter-spacing: 0.2px; color: var(--text-dim); }
+.logo {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; letter-spacing: 0.3px; color: var(--text); white-space: nowrap;
+}
+.logo-mark { display: block; flex: none; filter: drop-shadow(0 1px 4px rgba(59, 130, 246, 0.35)); }
 .logo b { color: var(--text); font-weight: 600; }
 .project-name {
   background: transparent; border: 1px solid transparent; border-radius: var(--r-s);
@@ -238,9 +242,21 @@ body {
 }
 .preview-stage {
   flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
-  padding: 20px;
+  padding: 20px; overflow: hidden;
 }
 .preview-stage > div { max-width: 100%; max-height: 100%; }
+/* 预览代理降质模式（仅影响浏览器实时预览，完全不影响导出渲染画质） */
+.preview-stage.preview-q-smooth * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.preview-stage.preview-q-fast * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
 .transport {
   display: flex; align-items: center; gap: 10px;
   height: 46px; padding: 0 14px; flex: none;

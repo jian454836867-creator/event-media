@@ -162,8 +162,20 @@ export function deleteFilm(wb, id) {
   return true;
 }
 
+export function markFilmFinalized(wb, id) {
+  const film = getFilm(wb, id);
+  if (!film) return false;
+  const entryPath = join(dirname(film.projectDir), "entry.json");
+  const raw = JSON.parse(readFileSync(entryPath, "utf8"));
+  raw.finalizedAt = new Date().toISOString();
+  writeFileSync(entryPath, JSON.stringify(raw));
+  return true;
+}
+
 export function listFilms(wb) {
-  return scanFilms(wb).map(({ id, title, deliveredAt, topicId }) => ({ id, title, deliveredAt, topicId }));
+  return scanFilms(wb)
+    .filter((f) => !f.finalizedAt)
+    .map(({ id, title, deliveredAt, topicId }) => ({ id, title, deliveredAt, topicId }));
 }
 
 export function activeFilmId(wb) {

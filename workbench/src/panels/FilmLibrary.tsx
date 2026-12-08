@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLocale, useT } from "../i18n";
 import { PROJ_LIBRARY_ID } from "../projMeta";
-import { importProject } from "../store";
+import { importProject, useStore } from "../store";
 
 type Film = { id: string; title: string; deliveredAt: string };
 type LibraryState = { activeId: string | null; switching: boolean; films: Film[] };
@@ -16,13 +16,11 @@ async function readLibrary(): Promise<LibraryState> {
 export const FilmLibrary: React.FC = () => {
   const t = useT();
   const locale = useLocale((s) => s.locale);
+  const lockedFilmId = useStore((s) => s.lockedFilmId);
   const [pending, setPending] = useState(() => sessionStorage.getItem(PENDING_KEY));
   const [expanded, setExpanded] = useState(Boolean(pending));
   const [films, setFilms] = useState<Film[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(PROJ_LIBRARY_ID || null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<"unavailable" | "busy" | "openFailed" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +29,6 @@ export const FilmLibrary: React.FC = () => {
         const data = await readLibrary();
         if (!cancelled) {
           setFilms(data.films);
-          setActiveId(data.activeId);
           setError((previous) => previous === "unavailable" ? null : previous);
         }
       } catch {
@@ -39,9 +36,12 @@ export const FilmLibrary: React.FC = () => {
       }
     };
     const initTimer = window.setTimeout(() => void refresh(), 250);
+    const onChanged = () => void refresh();
+    window.addEventListener("wb-films-changed", onChanged);
     return () => {
       cancelled = true;
       window.clearTimeout(initTimer);
+      window.removeEventListener("wb-films-changed", onChanged);
     };
   }, []);
 
@@ -53,7 +53,6 @@ export const FilmLibrary: React.FC = () => {
         const data = await readLibrary();
         if (!cancelled) {
           setFilms(data.films);
-          setActiveId(data.activeId);
           setError((previous) => previous === "unavailable" ? null : previous);
         }
       } catch {
@@ -98,7 +97,6 @@ export const FilmLibrary: React.FC = () => {
     setError(null);
     if (film.id === PROJ_LIBRARY_ID) {
       importProject();
-      setExpanded(false);
       return;
     }
     sessionStorage.setItem(PENDING_KEY, film.id);
@@ -126,32 +124,6 @@ export const FilmLibrary: React.FC = () => {
     setPending(null);
   };
 
-  const deleteFilmItem = async (film: Film) => {
-    if (pending || deletingId) return;
-    setNotice(null);
-    if (film.id === activeId || film.id === PROJ_LIBRARY_ID) {
-      setNotice("当前正在编辑的版本不可删除，请先切换到其他版本再删。");
-      return;
-    }
-    if (!window.confirm(`确定删除成片归档「${film.title}」吗？此操作会清理该次交付备份，不可恢复。`)) return;
-    setDeletingId(film.id);
-    try {
-      const res = await fetch(`/api/films/${film.id}`, { method: "DELETE" });
-      if (res.ok) {
-        const data = await res.json();
-        setFilms(data.films ?? films.filter((f) => f.id !== film.id));
-        setActiveId(data.activeId ?? activeId);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        setNotice(err.error === "active" ? "当前正在编辑的版本不可删除。" : "删除失败，请稍后重试。");
-      }
-    } catch {
-      setNotice("删除失败，请检查工作台服务是否在线。");
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
   return (
     <>
       <button
@@ -167,33 +139,40 @@ export const FilmLibrary: React.FC = () => {
       {expanded && (
         <section id="film-library" className="film-library" aria-label={t("lib.films")}>
           {error && <p role="status">{t(`lib.films.${error}`)}</p>}
-          {notice && <p role="status">{notice}</p>}
           {pending && <p role="status">{t("lib.films.opening")}</p>}
           {!films.length && !error && <p>{t("lib.films.empty")}</p>}
           {films.map((film) => {
-            const isActive = film.id === activeId || film.id === PROJ_LIBRARY_ID;
+            const isLocked = film.id === lockedFilmId;
             return (
               <article key={film.id} className="film-library-item">
                 <div className="film-library-title">
                   {film.title}
-                  {isActive && <span className="dim" style={{ marginLeft: 6, fontSize: 11 }}>（当前）</span>}
                 </div>
                 <time dateTime={film.deliveredAt}>
                   {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(film.deliveredAt))}
                 </time>
                 <div className="film-library-actions">
-                  <button className="btn" disabled={Boolean(pending) || Boolean(deletingId)} onClick={() => void openFilm(film)}>
+                  <button className="btn" disabled={Boolean(pending)} onClick={() => void openFilm(film)}>
                     {t("lib.films.open")}
                   </button>
                   <a className="btn" href={`/api/films/${film.id}/download`} download>{t("lib.films.download")}</a>
-                  <button
-                    className="btn danger"
-                    disabled={Boolean(pending) || Boolean(deletingId) || isActive}
-                    title={isActive ? "当前正在编辑的版本不可删除" : "删除该条归档"}
-                    onClick={() => void deleteFilmItem(film)}
-                  >
-                    {deletingId === film.id ? "删除中…" : "删除"}
-                  </button>
+                  {isLocked && (
+                    <span
+                      style={{
+                        marginLeft: 4,
+                        padding: "2px 8px",
+                        borderRadius: 6,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: "rgba(245, 158, 11, 0.18)",
+                        color: "#fbbf24",
+                        border: "1px solid rgba(245, 158, 11, 0.45)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      锁定
+                    </span>
+                  )}
                 </div>
               </article>
             );

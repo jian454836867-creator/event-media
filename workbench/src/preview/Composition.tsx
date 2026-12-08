@@ -63,7 +63,7 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
                   key={clip.id}
                   from={clip.start}
                   durationInFrames={duration}
-                  premountFor={Math.min(Math.max(0, clip.start), Math.round(project.fps * 0.5))}
+                  premountFor={Math.min(Math.max(0, clip.start), Math.round(project.fps * 1.5))}
                 >
                   <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} />
                 </Sequence>

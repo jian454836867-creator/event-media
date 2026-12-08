@@ -316,6 +316,48 @@ test("a failed renderer cleans temporary files and the queue continues in order"
   }
 });
 
+test("triple default export renders 1080P_30fps, 4K_60fps, 4K_60fps_无BGM and removes topic from pending list on success", async (t) => {
+  const { wb, children, queue, addFilm } = exportHarness(t);
+  const a = addFilm("抖音官方Cli");
+  assert.equal(listFinals(wb).length, 1);
+
+  const batch = queue.start([a.topic.id], { triple: true });
+  assert.equal(batch.jobs.length, 3);
+
+  // Job 0: 1080P 30fps
+  assert.equal(children[0].props.project.fps, 30);
+  fs.writeFileSync(children[0].output, "1080p");
+  children[0].emit("close", 0);
+  await tick();
+  // Still pending until all 3 variants finish
+  assert.equal(listFinals(wb).length, 1);
+
+  // Job 1: 4K 60fps
+  assert.equal(children[1].props.project.fps, 60);
+  fs.writeFileSync(children[1].output, "4k60");
+  children[1].emit("close", 0);
+  await tick();
+  assert.equal(listFinals(wb).length, 1);
+
+  // Job 2: 4K 60fps 无BGM
+  assert.equal(children[2].props.project.fps, 60);
+  fs.writeFileSync(children[2].output, "4k60-nobgm");
+  children[2].emit("close", 0);
+  await tick();
+
+  assert.equal(batch.running, false);
+  assert.deepEqual(
+    batch.jobs.map((j) => j.output),
+    [
+      `${a.topic.id}_抖音官方Cli_1080P_30fps.mp4`,
+      `${a.topic.id}_抖音官方Cli_4K_60fps.mp4`,
+      `${a.topic.id}_抖音官方Cli_4K_60fps_无BGM.mp4`,
+    ],
+  );
+  // Automatically removed from pending Export Library list after all 3 variants succeed
+  assert.equal(listFinals(wb).length, 0);
+});
+
 for (const [platform, type] of [["win32", "junction"], ["darwin", undefined], ["linux", undefined]]) {
   test(`linkDir creates a ${type ?? "default"} link on ${platform}`, t => {
     const dir = fixture(t);

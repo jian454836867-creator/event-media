@@ -16,6 +16,15 @@ import { PROJ_LIBRARY_ID } from "./projMeta";
 export { projectDuration } from "./types";
 
 const STORAGE_KEY = "shotcraft-workbench-project-v1" + (PROJ_LIBRARY_ID ? `:${PROJ_LIBRARY_ID}` : "");
+const LOCKED_FILM_KEY = "shotcraft-workbench-locked-film-v1";
+
+export const createEmptyProject = (): ProjectData => ({
+  name: "未加载选题",
+  fps: 30,
+  width: 1920,
+  height: 1080,
+  tracks: [],
+});
 
 let initialStorageWarning = "";
 export const getInitialStorageWarning = () => initialStorageWarning;
@@ -37,17 +46,25 @@ const loadSaved = (): ProjectData | null => {
  *    存档不是这一版成片（清单内容哈希不同，见 manifestKey）就按清单重新导入，
  *    旧存档压进撤销栈（⌘Z 可找回改动）；是这一版的保留用户改动
  *  - 否则读存档；没有存档时用演示工程 */
-const loadInitial = (): { project: ProjectData; past: ProjectData[]; imported: boolean } => {
+const loadInitial = (): { project: ProjectData; past: ProjectData[]; imported: boolean; lockedFilmId: string | null } => {
   const raw = loadSaved();
   const saved = raw ? restoreTrackKinds(upgradeLegacyTheme(raw, MANIFEST, CARDS)) : null;
   const params = new URLSearchParams(window.location.search);
   const film = params.get("film");
   if (params.get("import") === "project" && MANIFEST && (!film || film === PROJ_LIBRARY_ID)) {
     window.history.replaceState(null, "", window.location.pathname);
+    const lockId = PROJ_LIBRARY_ID || "local";
+    try { localStorage.setItem(LOCKED_FILM_KEY, lockId); } catch { /* ignore */ }
     if (saved?.source !== manifestKey(MANIFEST))
-      return { project: buildProjectFromManifest(MANIFEST), past: saved ? [saved] : [], imported: true };
+      return { project: buildProjectFromManifest(MANIFEST), past: saved ? [saved] : [], imported: true, lockedFilmId: lockId };
+    return { project: saved, past: [], imported: false, lockedFilmId: lockId };
   }
-  return { project: saved ?? demoProject(), past: [], imported: false };
+  let storedLock: string | null = null;
+  try { storedLock = localStorage.getItem(LOCKED_FILM_KEY); } catch { /* ignore */ }
+  if (storedLock && PROJ_LIBRARY_ID && storedLock === PROJ_LIBRARY_ID && saved) {
+    return { project: saved, past: [], imported: false, lockedFilmId: storedLock };
+  }
+  return { project: createEmptyProject(), past: [], imported: false, lockedFilmId: null };
 };
 const initial = loadInitial();
 
@@ -75,6 +92,7 @@ export const isCaptionClip = (track: TrackData, clip: ClipData): boolean =>
 
 interface WorkbenchState {
   project: ProjectData;
+  lockedFilmId: string | null;
   selectedClipId: string | null;
   playhead: number;
   playing: boolean;
@@ -91,6 +109,7 @@ interface WorkbenchState {
   redo: () => void;
 
   setProject: (p: ProjectData) => void;
+  clearLockedProject: () => void;
   setFps: (fps: 30 | 60) => void;
   setLinkCaptions: (b: boolean) => void;
   /** Live palette edit; the caller commits once at the start of a gesture. */
@@ -149,6 +168,7 @@ const placementLane = (
 
 export const useStore = create<WorkbenchState>((set, get) => ({
   project: initial.project,
+  lockedFilmId: initial.lockedFilmId,
   selectedClipId: null,
   playhead: 0,
   playing: false,
@@ -188,6 +208,24 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   setProject: (p) => {
     get().commit();
     set({ project: restoreTrackKinds(upgradeLegacyTheme(p, MANIFEST, CARDS)), selectedClipId: null });
+  },
+  clearLockedProject: () => {
+    playerRef.current?.pause();
+    seekTo(0);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LOCKED_FILM_KEY);
+    } catch { /* ignore */ }
+    set({
+      project: createEmptyProject(),
+      lockedFilmId: null,
+      selectedClipId: null,
+      previewItem: null,
+      playhead: 0,
+      playing: false,
+      past: [],
+      future: [],
+    });
   },
   setFps: (nextFps) => {
     const { project, playhead } = get();
@@ -464,8 +502,10 @@ export const useStore = create<WorkbenchState>((set, get) => ({
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const flushSave = () => {
   clearTimeout(saveTimer);
+  const { lockedFilmId, project } = useStore.getState();
+  if (!lockedFilmId) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(useStore.getState().project));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
   } catch (err) {
     console.warn("[workbench] localStorage 自动保存失败（可能已满或处于隐私模式）:", err);
   }
@@ -490,10 +530,13 @@ export const resetProject = () => {
 export const importProject = () => {
   if (!MANIFEST) return;
   const project = buildProjectFromManifest(MANIFEST);
+  const lockId = PROJ_LIBRARY_ID || "local";
+  try { localStorage.setItem(LOCKED_FILM_KEY, lockId); } catch { /* ignore */ }
   playerRef.current?.pause();
   seekTo(0);
   useStore.setState((state) => ({
     project,
+    lockedFilmId: lockId,
     past: [...state.past.slice(-49), clone(state.project)],
     future: [],
     selectedClipId: null,

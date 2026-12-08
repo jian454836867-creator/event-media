@@ -235,13 +235,16 @@ export const LibraryPanel: React.FC = () => {
       );
     };
 
+  const lockedFilmId = useStore((s) => s.lockedFilmId);
   const motionCards = CARD_LIST.filter((c) => !NON_MOTION_CATS.has(c.category));
-  const projectCards = CARD_LIST.filter((c) => c.category === "成片单元");
+  const projectCards = lockedFilmId ? CARD_LIST.filter((c) => c.category === "成片单元") : [];
   const usage = sfxUsage(MANIFEST);
-  const projectAudio = MEDIA_ITEMS.filter((m) => m.kind === "audio");
-  const projectVisual = MEDIA_ITEMS.filter(
-    (m) => m.kind !== "audio" && m.dir !== "textures/live" && !m.file.startsWith("textures/live/") && !m.file.startsWith("legacy-textures/"),
-  );
+  const projectAudio = lockedFilmId ? MEDIA_ITEMS.filter((m) => m.kind === "audio") : [];
+  const projectVisual = lockedFilmId
+    ? MEDIA_ITEMS.filter(
+        (m) => m.kind !== "audio" && m.dir !== "textures/live" && !m.file.startsWith("textures/live/") && !m.file.startsWith("legacy-textures/"),
+      )
+    : [];
 
   // 动效库：工作台原生卡靳前，然后按画廊分类
   const motionGroups = ["工作台", ...DEMO_CATEGORIES]
@@ -281,7 +284,12 @@ export const LibraryPanel: React.FC = () => {
           <>
             <FilmLibrary />
 
-            {projectCards.length === 0 && (
+            {!lockedFilmId && (
+              <p className="dim" style={{ padding: "8px 10px", fontSize: 12, lineHeight: 1.5 }}>
+                等待选题加载，请在上方「成片库」导入正片。
+              </p>
+            )}
+            {lockedFilmId && projectCards.length === 0 && (
               <p className="dim" style={{ padding: "8px 10px", fontSize: 12, lineHeight: 1.5 }}>
                 当前未接入带 <code>src/workbench.ts</code> 的成片工程。可运行 <code>node workbench/scripts/open.mjs &lt;工程目录&gt; --deliver</code> 归档至成片库，或直接从「动效」/「音效」拖拽搭片。
               </p>

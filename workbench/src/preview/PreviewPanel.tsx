@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { prefetch, staticFile } from "remotion";
 import { Player } from "@remotion/player";
 import { MainComposition, TimeRemap } from "./Composition";
 import { playerRef, seekTo, togglePlay } from "../playerRef";
@@ -90,6 +89,9 @@ const ItemPreview: React.FC<{ item: NonNullable<PreviewItem>; onClose: () => voi
   );
 };
 
+type PreviewQuality = "smooth" | "fast" | "full";
+const PREVIEW_QUALITY_KEY = "wb-preview-quality";
+
 /** 走带控制：唯一订阅 playhead 的预览端组件——播放中每帧只重渲染它，
  *  不能让 frameupdate 波及包含 <Player> 的父组件。 */
 const Transport: React.FC<{
@@ -98,8 +100,10 @@ const Transport: React.FC<{
   fps: number;
   loop: boolean;
   setLoop: (b: boolean) => void;
+  quality: PreviewQuality;
+  setQuality: (q: PreviewQuality) => void;
   sizeLabel: string;
-}> = ({ duration, contentEnd, fps, loop, setLoop, sizeLabel }) => {
+}> = ({ duration, contentEnd, fps, loop, setLoop, quality, setQuality, sizeLabel }) => {
   const playhead = useStore((s) => s.playhead);
   const playing = useStore((s) => s.playing);
   const setPlayhead = useStore((s) => s.setPlayhead);
@@ -161,6 +165,18 @@ const Transport: React.FC<{
         <select
           className="btn"
           style={{ padding: "2px 6px", fontSize: 12 }}
+          value={quality}
+          aria-label="预览画质"
+          title="仅降低实时预览画质以保证画面与旁白丝滑，不影响最终 1080P/4K 导出质量"
+          onChange={(e) => setQuality(e.target.value as PreviewQuality)}
+        >
+          <option value="smooth">预览: 流畅</option>
+          <option value="fast">预览: 极速</option>
+          <option value="full">预览: 原画</option>
+        </select>
+        <select
+          className="btn"
+          style={{ padding: "2px 6px", fontSize: 12 }}
           value={fps === 60 ? 60 : 30}
           aria-label="FPS"
           title="切换时间轴与导出帧率（自动无损换算全部片段时序与变速）"
@@ -177,98 +193,68 @@ const Transport: React.FC<{
 export const PreviewPanel: React.FC = () => {
   useLocale((s) => s.locale); // 语言切换时连带走带条一起重渲染
   const project = useStore((s) => s.project);
+  const lockedFilmId = useStore((s) => s.lockedFilmId);
   const previewItem = useStore((s) => s.previewItem);
   const setPreview = useStore((s) => s.setPreview);
   const [loop, setLoop] = useState(false);
+  const [quality, setQualityState] = useState<PreviewQuality>(() => {
+    try {
+      const saved = localStorage.getItem(PREVIEW_QUALITY_KEY);
+      if (saved === "smooth" || saved === "fast" || saved === "full") return saved;
+    } catch { /* ignore */ }
+    return "smooth";
+  });
+  const setQuality = (q: PreviewQuality) => {
+    setQualityState(q);
+    try { localStorage.setItem(PREVIEW_QUALITY_KEY, q); } catch { /* ignore */ }
+  };
 
   const contentEnd = projectEndFrame(project);
   const duration = projectDuration(project);
   const inputProps = useMemo(() => ({ project }), [project]);
 
-  const { audioFilesKey, sharedAudioTags } = useMemo(() => {
-    const files = new Set<string>();
-    const events: [number, number][] = [];
-    const pad = Math.round(project.fps * 0.5);
-    for (const track of project.tracks) {
-      if (track.hidden) continue;
-      for (const clip of track.clips) {
-        if (clip.cardId !== "audio-clip") continue;
-        events.push([Math.max(0, clip.start - pad), 1], [clip.start + clip.duration, -1]);
-        const f = clip.props?.file;
-        if (typeof f !== "string" || !f) continue;
-        // 大体积长 BGM 从第 0 帧起直接走 HTTP 206 流式播放，不占首屏整文件 Blob 预取带宽与内存
-        const lower = f.toLowerCase();
-        const isBgm = clip.audioRole === "bgm" || lower.startsWith("bgmlib/") || lower.includes("bgm");
-        if (!isBgm) files.add(f);
-      }
-    }
-    events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    let cur = 0;
-    let peak = 0;
-    for (const [, delta] of events) {
-      cur += delta;
-      if (cur > peak) peak = cur;
-    }
-    return {
-      audioFilesKey: [...files].sort().join("\n"),
-      sharedAudioTags: Math.min(32, Math.max(8, peak * 2 + 4)),
-    };
-  }, [project.tracks, project.fps]);
-
-  // 首屏渲染稳定后再在空闲期低并发（2 路）预热旁白与短音效，既保障中后段零丢音，又不抢首屏带宽与磁盘 IO
-  useEffect(() => {
-    if (!audioFilesKey) return;
-    let cancelled = false;
-    const handles: ReturnType<typeof prefetch>[] = [];
-    let idleId: number | undefined;
-    const ric = (window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    }).requestIdleCallback;
-    const cic = (window as Window & {
-      cancelIdleCallback?: (id: number) => void;
-    }).cancelIdleCallback;
-
-    const startQueue = () => {
-      if (cancelled) return;
-      const queue = audioFilesKey.split("\n");
-      let idx = 0;
-      const worker = async () => {
-        while (!cancelled && idx < queue.length) {
-          const file = queue[idx++];
-          const h = prefetch(staticFile(file), { method: "blob-url" });
-          handles.push(h);
-          try {
-            await h.waitUntilDone();
-          } catch {
-            // 单个音频预热失败不阻断后续文件，播放时自动回退原生流式加载
-          }
-        }
-      };
-      void Promise.all([worker(), worker()]);
-    };
-
-    const timer = window.setTimeout(() => {
-      if (ric) idleId = ric(startQueue, { timeout: 1500 });
-      else startQueue();
-    }, 1500);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (idleId !== undefined && cic) cic(idleId);
-      for (const h of handles) h.free();
-    };
-  }, [audioFilesKey]);
-
   useEffect(() => {
     if (previewItem) playerRef.current?.pause();
   }, [previewItem]);
 
+  if (!lockedFilmId && !previewItem && project.tracks.length === 0) {
+    return (
+      <div className="preview-panel">
+        <div
+          className="preview-stage"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            color: "var(--dim, #8b95ad)",
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600, color: "#cbd5e1" }}>等待选题加载</div>
+          <div style={{ fontSize: 12 }}>请在左侧「成片库」选择选题并点击「导入正片」</div>
+        </div>
+      </div>
+    );
+  }
+
+  const proxyScale = quality === "fast" ? 0.5 : quality === "smooth" ? 0.67 : 1;
+  const stageClass = `preview-stage preview-q-${quality}`;
+  const playerBoxStyle: React.CSSProperties =
+    proxyScale < 1
+      ? {
+          width: `${Math.round(proxyScale * 100)}%`,
+          height: `${Math.round(proxyScale * 100)}%`,
+          transform: `scale(${(1 / proxyScale).toFixed(4)})`,
+          transformOrigin: "center center",
+          willChange: "transform",
+        }
+      : { width: "100%", height: "100%" };
+
   return (
     <div className="preview-panel">
       {previewItem && <ItemPreview item={previewItem} onClose={() => setPreview(null)} />}
-      <div className="preview-stage" style={previewItem ? { display: "none" } : undefined}>
+      <div className={stageClass} style={previewItem ? { display: "none" } : undefined}>
         <Player
           ref={playerRef}
           component={MainComposition}
@@ -280,8 +266,8 @@ export const PreviewPanel: React.FC = () => {
           loop={loop}
           controls={false}
           clickToPlay
-          numberOfSharedAudioTags={sharedAudioTags}
-          style={{ width: "100%", height: "100%" }}
+          numberOfSharedAudioTags={0}
+          style={playerBoxStyle}
           acknowledgeRemotionLicense
         />
       </div>
@@ -292,6 +278,8 @@ export const PreviewPanel: React.FC = () => {
           fps={project.fps}
           loop={loop}
           setLoop={setLoop}
+          quality={quality}
+          setQuality={setQuality}
           sizeLabel={`${project.width}×${project.height}`}
         />
       )}

@@ -118,7 +118,38 @@ export const App: React.FC = () => {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="logo">ShotCraft <b>{t("app.workbench")}</b></span>
+        <span className="logo" aria-label="事件-自媒体工作台">
+          <svg
+            className="logo-mark"
+            width="58"
+            height="22"
+            viewBox="0 0 58 22"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="ev-badge-bg" x1="0" y1="0" x2="58" y2="22" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#3B82F6" />
+                <stop offset="100%" stopColor="#06B6D4" />
+              </linearGradient>
+            </defs>
+            <rect width="58" height="22" rx="6" fill="url(#ev-badge-bg)" />
+            <path d="M9.5 6.5L14.5 11L9.5 15.5V6.5Z" fill="#FFFFFF" />
+            <text
+              x="21"
+              y="15.2"
+              fill="#FFFFFF"
+              fontSize="12"
+              fontWeight="700"
+              letterSpacing="1"
+              fontFamily="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+            >
+              事件
+            </text>
+          </svg>
+          <b>自媒体工作台</b>
+        </span>
         <input
           className="project-name"
           value={project.name}

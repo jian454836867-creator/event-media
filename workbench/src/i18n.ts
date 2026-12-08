@@ -43,7 +43,7 @@ export const useLocale = create<{ locale: Locale; setLocale: (l: Locale) => void
 // —— 界面 chrome ——
 const EN = {
 
-  "app.title": "ShotCraft Workbench · Motion Workbench",
+  "app.title": "事件-自媒体工作台",
   "app.workbench": "Workbench",
   "lang.title": "Interface language",
 
@@ -237,7 +237,7 @@ export type StringKey = keyof typeof EN;
 
 const ZH: Record<StringKey, string> = {
 
-  "app.title": "ShotCraft · 动效工作台",
+  "app.title": "事件-自媒体工作台",
   "app.workbench": "动效工作台",
   "lang.title": "界面语言",
 
@@ -429,7 +429,7 @@ const ZH: Record<StringKey, string> = {
 
 const RU: Record<StringKey, string> = {
 
-  "app.title": "ShotCraft Workbench · Монтажный стол",
+  "app.title": "事件-自媒体工作台",
   "app.workbench": "Монтажный стол",
   "lang.title": "Язык интерфейса",
 

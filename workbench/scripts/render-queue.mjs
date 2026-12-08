@@ -45,12 +45,64 @@ export function saveFinal(wb, activeId, filmId, project, expectedSource) {
   return snapshot;
 }
 
+const REALTIME_CARD_IDS = new Set(["audio-clip", "video-clip", "image-clip"]);
+
+function convertProjectFps(project, targetFps) {
+  if (!targetFps || project.fps === targetFps) return project;
+  const ratio = targetFps / project.fps;
+  return {
+    ...project,
+    fps: targetFps,
+    tracks: (project.tracks ?? []).map((track) => ({
+      ...track,
+      clips: (track.clips ?? []).map((c) => {
+        const realtime = REALTIME_CARD_IDS.has(c.cardId);
+        const next = {
+          ...c,
+          start: Math.max(0, Math.round(c.start * ratio)),
+          duration: Math.max(2, Math.round(c.duration * ratio)),
+        };
+        if (realtime) {
+          next.inOffset = Math.max(0, Math.round((c.inOffset || 0) * ratio));
+          if (Array.isArray(c.voiceLevels) && c.voiceLevels.length) {
+            if (ratio === 2) {
+              next.voiceLevels = c.voiceLevels.flatMap((v) => [v, v]);
+            } else if (ratio === 0.5) {
+              const half = [];
+              for (let i = 0; i < c.voiceLevels.length; i += 2) {
+                half.push(Math.max(c.voiceLevels[i] ?? 0, c.voiceLevels[i + 1] ?? 0));
+              }
+              next.voiceLevels = half;
+            } else {
+              next.voiceLevels = Array.from({ length: Math.max(1, Math.round(c.voiceLevels.length * ratio)) }, (_, i) =>
+                c.voiceLevels[Math.min(c.voiceLevels.length - 1, Math.floor(i / ratio))],
+              );
+            }
+          }
+        } else {
+          next.speed = Number((((c.speed ?? 1) / ratio)).toFixed(6));
+        }
+        return next;
+      }),
+    })),
+  };
+}
+
 function readFinal(wb, topic) {
   const saved = readJson(savedFile(topic));
   if (!saved || saved.topicId !== topic.id || typeof saved.savedAt !== "string") return null;
+  if (saved.exportedAt) return null;
   const film = getFilm(wb, saved.filmId);
   if (film?.topicId !== topic.id || !saved.project?.tracks) return null;
   return { saved, film, topic };
+}
+
+function markTopicExported(topicDir, expectedSavedAt) {
+  if (!topicDir) return;
+  const file = join(topicDir, "定稿.json");
+  const saved = readJson(file);
+  if (!saved || (expectedSavedAt && saved.savedAt !== expectedSavedAt)) return;
+  writeJson(file, { ...saved, exportedAt: new Date().toISOString() });
 }
 
 export function listFinals(wb) {
@@ -80,7 +132,7 @@ function renderAssets(wb, source, publicDir) {
   }
 }
 
-function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, state, timeoutMs) {
+function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, state, timeoutMs, scale = 1) {
   return new Promise((resolve) => {
     const tail = [];
     let settled = false;
@@ -106,10 +158,14 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
     try {
       const env = { ...mediaToolEnv(process.env) };
       if (srcDir) env.SHOTCRAFT_RENDER_SOURCE_DIR = srcDir;
-      const child = launch(process.execPath, [
+      const cliArgs = [
         join(wb, "node_modules", "@remotion", "cli", "remotion-cli.js"),
         "render", "src/remotion/index.ts", "Main", temporary, `--props=${propsFile}`, `--public-dir=${publicDir}`,
-      ], { cwd: wb, env });
+      ];
+      if (scale === 2) {
+        cliArgs.push("--scale=2", "--concurrency=2");
+      }
+      const child = launch(process.execPath, cliArgs, { cwd: wb, env });
       state.activeChild = child;
       if (timeoutMs > 0) {
         timer = setTimeout(() => {
@@ -127,7 +183,7 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
       child.once("error", (error) => finish({ code: "spawnFailed", details: error.message, ...(tail.length ? { logTail: [...tail] } : {}) }));
       child.once("close", (code, signal) => {
         if (state.cancelled) {
-          return finish({ code: "renderFailed", details: "渲染任务已取消", ...(tail.length ? { logTail: [...tail] } : {}) });
+          return finish({ code: "renderFailed", details: "已手动取消" });
         }
         if (code === 0) return finish(null);
         const detail = tail.find((line) => line.includes("Error")) || job.lastLine
@@ -140,8 +196,36 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
   });
 }
 
+function sanitizeFilenamePart(text, maxLen = 40) {
+  return String(text || "")
+    .replace(/[\\/:*?"<>|\r\n]+/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxLen);
+}
+
+function buildReadableFilename(outputDir, { prefix, baseTitle, scale, fps, noBgm }) {
+  const safePrefix = sanitizeFilenamePart(prefix, 32);
+  const safeTitle = sanitizeFilenamePart(baseTitle, 40);
+  const resLabel = scale === 2 ? "4K" : "1080P";
+  const fpsLabel = `${Math.round(Number(fps) || 30)}fps`;
+  const parts = [];
+  if (safePrefix) parts.push(safePrefix);
+  if (safeTitle && safeTitle !== safePrefix) parts.push(safeTitle);
+  parts.push(resLabel, fpsLabel);
+  if (noBgm) parts.push("无BGM");
+  const stem = parts.join("_") || "output";
+  let candidate = `${stem}.mp4`;
+  let v = 2;
+  while (existsSync(join(outputDir, candidate))) {
+    candidate = `${stem}_v${v}.mp4`;
+    v += 1;
+  }
+  return candidate;
+}
+
 async function renderJob(wb, target, job, launch, state, timeoutMs) {
-  const { srcDir, project, outputDir, prefix, workRoot, noBgm } = target;
+  const { srcDir, project, outputDir, prefix, baseTitle, workRoot, noBgm, scale = 1, targetFps } = target;
   let workDir;
   try {
     mkdirSync(workRoot, { recursive: true });
@@ -153,7 +237,8 @@ async function renderJob(wb, target, job, launch, state, timeoutMs) {
     } catch (error) {
       return { code: "syncFailed", details: error.message };
     }
-    const effectiveProject = noBgm ? stripBgmTracks(project) : project;
+    const fpsAdjusted = convertProjectFps(project, targetFps);
+    const effectiveProject = noBgm ? stripBgmTracks(fpsAdjusted) : fpsAdjusted;
     try {
       validateNarrationProject(effectiveProject, publicDir);
     } catch (error) {
@@ -162,12 +247,16 @@ async function renderJob(wb, target, job, launch, state, timeoutMs) {
     const propsFile = join(workDir, "props.json");
     writeFileSync(propsFile, JSON.stringify({ project: effectiveProject, renderExact: true }));
     const temporary = join(workDir, "render.mp4");
-    const error = await runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, state, timeoutMs);
+    const error = await runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, state, timeoutMs, scale);
     if (error) return error;
     mkdirSync(outputDir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const suffix = noBgm ? "-nobgm" : "";
-    const filename = `${prefix}-${stamp}-${job.id.slice(0, 8)}${suffix}.mp4`;
+    const filename = buildReadableFilename(outputDir, {
+      prefix,
+      baseTitle,
+      scale,
+      fps: effectiveProject?.fps,
+      noBgm,
+    });
     const finalPath = join(outputDir, filename);
     renameSync(temporary, finalPath);
     job.output = filename;
@@ -228,6 +317,13 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
       })),
     };
     batch = runningBatch;
+    const topicProgress = new Map();
+    for (const target of targets) {
+      if (!target.topicDir) continue;
+      const entry = topicProgress.get(target.topicId) ?? { remaining: 0, failed: false, topicDir: target.topicDir, savedAt: target.savedAt };
+      entry.remaining += 1;
+      topicProgress.set(target.topicId, entry);
+    }
     void (async () => {
       try {
         for (const [index, target] of targets.entries()) {
@@ -235,6 +331,8 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
           if (state.cancelled) {
             job.status = "error";
             job.error = { code: "renderFailed", details: "渲染任务已取消" };
+            const tp = topicProgress.get(target.topicId);
+            if (tp) { tp.failed = true; tp.remaining -= 1; }
             continue;
           }
           job.status = "running";
@@ -243,6 +341,14 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
           job.status = error ? "error" : "done";
           if (error) job.error = error;
           else job.progress = 1;
+          const tp = topicProgress.get(target.topicId);
+          if (tp) {
+            if (error) tp.failed = true;
+            tp.remaining -= 1;
+            if (tp.remaining === 0 && !tp.failed && target.autoRemoveOnSuccess) {
+              try { markTopicExported(tp.topicDir, tp.savedAt); } catch { /* non-fatal */ }
+            }
+          }
         }
       } finally {
         runningBatch.running = false;
@@ -274,21 +380,33 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
         if (!final) throw new Error(`选题没有可用定稿：${id}`);
         return final;
       });
+      const triple = Boolean(opts?.triple);
       const includeNoBgm = Boolean(opts?.includeNoBgm);
+      const scale = opts?.scale === 2 ? 2 : 1;
+      const resTag = scale === 2 ? " [4K]" : "";
       const targets = finals.flatMap(({ film, topic, saved }) => {
-        const base = {
+        const common = {
           topicId: topic.id,
-          title: film.title,
+          topicDir: topic.dir,
           savedAt: saved.savedAt,
           srcDir: film.srcDir,
           project: saved.project,
           outputDir: join(topic.dir, "成片"),
           workRoot: topic.dir,
           prefix: topic.id.replace(/:/g, "-"),
-          noBgm: false,
+          baseTitle: topic.title || film.title,
+          autoRemoveOnSuccess: triple || Boolean(opts?.autoRemoveOnSuccess),
         };
+        if (triple) {
+          return [
+            { ...common, title: `${film.title} [1080P 30fps]`, scale: 1, targetFps: 30, noBgm: false },
+            { ...common, title: `${film.title} [4K 60fps]`, scale: 2, targetFps: 60, noBgm: false },
+            { ...common, title: `${film.title} [4K 60fps 无BGM]`, scale: 2, targetFps: 60, noBgm: true },
+          ];
+        }
+        const base = { ...common, title: `${film.title}${resTag}`, noBgm: false, scale };
         if (!includeNoBgm) return [base];
-        return [base, { ...base, title: `${film.title}（无BGM）`, noBgm: true }];
+        return [base, { ...base, title: `${film.title}${resTag}（无BGM）`, noBgm: true }];
       });
       return runBatch(targets);
     },
@@ -297,19 +415,22 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
       if (!isValidProjectShape(project)) throw new Error("当前时间轴为空或格式无效，无法直接渲染");
       let srcDir = null;
       try { srcDir = realpathSync(join(wb, "proj")); } catch { srcDir = null; }
-      const safeName = String(project.name || "direct-export").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60) || "direct-export";
+      const safeName = sanitizeFilenamePart(project.name || "直出成片", 40) || "直出成片";
       const directRoot = join(topicsRoot(wb), "直出成片");
       const nowIso = new Date().toISOString();
+      const scale = opts?.scale === 2 ? 2 : 1;
       const base = {
         topicId: "直出成片",
-        title: project.name || "当前时间轴",
+        title: `${project.name || "当前时间轴"}${scale === 2 ? " [4K]" : ""}`,
         savedAt: nowIso,
         srcDir,
         project,
         outputDir: directRoot,
         workRoot: directRoot,
-        prefix: safeName,
+        prefix: "",
+        baseTitle: safeName,
         noBgm: Boolean(opts?.noBgm),
+        scale,
       };
       return runBatch([base]);
     },
