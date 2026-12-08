@@ -14,8 +14,8 @@ export const Ruler: React.FC<{ durationFrames: number; contentW: number }> = ({
 
   // 主刻度间隔（秒）：保证标签间距 ≥ 64px
   const pxPerSec = ppf * fps;
-  const steps = [0.5, 1, 2, 5, 10, 30, 60];
-  const stepSec = steps.find((s) => s * pxPerSec >= 64) ?? 60;
+  const steps = [0.5, 1, 2, 5, 10, 30, 60, 120, 300];
+  const stepSec = steps.find((s) => s * pxPerSec >= 64) ?? 300;
 
   const totalSec = durationFrames / fps;
   const ticks: { sec: number; major: boolean }[] = [];
@@ -46,8 +46,16 @@ export const Ruler: React.FC<{ durationFrames: number; contentW: number }> = ({
     window.addEventListener("pointercancel", cleanup, { once: true });
   };
 
-  const fmt = (sec: number) =>
-    stepSec >= 1 ? `${Math.round(sec)}s` : `${sec.toFixed(1)}s`;
+  const fmt = (sec: number) => {
+    if (stepSec < 1) return `${sec.toFixed(1)}s`;
+    const total = Math.round(sec);
+    if (total >= 60) {
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+    return `${total}s`;
+  };
 
   return (
     <div className="ruler" ref={ref} style={{ width: contentW }} onPointerDown={onPointerDown}>

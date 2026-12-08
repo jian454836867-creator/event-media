@@ -108,7 +108,10 @@ export const buildProjectFromManifest = (m: WorkbenchManifest = MANIFEST!): Proj
         cardId: cardIdOfUnit(u),
         start: Math.max(0, Math.round(u.from)),
         duration: Math.max(2, Math.min(Math.round(u.duration), m.total - Math.max(0, Math.round(u.from)))),
-        props: inheritedProps(m, u.themeKey, u.props),
+        props:
+          kind === "caption"
+            ? { size: 46, bottom: 24, ...inheritedProps(m, u.themeKey, u.props) }
+            : inheritedProps(m, u.themeKey, u.props),
         label: u.label ?? u.id,
       })),
     };

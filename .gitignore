@@ -47,3 +47,11 @@ PRODUCT.md
 
 # 每期选题工程、素材、定稿和渲染产物
 /项目输出/
+
+# 全赛道找选题本地运行态与 API 密钥配置
+/tools/topic-radar/.radar-state.json
+/tools/topic-radar/.radar-api.json
+/tools/topic-radar/.agy-resume.log
+/tools/topic-radar/.promote-signal-*.json
+/tools/topic-radar/.wait-active-*.json
+/workbench/.agy-bridge.json

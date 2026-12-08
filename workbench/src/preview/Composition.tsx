@@ -27,7 +27,6 @@ export const TimeRemap: React.FC<{
 
 export const MainComposition: React.FC<{ project: ProjectData }> = ({ project }) => {
   // UI 中 tracks[0] 是最上层轨 → 最后渲染（覆盖在上）
-  const duckGain = buildDuckingGain(project);
   const ordered = [...project.tracks].reverse();
   return (
     <AbsoluteFill
@@ -56,7 +55,10 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
             if (card.kind === "audio") {
               if (clip.audioRole === "bgm") {
                 const volume = typeof props.volume === "number" ? props.volume : 1;
+                const duckFloor = typeof props.duckFloor === "number" ? props.duckFloor : 0.45;
+                const duckGain = buildDuckingGain(project, duckFloor);
                 props.volume = (frame: number) => volume * duckGain(clip.start + frame);
+                props.loop = true;
               }
               return (
                 <Sequence
@@ -79,7 +81,7 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
                 >
                   {card.kind === "video" ? (
                     // 视频卡：同音频卡走原生播放通道，保留图层包裹
-                    <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} />
+                    <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} clipDuration={duration} />
                   ) : (
                     <TimeRemap inOffset={clip.inOffset} speed={clip.speed} baseDuration={card.durationInFrames}>
                       <Comp {...props} />

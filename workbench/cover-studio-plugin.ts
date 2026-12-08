@@ -254,6 +254,25 @@ export function coverStudioPlugin(root: string): Plugin {
               return sendJson(res, 200, { ok: true, dir: pDir, writtenFiles });
             }
 
+            if (route === "/save-png") {
+              const topic = getTopic(root, String(data.topicId || ""));
+              const spec = PLATFORM_MAP[String(data.platformId || "")];
+              if (!topic || !spec) return sendJson(res, 400, { error: "无效的选题或平台" });
+              const ratioKey = String(data.ratio || "").replace(":", "x");
+              if (!/^(?:3x4|9x16|16x9)$/.test(ratioKey)) {
+                return sendJson(res, 400, { error: "无效的画幅比例" });
+              }
+              const buf = decodeDataUrl(String(data.dataUrl || ""));
+              if (!buf) return sendJson(res, 400, { error: "无效的 PNG 数据" });
+
+              const pDir = join(topic.dir, "交付包", spec.dir);
+              mkdirSync(pDir, { recursive: true });
+              const filename = `封面_${ratioKey}.png`;
+              const filePath = join(pDir, filename);
+              writeFileSync(filePath, buf);
+              return sendJson(res, 200, { ok: true, filePath, filename, dir: pDir });
+            }
+
             if (route === "/reveal") {
               const topic = getTopic(root, String(data.topicId || ""));
               if (!topic) return sendJson(res, 404, { error: "选题不存在" });

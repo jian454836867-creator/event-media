@@ -17,6 +17,8 @@
     "vite.config.ts",
     "export-library-plugin.ts",
     "film-library-plugin.ts",
+    "cover-studio-plugin.ts",
+    "topic-radar-plugin.ts",
     "remotion.config.ts"
   ]
 }

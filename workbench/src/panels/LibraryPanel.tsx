@@ -8,7 +8,7 @@ import { DEMO_CATEGORIES } from "../cards/demoCards";
 import { MANIFEST } from "../cards/projectCards";
 import { useStore } from "../store";
 import { sfxUsage } from "../projectImport";
-import { BGM_LIB, MEDIA_ITEMS } from "../mediaManifest";
+import { BGM_LIB, MEDIA_ITEMS, type MediaItem } from "../mediaManifest";
 import { clearDragPayload, setDragPayload } from "../dnd";
 import { FilmLibrary } from "./FilmLibrary";
 import { ThemePanel } from './ThemePanel';
@@ -142,9 +142,10 @@ const Cell: React.FC<{
   meta?: string;
   title?: string;
   onClick: () => void;
+  onDelete?: () => void;
   payload: Parameters<typeof setDragPayload>[1];
   children: React.ReactNode;
-}> = ({ name, meta, title, onClick, payload, children }) => {
+}> = ({ name, meta, title, onClick, onDelete, payload, children }) => {
   const t = useT();
   return (
     <div
@@ -156,6 +157,23 @@ const Cell: React.FC<{
       title={`${name}${title ? `\n${title}` : ""}\n${t("lib.cellHint")}`}
     >
       {children}
+      {onDelete && (
+        <button
+          type="button"
+          className="lib-cell-del"
+          title="删除本地素材"
+          aria-label={`删除 ${name}`}
+          draggable={false}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onDelete();
+          }}
+        >
+          ×
+        </button>
+      )}
       <div className="lib-cell-name">{name}</div>
       {meta && <div className="lib-cell-meta dim">{meta}</div>}
     </div>
@@ -185,8 +203,9 @@ const Row: React.FC<{
   name: string;
   meta?: string;
   onClick: () => void;
+  onDelete?: () => void;
   payload: Parameters<typeof setDragPayload>[1];
-}> = ({ dot, name, meta, onClick, payload }) => {
+}> = ({ dot, name, meta, onClick, onDelete, payload }) => {
   const t = useT();
   return (
     <div
@@ -200,6 +219,23 @@ const Row: React.FC<{
       <span className="lib-dot" style={{ background: dot }} />
       <span className="lib-name">{name}</span>
       {meta && <span className="lib-dur">{meta}</span>}
+      {onDelete && (
+        <button
+          type="button"
+          className="lib-cell-del"
+          title="删除本地素材"
+          aria-label={`删除 ${name}`}
+          draggable={false}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onDelete();
+          }}
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 };
@@ -236,15 +272,101 @@ export const LibraryPanel: React.FC = () => {
     };
 
   const lockedFilmId = useStore((s) => s.lockedFilmId);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [extraMedia, setExtraMedia] = useState<MediaItem[]>([]);
+  const [deletedFiles, setDeletedFiles] = useState<Set<string>>(() => new Set());
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const allMedia = React.useMemo(() => {
+    const map = new Map<string, MediaItem>();
+    for (const m of MEDIA_ITEMS) {
+      if (!deletedFiles.has(m.file)) map.set(m.file, m);
+    }
+    for (const m of extraMedia) {
+      if (!deletedFiles.has(m.file)) map.set(m.file, m);
+    }
+    return [...map.values()];
+  }, [extraMedia, deletedFiles]);
+
+  const handleDeleteImported = async (m: MediaItem) => {
+    try {
+      const res = await fetch(`/api/films/import-media?name=${encodeURIComponent(m.name)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setImportMsg({ text: `删除失败：${m.name}`, isError: true });
+        return;
+      }
+      setDeletedFiles((prev) => {
+        const next = new Set(prev);
+        next.add(m.file);
+        return next;
+      });
+      setExtraMedia((prev) => prev.filter((item) => item.file !== m.file));
+      setImportMsg({ text: `已删除本地素材：${m.name}` });
+    } catch {
+      setImportMsg({ text: `删除失败，请确认工作台服务正常运行`, isError: true });
+    }
+  };
+
+  const handleImportFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || importing) return;
+    const files = Array.from(fileList);
+    setImporting(true);
+    setImportMsg({ text: `正在导入 0/${files.length}...` });
+    const added: MediaItem[] = [];
+    const failed: string[] = [];
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        setImportMsg({ text: `正在导入 ${i + 1}/${files.length}: ${f.name}` });
+        const reindex = i === files.length - 1 ? "1" : "0";
+        const res = await fetch(`/api/films/import-media?name=${encodeURIComponent(f.name)}&reindex=${reindex}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: f,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { item?: MediaItem };
+          if (data.item) added.push(data.item);
+        } else {
+          failed.push(f.name);
+        }
+      }
+      if (added.length > 0) {
+        setExtraMedia((prev) => [...prev, ...added]);
+        const hasAudio = added.some((a) => a.kind === "audio");
+        const hasVisual = added.some((a) => a.kind !== "audio");
+        const hint = hasAudio && !hasVisual
+          ? `已导入 ${added.length} 个音频，请到「音效」标签页拖上轨`
+          : hasAudio && hasVisual
+            ? `已导入 ${added.length} 个素材（画面在下方，音频在「音效」标签页）`
+            : `已导入 ${added.length} 个素材，可直接拖到时间轨`;
+        setImportMsg({ text: failed.length ? `${hint}；${failed.length} 个不支持` : hint, isError: failed.length > 0 });
+      } else {
+        setImportMsg({ text: "导入失败：仅支持常见图片、视频、音频格式", isError: true });
+      }
+    } catch {
+      setImportMsg({ text: "导入失败，请确认工作台服务正常运行", isError: true });
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
   const motionCards = CARD_LIST.filter((c) => !NON_MOTION_CATS.has(c.category));
   const projectCards = lockedFilmId ? CARD_LIST.filter((c) => c.category === "成片单元") : [];
   const usage = sfxUsage(MANIFEST);
-  const projectAudio = lockedFilmId ? MEDIA_ITEMS.filter((m) => m.kind === "audio") : [];
-  const projectVisual = lockedFilmId
-    ? MEDIA_ITEMS.filter(
-        (m) => m.kind !== "audio" && m.dir !== "textures/live" && !m.file.startsWith("textures/live/") && !m.file.startsWith("legacy-textures/"),
-      )
-    : [];
+  const projectAudio = allMedia.filter((m) => m.kind === "audio" && (lockedFilmId || m.dir === "imported"));
+  const projectVisual = allMedia.filter(
+    (m) =>
+      m.kind !== "audio" &&
+      (lockedFilmId || m.dir === "imported") &&
+      m.dir !== "textures/live" &&
+      !m.file.startsWith("textures/live/") &&
+      !m.file.startsWith("legacy-textures/"),
+  );
 
   // 动效库：工作台原生卡靳前，然后按画廊分类
   const motionGroups = ["工作台", ...DEMO_CATEGORIES]
@@ -282,6 +404,30 @@ export const LibraryPanel: React.FC = () => {
         {tab === 'themes' && <ThemePanel />}
         {tab === "media" && (
           <>
+            <div className="local-import">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="video/*,image/*,audio/*,.mp4,.webm,.mov,.png,.jpg,.jpeg,.webp,.gif,.svg,.wav,.mp3,.m4a,.aac,.ogg,.flac"
+                style={{ display: "none" }}
+                onChange={(e) => void handleImportFiles(e.target.files)}
+              />
+              <button
+                type="button"
+                className="btn local-import-btn"
+                disabled={importing}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {importing ? "正在导入素材..." : "+ 导入本地素材"}
+              </button>
+              {importMsg && (
+                <div className={`local-import-msg${importMsg.isError ? " err" : ""}`}>
+                  {importMsg.text}
+                </div>
+              )}
+            </div>
+
             <FilmLibrary />
 
             {!lockedFilmId && (
@@ -296,7 +442,7 @@ export const LibraryPanel: React.FC = () => {
             )}
 
             {projectCards.length > 0 && (
-              <Group id="media:units" label={t("lib.filmUnits")} count={projectCards.length} defaultOpen>
+              <Group id="media:units" label={t("lib.filmUnits")} count={projectCards.length}>
                 <div className="lib-grid">
                   {projectCards.map((card) => (
                     <Cell
@@ -313,9 +459,14 @@ export const LibraryPanel: React.FC = () => {
               </Group>
             )}
 
-            {projectVisual.length > 0 && <div className="lib-cat">{t("lib.mediaFiles")}</div>}
             {groupBy(projectVisual, (m) => m.dir || "/").map(([dir, items]) => (
-              <Group key={dir} id={`media:${dir}`} label={dir} count={items.length} defaultOpen={items.length <= 12}>
+              <Group
+                key={dir}
+                id={`media:${dir}`}
+                label={dir === "imported" ? "本地导入素材" : dir}
+                count={items.length}
+                defaultOpen={dir === "imported" || items.length <= 12}
+              >
                 <div className="lib-grid">
                   {items.map((m) => (
                     <Cell
@@ -323,6 +474,7 @@ export const LibraryPanel: React.FC = () => {
                       name={m.name}
                       meta={m.kind === "video" ? t("lib.video") : t("lib.image")}
                       onClick={() => setPreview({ kind: m.kind, file: m.file, label: m.name })}
+                      onDelete={m.dir === "imported" ? () => void handleDeleteImported(m) : undefined}
                       payload={
                         m.kind === "video"
                           ? { cardId: "video-clip", props: { file: m.file }, label: m.name, duration: 150 }
@@ -370,6 +522,7 @@ export const LibraryPanel: React.FC = () => {
                     name={m.name}
                     meta={usage.has(m.file) ? t("lib.usedIn", { n: usage.get(m.file) ?? 0 }) : t("lib.unused")}
                     onClick={() => setPreview({ kind: "audio", file: m.file, label: m.name })}
+                    onDelete={m.dir === "imported" ? () => void handleDeleteImported(m) : undefined}
                     payload={audioPayload(m.file, m.name.replace(/\.[^.]+$/, ""), inferAudioRole(m.file) === "voiceover" ? 1 : 0.4, 90, inferAudioRole(m.file))}
                   />
                 ))}

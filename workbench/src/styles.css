@@ -80,6 +80,22 @@ body {
 }
 .btn.wide { width: 100%; margin-bottom: 10px; }
 .btn.film-import { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.local-import { display: grid; gap: 6px; margin-bottom: 8px; }
+.btn.local-import-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.local-import-msg {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #30d158;
+  padding: 2px 2px 0;
+}
+.local-import-msg.err { color: #ff453a; }
 .film-import-light {
   width: 8px; height: 8px; border-radius: 50%;
   color: #ffd60a; background: currentColor; box-shadow: 0 0 6px currentColor;
@@ -181,11 +197,53 @@ body {
 .lib-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; margin-bottom: 10px; }
 .library, .library-list { user-select: none; -webkit-user-select: none; }
 .lib-cell {
+  position: relative;
   cursor: grab; min-width: 0;
   user-select: none; -webkit-user-select: none; -webkit-user-drag: element;
   isolation: isolate;
 }
-.lib-card { user-select: none; -webkit-user-select: none; -webkit-user-drag: element; isolation: isolate; }
+.lib-card { position: relative; user-select: none; -webkit-user-select: none; -webkit-user-drag: element; isolation: isolate; }
+.lib-cell-del {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 50%;
+  background: rgba(18, 18, 22, 0.88);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+.lib-card .lib-cell-del {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+.lib-cell:hover .lib-cell-del,
+.lib-card:hover .lib-cell-del,
+.lib-cell-del:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.lib-cell-del:hover {
+  background: #ff453a;
+  border-color: #ff453a;
+  transform: scale(1.08);
+}
+.lib-card .lib-cell-del:hover {
+  transform: translateY(-50%) scale(1.08);
+}
 .lib-thumb {
   display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover;
   background: #0c0c0e; border: 0; border-radius: var(--r-m); pointer-events: none;

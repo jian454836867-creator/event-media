@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { projectDuration, useStore } from "../store";
 import { Ruler } from "./Ruler";
 import { ClipView } from "./ClipView";
@@ -39,10 +39,48 @@ export const Timeline: React.FC = () => {
   const addClip = useStore((s) => s.addClip);
 
   const [dropLane, setDropLane] = useState<{ id: string; allowed: boolean } | null>(null);
+  const [scrollerW, setScrollerW] = useState(1200);
   const duration = projectDuration(project);
-  const contentW = Math.ceil(duration * ppf) + 240;
   const laneRefs = useRef(new Map<string, HTMLDivElement>());
   const scrollerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const sync = () => setScrollerW(el.clientWidth || 1200);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 预览播放时时间轴每帧连续跟随播放头（0:00 从最左启动，过中线后连续平滑滚动，不触发组件重渲染）
+  useEffect(() => {
+    return useStore.subscribe((state, prev) => {
+      if (!state.playing || state.playhead === prev.playhead) return;
+      const scroller = scrollerRef.current;
+      if (!scroller) return;
+      const viewW = Math.max(100, scroller.clientWidth - HEADER_W);
+      const x = state.playhead * state.pxPerFrame;
+      const targetScroll = Math.max(0, x - viewW * 0.5);
+      if (Math.abs(scroller.scrollLeft - targetScroll) >= 1) {
+        scroller.scrollLeft = targetScroll;
+      }
+    });
+  }, []);
+
+  const MAX_PPF = 8;
+  const fitPpf = Math.max(0.01, Math.min(0.3, (scrollerW - HEADER_W - 32) / Math.max(1, duration)));
+  const contentW = Math.ceil(duration * ppf) + (ppf <= fitPpf * 1.02 ? 24 : 240);
+  const ppfToSlider = (v: number) => {
+    const clamped = Math.max(fitPpf, Math.min(MAX_PPF, v));
+    const ratio = Math.log(clamped / fitPpf) / Math.log(MAX_PPF / fitPpf);
+    return Math.round(Math.max(0, Math.min(100, ratio * 100)) * 2) / 2;
+  };
+  const sliderToPpf = (pct: number) => {
+    if (pct <= 0) return fitPpf;
+    return fitPpf * Math.pow(MAX_PPF / fitPpf, pct / 100);
+  };
   const laneOffset = (source: string, target: string) =>
     (laneRefs.current.get(target)?.offsetTop ?? 0) - (laneRefs.current.get(source)?.offsetTop ?? 0);
 
@@ -55,8 +93,8 @@ export const Timeline: React.FC = () => {
   };
 
   const fit = () => {
-    const w = scrollerRef.current?.clientWidth;
-    if (w) setZoom((w - HEADER_W - 80) / duration);
+    setZoom(fitPpf);
+    if (scrollerRef.current) scrollerRef.current.scrollLeft = 0;
   };
 
   const showDropLane = (id: string, allowed: boolean) => {
@@ -176,11 +214,34 @@ export const Timeline: React.FC = () => {
         <span className="dim">{t("tl.zoom")}</span>
         <input
           type="range"
-          min={0.3}
-          max={8}
-          step={0.1}
-          value={ppf}
-          onChange={(e) => setZoom(Number(e.target.value))}
+          min={0}
+          max={100}
+          step={0.5}
+          value={ppfToSlider(ppf)}
+          onChange={(e) => {
+            const pct = Number(e.target.value);
+            const nextPpf = sliderToPpf(pct);
+            const scroller = scrollerRef.current;
+            const playhead = useStore.getState().playhead;
+            const oldPpf = ppf;
+            setZoom(nextPpf);
+            if (!scroller) return;
+            if (pct <= 0) {
+              scroller.scrollLeft = 0;
+              return;
+            }
+            const viewW = Math.max(100, scroller.clientWidth - HEADER_W);
+            const oldRelX = playhead * oldPpf - scroller.scrollLeft;
+            const minX = viewW * 0.15;
+            const maxX = viewW * 0.85;
+            const targetRelX =
+              oldRelX >= minX && oldRelX <= maxX ? oldRelX : viewW * 0.5;
+            const nextScrollLeft = Math.max(0, playhead * nextPpf - targetRelX);
+            requestAnimationFrame(() => {
+              if (scrollerRef.current) scrollerRef.current.scrollLeft = nextScrollLeft;
+            });
+          }}
+          title="拉到最左显示全片所有素材，往右逐帧放大（播放头自动保持在中间 70% 视野内）"
           style={{ width: 120 }}
         />
       </div>

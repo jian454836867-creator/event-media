@@ -5,6 +5,7 @@ import type { ExportError } from "../export-errors";
 import { useLocale, useT } from "../i18n";
 import { PROJ_LIBRARY_ID } from "../projMeta";
 import { useStore } from "../store";
+import { TopicRadarModal } from "./TopicRadarModal";
 
 type Final = { topicId: string; title: string; savedAt: string };
 type Job = {
@@ -178,16 +179,7 @@ export function ExportLibrary() {
   }, [library.batch, library.history]);
   return (
     <>
-      <button
-        className="btn"
-        onClick={() => {
-          setError("");
-          setNotice("「新建选题」功能预留占位");
-        }}
-        title="新建选题（功能预留占位）"
-      >
-        新建选题
-      </button>
+      <TopicRadarModal />
       <button
         className="btn"
         disabled={!canClickSave || busy}

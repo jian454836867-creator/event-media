@@ -100,15 +100,8 @@ export function runPreDeliverQa(topicDir) {
     checks.sfx = { count: assets.length, badLicenses: badLic.length };
   }
 
-  // 3) 8-platform publish package check (if present)
-  const pkgPath = path.join(topicDir, '交付包', 'package.json');
-  if (fs.existsSync(pkgPath)) {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    const v = validatePublishPackage(pkg);
-    if (!v.ok) blockers.push(...v.errors.map((e) => `[交付包] ${e}`));
-    warnings.push(...v.warnings.map((w) => `[交付包] ${w}`));
-    checks.publishPackage = v;
-  }
+  // 3) 封面与发布包由用户在工作台手动制作，交付前 QA 不再做封面/发布包阻塞核验
+  checks.publishPackage = { skipped: true, reason: '封面由用户手动制作，取消流水线封面核验环节' };
 
   // 4) Clip contact sheet
   const reviewDir = path.join(topicDir, '文案', 'review');

@@ -1,6 +1,6 @@
 import type { ProjectData } from "../types";
 
-const curves = new WeakMap<ProjectData, (frame: number) => number>();
+const curves = new WeakMap<ProjectData, Map<number, (frame: number) => number>>();
 const unity = () => 1;
 
 /**
@@ -8,14 +8,21 @@ const unity = () => 1;
  * release 900 ms), evaluated on PCM frame peaks. Share this curve between
  * the Remotion Player and MP4 render. The curve reduces only the BGM.
  */
-export function buildDuckingGain(project: ProjectData): (frame: number) => number {
-  const cached = curves.get(project);
+export function buildDuckingGain(project: ProjectData, floor = 0.45): (frame: number) => number {
+  const clampedFloor = Math.min(1, Math.max(0.05, Math.round(floor * 100) / 100));
+  if (clampedFloor >= 0.99) return unity;
+  let byFloor = curves.get(project);
+  if (!byFloor) {
+    byFloor = new Map();
+    curves.set(project, byFloor);
+  }
+  const cached = byFloor.get(clampedFloor);
   if (cached) return cached;
   const visible = project.tracks.filter((track) => !track.hidden);
   const voice = visible.flatMap((track) => track.clips)
     .filter((clip) => clip.audioRole === "voiceover");
   if (!voice.length || !visible.some((track) => track.clips.some((clip) => clip.audioRole === "bgm"))) {
-    curves.set(project, unity);
+    byFloor.set(clampedFloor, unity);
     return unity;
   }
 
@@ -39,11 +46,11 @@ export function buildDuckingGain(project: ProjectData): (frame: number) => numbe
   let gain = 1;
   for (let frame = 0; frame < peaks.length; frame++) {
     const level = peaks[frame];
-    const target = level > 0.02 ? Math.max(0.16, Math.pow(0.02 / level, 1 - 1 / 3.5)) : 1;
+    const target = level > 0.02 ? Math.max(clampedFloor, Math.pow(0.02 / level, 1 - 1 / 3.5)) : 1;
     gain += (target - gain) * (target < gain ? attack : release);
     peaks[frame] = gain;
   }
   const curve = (frame: number) => peaks[Math.floor(frame)] ?? 1;
-  curves.set(project, curve);
+  byFloor.set(clampedFloor, curve);
   return curve;
 }

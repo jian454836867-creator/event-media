@@ -4,6 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>8 平台封面与发布包工作室 · event-media-v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&family=Noto+Serif+SC:wght@700;900&family=Oswald:wght@700&family=Ma+Shan+Zheng&family=ZCOOL+QingKe+HuangYou&display=swap" rel="stylesheet" />
 <style>
   :root {
     --bg: #0c0e13;
@@ -395,8 +398,12 @@
     <!-- Right Panel: Visual Presets + 5-Line Text + AI Prompts -->
     <aside class="right">
       <div class="card">
-        <div class="section-title" style="margin:0;">视觉预设风格</div>
+        <div class="section-title" style="margin:0;">
+          <span>视觉预设风格</span>
+          <button id="btnSaveCustomPreset" class="sm" title="将当前画幅的 5 行排版位置、字体、字号、颜色与装饰存为可复用预设">+ 保存当前板式预设</button>
+        </div>
         <div id="presetRow" class="preset-row"></div>
+        <div id="customPresetsBox" style="margin-top:6px;"></div>
         <div class="slider-box" style="margin-top:4px;">
           <label><span>全局字号缩放</span><span id="valTextScale">100%</span></label>
           <input type="range" id="textScale" min="0.6" max="1.6" step="0.02" value="1" />
@@ -413,12 +420,9 @@
 
       <div class="card">
         <div class="section-title" style="margin:0;">
-          <span>AI 底图提示词（3 风格）</span>
-          <select id="promptLang" style="width:auto;padding:2px 6px;font-size:11px;">
-            <option value="zh">中文</option>
-            <option value="en">English</option>
-          </select>
+          <span>AI 底图提示词（3 风格 × 3 板式）</span>
         </div>
+        <div id="promptStyleRow" style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:8px 0;"></div>
         <div id="promptsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
     </aside>
@@ -436,12 +440,93 @@
   };
 
   const PRESETS = [
-    { id: 'neon',    name: '霓虹驾驶舱', bg1: '#07111f', bg2: '#0f2744', accent: '#38bdf8', badgeBg: '#0ea5e9', badgeFg: '#04121f', num: '#facc15', title: '#ffffff', sub: '#cbd5e1', stroke: 'rgba(0,0,0,0.85)' },
-    { id: 'gold',    name: '纪录金字',   bg1: '#14110c', bg2: '#2b2113', accent: '#f59e0b', badgeBg: '#f59e0b', badgeFg: '#140f08', num: '#fde047', title: '#fffbeb', sub: '#e7e5e4', stroke: 'rgba(0,0,0,0.9)' },
-    { id: 'ink',     name: '报刊油墨',   bg1: '#18181b', bg2: '#27272a', accent: '#ef4444', badgeBg: '#ef4444', badgeFg: '#ffffff', num: '#ffffff', title: '#fafafa', sub: '#d4d4d8', stroke: 'rgba(0,0,0,0.88)' },
-    { id: 'cinema',  name: '暗影电影',   bg1: '#09090b', bg2: '#1e1b4b', accent: '#a78bfa', badgeBg: '#7c3aed', badgeFg: '#ffffff', num: '#c4b5fd', title: '#f8fafc', sub: '#cbd5e1', stroke: 'rgba(0,0,0,0.9)' },
-    { id: 'minimal', name: '极简白底',   bg1: '#f8fafc', bg2: '#e2e8f0', accent: '#2563eb', badgeBg: '#1d4ed8', badgeFg: '#ffffff', num: '#0f172a', title: '#0f172a', sub: '#334155', stroke: 'rgba(255,255,255,0.65)' },
+    { id: 'doc_gold',       name: '黑金重宋', bg1: '#0b0e14', bg2: '#1b1610', accent: '#facc15', stroke: 'rgba(0,0,0,0.92)' },
+    { id: 'viral_sticker',  name: '红黄暴击', bg1: '#090d16', bg2: '#1e1014', accent: '#f43f5e', stroke: 'rgba(0,0,0,0.94)' },
+    { id: 'mag_editorial',  name: '杂志划线', bg1: '#0f1117', bg2: '#1d1b24', accent: '#fb923c', stroke: 'rgba(0,0,0,0.90)' },
+    { id: 'cyber_contrast', name: '青橙黄油', bg1: '#07111f', bg2: '#0f2438', accent: '#34d399', stroke: 'rgba(0,0,0,0.92)' },
+    { id: 'brush_cinema',   name: '苍劲书法', bg1: '#0e0c0d', bg2: '#231618', accent: '#dc2626', stroke: 'rgba(0,0,0,0.94)' },
   ];
+
+  function buildCssFontString(fontCode, pxSize) {
+    if (fontCode === 'serif')   return '900 ' + pxSize + 'px "Noto Serif SC", serif';
+    if (fontCode === 'display') return '400 ' + pxSize + 'px "ZCOOL QingKe HuangYou", "Noto Sans SC", sans-serif';
+    if (fontCode === 'brush')   return '400 ' + pxSize + 'px "Ma Shan Zheng", "Noto Serif SC", cursive';
+    if (fontCode === 'num')     return '700 ' + pxSize + 'px "Oswald", "Noto Sans SC", sans-serif';
+    return '900 ' + pxSize + 'px "Noto Sans SC", sans-serif';
+  }
+
+  const FONT_SHORT_LABELS = {
+    serif: '思源重宋 (纪录片)',
+    heavy: '超粗重黑 (强冲击)',
+    display: '庆科黄油 (现代感)',
+    brush: '马善政毛笔 (书法)',
+    num: 'Oswald (巨型数字)',
+  };
+
+  const DECO_SHORT_LABELS = {
+    outline: '纯字立体黑描边',
+    yellow_sticker: '明黄斜切贴纸底板',
+    red_sticker: '鲜红警示封条底板',
+    rose_marker: '玫红半高荧光划线',
+    dark_pill: '黑底描边磨砂胶囊',
+    red_seal: '朱砂红传统方印章',
+  };
+
+  function buildPresetSpecsForStyle(styleKey) {
+    if (styleKey === 'viral_sticker') {
+      return {
+        kicker:   { font: 'heavy', size: 34, color: '#ffffff', deco: 'red_sticker',    rotate: -2, y34: 0.08, y916: 0.11, y169: 0.17 },
+        bigNum:   { font: 'num',   size: 86, color: '#facc15', deco: 'outline',        rotate: 0,  y34: 0.16, y916: 0.19, y169: 0.29 },
+        line1:    { font: 'heavy', size: 96, color: '#ffffff', deco: 'outline',        rotate: -1, y34: 0.25, y916: 0.27, y169: 0.45 },
+        line2:    { font: 'heavy', size: 98, color: '#090d16', deco: 'yellow_sticker', rotate: -2, y34: 0.35, y916: 0.35, y169: 0.62 },
+        subTitle: { font: 'heavy', size: 36, color: '#facc15', deco: 'outline',        rotate: 0,  y34: 0.43, y916: 0.42, y169: 0.76 },
+      };
+    }
+    if (styleKey === 'mag_editorial') {
+      return {
+        kicker:   { font: 'serif', size: 32,  color: '#facc15', deco: 'outline',     rotate: 0, y34: 0.07, y916: 0.10, y169: 0.15 },
+        bigNum:   { font: 'num',   size: 120, color: '#fb923c', deco: 'outline',     rotate: 0, y34: 0.16, y916: 0.19, y169: 0.32 },
+        line1:    { font: 'serif', size: 88,  color: '#ffffff', deco: 'rose_marker', rotate: 0, y34: 0.25, y916: 0.27, y169: 0.48 },
+        line2:    { font: 'serif', size: 92,  color: '#ffffff', deco: 'rose_marker', rotate: 0, y34: 0.34, y916: 0.35, y169: 0.63 },
+        subTitle: { font: 'serif', size: 34,  color: '#ffffff', deco: 'outline',     rotate: 0, y34: 0.41, y916: 0.42, y169: 0.76 },
+      };
+    }
+    if (styleKey === 'cyber_contrast') {
+      return {
+        kicker:   { font: 'display', size: 36,  color: '#38bdf8', deco: 'outline',   rotate: 0, y34: 0.07, y916: 0.10, y169: 0.15 },
+        bigNum:   { font: 'display', size: 46,  color: '#34d399', deco: 'dark_pill', rotate: 0, y34: 0.14, y916: 0.17, y169: 0.25 },
+        line1:    { font: 'display', size: 104, color: '#34d399', deco: 'outline',   rotate: 0, y34: 0.23, y916: 0.25, y169: 0.42 },
+        line2:    { font: 'display', size: 108, color: '#fb923c', deco: 'outline',   rotate: 0, y34: 0.32, y916: 0.33, y169: 0.59 },
+        subTitle: { font: 'heavy',   size: 34,  color: '#38bdf8', deco: 'dark_pill', rotate: 0, y34: 0.40, y916: 0.41, y169: 0.73 },
+      };
+    }
+    if (styleKey === 'brush_cinema') {
+      return {
+        kicker:   { font: 'brush', size: 42,  color: '#facc15', deco: 'outline',  rotate: 0,  y34: 0.07, y916: 0.10, y169: 0.16 },
+        bigNum:   { font: 'serif', size: 42,  color: '#ffffff', deco: 'red_seal', rotate: 0,  y34: 0.14, y916: 0.17, y169: 0.26 },
+        line1:    { font: 'brush', size: 112, color: '#ffffff', deco: 'outline',  rotate: -1, y34: 0.24, y916: 0.26, y169: 0.44 },
+        line2:    { font: 'brush', size: 116, color: '#f43f5e', deco: 'outline',  rotate: -1, y34: 0.33, y916: 0.34, y169: 0.61 },
+        subTitle: { font: 'serif', size: 36,  color: '#facc15', deco: 'outline',  rotate: 0,  y34: 0.41, y916: 0.42, y169: 0.75 },
+      };
+    }
+    // 默认：doc_gold（黑金重宋）
+    return {
+      kicker:   { font: 'serif', size: 34, color: '#facc15', deco: 'outline',        rotate: 0, y34: 0.08, y916: 0.11, y169: 0.17 },
+      bigNum:   { font: 'heavy', size: 42, color: '#090d16', deco: 'yellow_sticker', rotate: 0, y34: 0.15, y916: 0.18, y169: 0.26 },
+      line1:    { font: 'serif', size: 96, color: '#ffffff', deco: 'outline',        rotate: 0, y34: 0.24, y916: 0.26, y169: 0.43 },
+      line2:    { font: 'serif', size: 100,color: '#facc15', deco: 'outline',        rotate: 0, y34: 0.33, y916: 0.34, y169: 0.59 },
+      subTitle: { font: 'serif', size: 36, color: '#ffffff', deco: 'outline',        rotate: 0, y34: 0.41, y916: 0.41, y169: 0.73 },
+    };
+  }
+
+  function normalizePresetId(id) {
+    if (PRESETS.some((p) => p.id === id)) return id;
+    if (id === 'neon') return 'cyber_contrast';
+    if (id === 'ink') return 'viral_sticker';
+    if (id === 'cinema') return 'brush_cinema';
+    if (id === 'minimal') return 'mag_editorial';
+    return 'doc_gold';
+  }
 
   const LINE_DEFS = [
     { key: 'kicker',   label: '顶部标签 (kicker)',  defaultY: 0.14, size: 42, weight: 700, pill: true },
@@ -458,10 +543,64 @@
   let pkgData = null;
   let showSafeArea = false;
   let selectedLineKey = 'line1';
+  let activePromptStyle = 'cinema';
   let dragState = null;
+  let lastHitBoxes = {};
 
-  // Per-platform runtime state
-  const runtime = {}; // { [platId]: { ratio, exportRatios, presetId, textScale, img: { zoom, panX, panY, dim }, baseImages: { '3:4': { dataUrl, imgObj } }, lines: { kicker: {...} } } }
+  const RATIO_KEYS = ['3:4', '9:16', '16:9'];
+  const CUSTOM_PRESETS_KEY = 'wb-cover-custom-presets-v1';
+
+  function loadCustomPresets() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CUSTOM_PRESETS_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+  function saveCustomPresets(list) {
+    try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list)); } catch {}
+  }
+
+  function draftStorageKey(topicId, platId) {
+    return `wb-cover-draft-v2:${topicId}:${platId}`;
+  }
+  function saveLocalDraft(platId = activePlatformId) {
+    if (!activeTopicId || !platId || !runtime[platId]) return;
+    const st = runtime[platId];
+    try {
+      localStorage.setItem(
+        draftStorageKey(activeTopicId, platId),
+        JSON.stringify({
+          ratio: st.ratio,
+          exportRatios: st.exportRatios,
+          byRatio: st.byRatio,
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch {}
+  }
+  function readLocalDraft(topicId, platId) {
+    try {
+      const raw = localStorage.getItem(draftStorageKey(topicId, platId));
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+
+  function activeRatioState(st, ratioStr = st.ratio) {
+    const r = RATIOS[ratioStr] ? ratioStr : '3:4';
+    if (!st.byRatio[r]) {
+      const pData = pkgData?.platforms?.[activePlatformId] || {};
+      st.byRatio[r] = {
+        presetId: 'doc_gold',
+        textScale: 1,
+        img: { zoom: 1, panX: 0, panY: 0, dim: 0.48 },
+        lines: defaultLinesFor(pData, 'doc_gold', r),
+      };
+    }
+    return st.byRatio[r];
+  }
+
+  // Per-platform runtime state（每个板式 3:4 / 9:16 / 16:9 完全独立存储在 byRatio 内，互不串扰）
+  const runtime = {};
 
   const $ = (id) => document.getElementById(id);
   const canvas = $('coverCanvas');
@@ -479,17 +618,36 @@
     return platforms.find((p) => p.id === id) || platforms[0];
   }
 
-  function defaultLinesFor(platData, presetId) {
-    const preset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
+  function defaultLinesFor(platData, presetId, ratioStr = '3:4') {
+    const sKey = normalizePresetId(presetId);
+    const specMap = buildPresetSpecsForStyle(sKey);
     const ct = platData?.coverText || {};
     const title = String(platData?.title || pkgData?.topicTitle || '');
     const half = Math.ceil(title.length / 2);
+    const pickY = (p) => (ratioStr === '16:9' ? p.y169 : ratioStr === '9:16' ? p.y916 : p.y34);
+    const defaultX = ratioStr === '16:9' ? 0.06 : 0.5;
     return {
-      kicker:   { text: ct.kicker   ?? '深度解析', size: 42, color: preset.badgeFg, x: 0.5, y: 0.14 },
-      bigNum:   { text: ct.bigNum   ?? '',         size: 150, color: preset.num,     x: 0.5, y: 0.34 },
-      line1:    { text: ct.line1    ?? title.slice(0, Math.min(10, half || 8)), size: 96, color: preset.title, x: 0.5, y: 0.56 },
-      line2:    { text: ct.line2    ?? title.slice(Math.min(10, half || 8), 20), size: 86, color: preset.accent, x: 0.5, y: 0.69 },
-      subTitle: { text: ct.subTitle ?? (platData?.name || ''), size: 44, color: preset.sub, x: 0.5, y: 0.84 },
+      kicker:   { text: ct.kicker   ?? '深度解析', size: specMap.kicker.size, color: specMap.kicker.color, font: specMap.kicker.font, deco: specMap.kicker.deco, rotate: specMap.kicker.rotate, x: defaultX, y: pickY(specMap.kicker) },
+      bigNum:   { text: ct.bigNum   ?? '',         size: specMap.bigNum.size, color: specMap.bigNum.color, font: specMap.bigNum.font, deco: specMap.bigNum.deco, rotate: specMap.bigNum.rotate, x: defaultX, y: pickY(specMap.bigNum) },
+      line1:    { text: ct.line1    ?? title.slice(0, Math.min(10, half || 8)), size: specMap.line1.size, color: specMap.line1.color, font: specMap.line1.font, deco: specMap.line1.deco, rotate: specMap.line1.rotate, x: defaultX, y: pickY(specMap.line1) },
+      line2:    { text: ct.line2    ?? title.slice(Math.min(10, half || 8), 20), size: specMap.line2.size, color: specMap.line2.color, font: specMap.line2.font, deco: specMap.line2.deco, rotate: specMap.line2.rotate, x: defaultX, y: pickY(specMap.line2) },
+      subTitle: { text: ct.subTitle ?? (platData?.name || ''), size: specMap.subTitle.size, color: specMap.subTitle.color, font: specMap.subTitle.font, deco: specMap.subTitle.deco, rotate: specMap.subTitle.rotate, x: defaultX, y: pickY(specMap.subTitle) },
+    };
+  }
+
+  function buildRatioSlice(pData, savedSlice, ratioStr, fallbackPresetId = 'doc_gold') {
+    const presetId = normalizePresetId(savedSlice?.presetId || fallbackPresetId);
+    const defLines = defaultLinesFor(pData, presetId, ratioStr);
+    const lines = {};
+    for (const def of LINE_DEFS) {
+      const sLine = savedSlice?.lines?.[def.key];
+      lines[def.key] = sLine ? { ...defLines[def.key], ...sLine } : defLines[def.key];
+    }
+    return {
+      presetId,
+      textScale: savedSlice?.textScale ?? 1,
+      img: { zoom: 1, panX: 0, panY: 0, dim: 0.48, ...(savedSlice?.img || {}) },
+      lines,
     };
   }
 
@@ -497,16 +655,28 @@
     if (runtime[platId]) return runtime[platId];
     const spec = getSpec(platId);
     const pData = pkgData?.platforms?.[platId] || {};
-    const saved = pData._state || null;
-    const presetId = saved?.presetId || (platId === 'xiaohongshu' ? 'minimal' : platId === 'gongzhonghao' ? 'gold' : 'neon');
+    const diskSaved = pData._state || null;
+    const localDraft = readLocalDraft(activeTopicId, platId);
+    // 优先使用更新的一份（已落盘 state.json 与本地草稿按时间戳比较）
+    const saved =
+      localDraft && (!diskSaved?.savedAt || (localDraft.updatedAt || 0) > (diskSaved.savedAt || 0))
+        ? localDraft
+        : diskSaved;
+
+    const ratio = saved?.ratio || spec.defaultRatios[0] || '16:9';
+    const fallbackPresetId = normalizePresetId(saved?.presetId || 'doc_gold');
+    const byRatio = {};
+    for (const r of RATIO_KEYS) {
+      // 兼容旧版未分 byRatio 的 state.json：仅迁移到旧保存的那个 ratio，其他两个板式保持各自默认布局不串
+      const slice = saved?.byRatio?.[r] || (saved && !saved.byRatio && saved.ratio === r ? saved : null);
+      byRatio[r] = buildRatioSlice(pData, slice, r, fallbackPresetId);
+    }
+
     const st = {
-      ratio: saved?.ratio || spec.defaultRatios[0] || '16:9',
+      ratio,
       exportRatios: Array.isArray(saved?.exportRatios) && saved.exportRatios.length ? [...saved.exportRatios] : [...spec.defaultRatios],
-      presetId,
-      textScale: saved?.textScale ?? 1,
-      img: { zoom: 1, panX: 0, panY: 0, dim: 0.48, ...(saved?.img || {}) },
+      byRatio,
       baseImages: {},
-      lines: saved?.lines ? JSON.parse(JSON.stringify(saved.lines)) : defaultLinesFor(pData, presetId),
     };
     runtime[platId] = st;
 
@@ -622,22 +792,23 @@
   }
 
   function syncCanvasControls(st) {
+    const rs = activeRatioState(st);
     document.querySelectorAll('.ratio-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.ratio === st.ratio);
     });
     document.querySelectorAll('.exp-ratio').forEach((cb) => {
       cb.checked = st.exportRatios.includes(cb.value);
     });
-    $('imgZoom').value = st.img.zoom;
-    $('valZoom').textContent = `${Math.round(st.img.zoom * 100)}%`;
-    $('imgPanX').value = st.img.panX;
-    $('valPanX').textContent = st.img.panX;
-    $('imgPanY').value = st.img.panY;
-    $('valPanY').textContent = st.img.panY;
-    $('imgDim').value = st.img.dim;
-    $('valDim').textContent = `${Math.round(st.img.dim * 100)}%`;
-    $('textScale').value = st.textScale;
-    $('valTextScale').textContent = `${Math.round(st.textScale * 100)}%`;
+    $('imgZoom').value = rs.img.zoom;
+    $('valZoom').textContent = `${Math.round(rs.img.zoom * 100)}%`;
+    $('imgPanX').value = rs.img.panX;
+    $('valPanX').textContent = Math.round(rs.img.panX);
+    $('imgPanY').value = rs.img.panY;
+    $('valPanY').textContent = Math.round(rs.img.panY);
+    $('imgDim').value = rs.img.dim;
+    $('valDim').textContent = `${Math.round(rs.img.dim * 100)}%`;
+    $('textScale').value = rs.textScale;
+    $('valTextScale').textContent = `${Math.round(rs.textScale * 100)}%`;
   }
 
   function syncCopyForm(spec, p) {
@@ -697,44 +868,129 @@
   }
 
   function renderPresets(st) {
+    const rs = activeRatioState(st);
     const box = $('presetRow');
     box.innerHTML = PRESETS.map((pr) => `
-      <button class="preset-chip ${pr.id === st.presetId ? 'active' : ''}" data-preset="${pr.id}">
+      <button class="preset-chip ${pr.id === rs.presetId ? 'active' : ''}" data-preset="${pr.id}">
         <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${pr.accent};margin-right:6px;"></span>${pr.name}
       </button>
     `).join('');
     box.querySelectorAll('.preset-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pr = PRESETS.find((x) => x.id === btn.dataset.preset);
-        st.presetId = pr.id;
-        st.lines.kicker.color = pr.badgeFg;
-        st.lines.bigNum.color = pr.num;
-        st.lines.line1.color = pr.title;
-        st.lines.line2.color = pr.accent;
-        st.lines.subTitle.color = pr.sub;
+        const cur = activeRatioState(st);
+        cur.presetId = pr.id;
+        const specMap = buildPresetSpecsForStyle(pr.id);
+        for (const def of LINE_DEFS) {
+          const sp = specMap[def.key];
+          if (!sp || !cur.lines[def.key]) continue;
+          cur.lines[def.key].font = sp.font;
+          cur.lines[def.key].size = sp.size;
+          cur.lines[def.key].color = sp.color;
+          cur.lines[def.key].deco = sp.deco;
+          cur.lines[def.key].rotate = sp.rotate;
+        }
+        saveLocalDraft();
         renderPresets(st);
         renderLinesEditor(st);
         renderCanvas();
       });
     });
+
+    // 渲染当前板式（3:4 / 9:16 / 16:9）已保存的自定义排版预设（各板式独立，不串）
+    const customBox = $('customPresetsBox');
+    if (customBox) {
+      const list = loadCustomPresets().filter((p) => p.ratio === st.ratio);
+      if (list.length === 0) {
+        customBox.innerHTML = `<div style="font-size:11px;color:var(--muted);">当前 ${st.ratio} 暂无自定义预设，调满意后点右上角「+ 保存当前板式预设」</div>`;
+      } else {
+        customBox.innerHTML = `
+          <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">已存 ${st.ratio} 自定义预设（点击一键套用）：</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+            ${list.map((cp) => `
+              <span style="display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;background:#10131c;overflow:hidden;">
+                <button class="sm apply-custom-preset" data-id="${escapeHtml(cp.id)}" style="border:none;border-radius:0;background:transparent;padding:4px 8px;font-size:11px;">★ ${escapeHtml(cp.name)}</button>
+                <button class="sm del-custom-preset" data-id="${escapeHtml(cp.id)}" title="删除预设" style="border:none;border-left:1px solid var(--border);border-radius:0;background:transparent;padding:4px 6px;font-size:11px;color:var(--muted);">×</button>
+              </span>
+            `).join('')}
+          </div>
+        `;
+        customBox.querySelectorAll('.apply-custom-preset').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = loadCustomPresets().find((p) => p.id === btn.dataset.id);
+            if (!target) return;
+            const cur = activeRatioState(st);
+            cur.presetId = normalizePresetId(target.presetId || cur.presetId);
+            cur.textScale = Number(target.textScale ?? 1);
+            for (const def of LINE_DEFS) {
+              const savedLn = target.lines?.[def.key];
+              if (!savedLn || !cur.lines[def.key]) continue;
+              // 保留当前文案内容，仅套用位置/字号/字体/颜色/装饰/倾斜
+              cur.lines[def.key] = {
+                ...cur.lines[def.key],
+                x: savedLn.x,
+                y: savedLn.y,
+                size: savedLn.size,
+                font: savedLn.font,
+                color: savedLn.color,
+                deco: savedLn.deco,
+                rotate: savedLn.rotate,
+              };
+            }
+            saveLocalDraft();
+            syncCanvasControls(st);
+            renderPresets(st);
+            renderLinesEditor(st);
+            renderCanvas();
+            toast(`已套用 ${st.ratio} 预设「${target.name}」`);
+          });
+        });
+        customBox.querySelectorAll('.del-custom-preset').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const next = loadCustomPresets().filter((p) => p.id !== btn.dataset.id);
+            saveCustomPresets(next);
+            renderPresets(st);
+            toast('已删除自定义预设');
+          });
+        });
+      }
+    }
   }
 
   function renderLinesEditor(st) {
+    const rs = activeRatioState(st);
     const container = $('linesEditor');
+    const specMap = buildPresetSpecsForStyle(rs.presetId);
     container.innerHTML = LINE_DEFS.map((def) => {
-      const ln = st.lines[def.key];
+      const ln = rs.lines[def.key];
+      const curFont = ln.font || specMap[def.key]?.font || 'heavy';
+      const curDeco = ln.deco || specMap[def.key]?.deco || 'outline';
+      const curRotate = Number(ln.rotate ?? specMap[def.key]?.rotate ?? 0);
       return `
         <div class="line-item ${selectedLineKey === def.key ? 'selected' : ''}" data-line="${def.key}">
           <div class="line-meta">
             <span>${def.label}</span>
-            <span>Y: ${Math.round(ln.y * 100)}%</span>
+            <span>X:${Math.round(ln.x * 100)}% · Y:${Math.round(ln.y * 100)}%</span>
           </div>
           <input type="text" class="ln-text" data-key="${def.key}" value="${escapeHtml(ln.text)}" placeholder="留空则隐藏该行" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+            <select class="ln-font" data-key="${def.key}" title="字体样式" style="font-size:11px;padding:3px 6px;">
+              ${Object.entries(FONT_SHORT_LABELS).map(([k, lbl]) => `<option value="${k}" ${curFont === k ? 'selected' : ''}>字体：${lbl}</option>`).join('')}
+            </select>
+            <select class="ln-deco" data-key="${def.key}" title="文字装饰" style="font-size:11px;padding:3px 6px;">
+              ${Object.entries(DECO_SHORT_LABELS).map(([k, lbl]) => `<option value="${k}" ${curDeco === k ? 'selected' : ''}>装饰：${lbl}</option>`).join('')}
+            </select>
+          </div>
           <div class="line-controls">
             <input type="range" class="ln-size" data-key="${def.key}" min="24" max="220" step="2" value="${ln.size}" title="字号" />
             <input type="color" class="ln-color" data-key="${def.key}" value="${toHex(ln.color)}" title="颜色" />
-            <input type="number" class="ln-x" data-key="${def.key}" value="${Math.round(ln.x * 100)}" min="5" max="95" title="水平位置 %" />
-            <input type="number" class="ln-y" data-key="${def.key}" value="${Math.round(ln.y * 100)}" min="5" max="95" title="垂直位置 %" />
+            <input type="number" class="ln-x" data-key="${def.key}" value="${Math.round(ln.x * 100)}" min="2" max="98" title="水平位置 %" />
+            <input type="number" class="ln-y" data-key="${def.key}" value="${Math.round(ln.y * 100)}" min="2" max="98" title="垂直位置 %" />
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);">
+            <span style="white-space:nowrap;">本行倾斜</span>
+            <input type="range" class="ln-rotate" data-key="${def.key}" min="-10" max="10" step="1" value="${curRotate}" style="flex:1;" title="本行倾斜角度 (-10° ~ +10°)" />
+            <span class="ln-rotate-val" data-key="${def.key}" style="min-width:28px;text-align:right;font-variant-numeric:tabular-nums;">${curRotate}°</span>
           </div>
         </div>
       `;
@@ -747,51 +1003,99 @@
       });
     });
     container.querySelectorAll('.ln-text').forEach((inp) => {
-      inp.addEventListener('input', () => { st.lines[inp.dataset.key].text = inp.value; renderCanvas(); });
+      inp.addEventListener('input', () => { activeRatioState(st).lines[inp.dataset.key].text = inp.value; saveLocalDraft(); renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-font').forEach((sel) => {
+      sel.addEventListener('change', () => { activeRatioState(st).lines[sel.dataset.key].font = sel.value; saveLocalDraft(); renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-deco').forEach((sel) => {
+      sel.addEventListener('change', () => { activeRatioState(st).lines[sel.dataset.key].deco = sel.value; saveLocalDraft(); renderCanvas(); });
     });
     container.querySelectorAll('.ln-size').forEach((inp) => {
-      inp.addEventListener('input', () => { st.lines[inp.dataset.key].size = Number(inp.value); renderCanvas(); });
+      inp.addEventListener('input', () => { activeRatioState(st).lines[inp.dataset.key].size = Number(inp.value); saveLocalDraft(); renderCanvas(); });
     });
     container.querySelectorAll('.ln-color').forEach((inp) => {
-      inp.addEventListener('input', () => { st.lines[inp.dataset.key].color = inp.value; renderCanvas(); });
+      inp.addEventListener('input', () => { activeRatioState(st).lines[inp.dataset.key].color = inp.value; saveLocalDraft(); renderCanvas(); });
     });
     container.querySelectorAll('.ln-x').forEach((inp) => {
-      inp.addEventListener('input', () => { st.lines[inp.dataset.key].x = Math.max(0.05, Math.min(0.95, Number(inp.value) / 100)); renderCanvas(); });
+      inp.addEventListener('input', () => { activeRatioState(st).lines[inp.dataset.key].x = Math.max(0.02, Math.min(0.98, Number(inp.value) / 100)); saveLocalDraft(); renderCanvas(); });
     });
     container.querySelectorAll('.ln-y').forEach((inp) => {
-      inp.addEventListener('input', () => { st.lines[inp.dataset.key].y = Math.max(0.05, Math.min(0.95, Number(inp.value) / 100)); renderCanvas(); });
+      inp.addEventListener('input', () => { activeRatioState(st).lines[inp.dataset.key].y = Math.max(0.02, Math.min(0.98, Number(inp.value) / 100)); saveLocalDraft(); renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-rotate').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const val = Number(inp.value);
+        activeRatioState(st).lines[inp.dataset.key].rotate = val;
+        const lbl = container.querySelector(`.ln-rotate-val[data-key="${inp.dataset.key}"]`);
+        if (lbl) lbl.textContent = `${val}°`;
+        saveLocalDraft();
+        renderCanvas();
+      });
     });
   }
 
   function renderPrompts(pData, spec) {
-    const lang = $('promptLang').value;
     const prompts = pData.prompts || {};
+    const promptsByRatio = pData.promptsByRatio || {};
+    const curRatio = (activePlatformId && ensureRuntime(activePlatformId).ratio) || (spec && spec.defaultRatios && spec.defaultRatios[0]) || '3:4';
     const topicTitle = pkgData?.topicTitle || '';
-    const styles = [
-      { key: 'cinema', name: '纪实电影感 (Cinema)', fallbackZh: `电影级纪实画面，主题「${topicTitle}」，暗调高对比光影，构图留出居中文字安全区，无任何文字与水印，8K 超清摄影`, fallbackEn: `Cinematic documentary photography for "${topicTitle}", moody high-contrast lighting, clean negative space for headline typography, no text, no watermark, 8k` },
-      { key: 'surreal', name: '超现实隐喻 (Surreal)', fallbackZh: `概念插画与超现实视觉隐喻，表现「${topicTitle}」核心冲突，戏剧化体积光，高饱和点缀色，无文字`, fallbackEn: `Surreal conceptual editorial artwork depicting "${topicTitle}", dramatic volumetric lighting, bold accent color, clean composition, no text` },
-      { key: 'macro', name: '科技微距 (Macro)', fallbackZh: `极简科技微距摄影，深色玻璃与金属质感，聚焦「${topicTitle}」核心象征物，浅景深霓虹轮廓光，无文字`, fallbackEn: `Minimalist tech macro photography, dark glass and brushed metal, symbolic object for "${topicTitle}", shallow depth of field, rim lighting, no text` },
+
+    const styleTabs = [
+      { key: 'cinema', label: '🎬 电影光影感' },
+      { key: 'surreal', label: '🔥 超现实大片' },
+      { key: 'macro', label: '✨ 商业微距感' },
     ];
+    const styleRow = $('promptStyleRow');
+    if (styleRow) {
+      styleRow.innerHTML = styleTabs.map((s) => `
+        <button class="sm ${activePromptStyle === s.key ? 'primary' : ''}" data-pstyle="${s.key}" style="padding:5px 4px;font-size:11px;">${s.label}</button>
+      `).join('');
+      styleRow.querySelectorAll('button[data-pstyle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activePromptStyle = btn.dataset.pstyle;
+          renderPrompts(pData, spec);
+        });
+      });
+    }
+
+    const fallbackBase = prompts[activePromptStyle] || prompts.cinema || null;
+    const ratioMap = promptsByRatio[activePromptStyle] || {};
+    const ratioCards = [
+      { key: '3:4',  label: '① 3:4 竖版（重心偏下）' },
+      { key: '9:16', label: '② 9:16 竖屏（重心下三分之一）' },
+      { key: '16:9', label: '③ 16:9 横屏（左空右实）' },
+    ];
+
     const box = $('promptsContainer');
-    box.innerHTML = styles.map((s) => {
-      const txt = (prompts[s.key] && prompts[s.key][lang]) || (lang === 'zh' ? s.fallbackZh : s.fallbackEn);
+    box.innerHTML = ratioCards.map((rc) => {
+      const entry = ratioMap[rc.key] || fallbackBase;
+      const zhTxt = entry?.zh || '';
+      const enTxt = entry?.en || '';
+      const hasPrompt = Boolean(zhTxt || enTxt);
+      const showTxt = hasPrompt ? (zhTxt || enTxt) : '请新建选题';
+      const isCur = curRatio === rc.key;
       return `
-        <div>
-          <div class="field-head" style="margin-bottom:4px;">
-            <span style="font-size:11px;color:var(--muted);">${s.name}</span>
-            <button class="sm copy-prompt" data-text="${escapeHtml(txt)}">复制</button>
+        <div style="border:1.5px solid ${isCur ? 'var(--accent)' : 'var(--border)'};border-radius:8px;padding:8px;background:${isCur ? 'rgba(76,141,255,0.08)' : '#10131c'};">
+          <div class="field-head" style="margin-bottom:5px;gap:4px;">
+            <span style="font-size:11px;font-weight:700;color:${isCur ? '#93c5fd' : 'var(--text)'};">${rc.label}${isCur ? ' · 当前画幅' : ''}</span>
+            <div style="display:flex;gap:4px;">
+              <button class="sm copy-prompt" ${hasPrompt ? '' : 'disabled'} data-text="${escapeHtml(zhTxt)}" data-msg="已复制 ${rc.key} 中文词">复制中文</button>
+              <button class="sm copy-prompt" ${hasPrompt ? '' : 'disabled'} data-text="${escapeHtml(enTxt)}" data-msg="已复制 ${rc.key} 英文词">英文词</button>
+            </div>
           </div>
-          <div class="prompt-box">${escapeHtml(txt)}</div>
+          <div class="prompt-box" style="border:none;padding:0;background:transparent;${hasPrompt ? '' : 'color:var(--muted);'}">${escapeHtml(showTxt)}</div>
         </div>
       `;
     }).join('');
     box.querySelectorAll('.copy-prompt').forEach((btn) => {
-      btn.addEventListener('click', () => copyText(btn.dataset.text, '已复制提示词'));
+      btn.addEventListener('click', () => copyText(btn.dataset.text, btn.dataset.msg || '已复制提示词'));
     });
   }
 
   function renderToContext(targetCtx, w, h, st, ratioStr, withGuides) {
-    const preset = PRESETS.find((p) => p.id === st.presetId) || PRESETS[0];
+    const rs = activeRatioState(st, ratioStr);
+    const preset = PRESETS.find((p) => p.id === rs.presetId) || PRESETS[0];
 
     // Background gradient
     const grad = targetCtx.createLinearGradient(0, 0, w, h);
@@ -800,22 +1104,22 @@
     targetCtx.fillStyle = grad;
     targetCtx.fillRect(0, 0, w, h);
 
-    // Subtle grid texture when no base image
-    const baseEntry = st.baseImages[ratioStr] || Object.values(st.baseImages)[0];
+    // 每个板式底图完全独立，严禁把 3:4 底图串到 16:9
+    const baseEntry = st.baseImages[ratioStr];
     if (baseEntry?.imgObj) {
       const img = baseEntry.imgObj;
-      const coverScale = Math.max(w / img.width, h / img.height) * st.img.zoom;
+      const coverScale = Math.max(w / img.width, h / img.height) * rs.img.zoom;
       const dw = img.width * coverScale;
       const dh = img.height * coverScale;
-      const dx = (w - dw) / 2 + st.img.panX;
-      const dy = (h - dh) / 2 + st.img.panY;
+      const dx = (w - dw) / 2 + rs.img.panX;
+      const dy = (h - dh) / 2 + rs.img.panY;
       targetCtx.drawImage(img, dx, dy, dw, dh);
 
       // Vignette / dim overlay
       const vg = targetCtx.createLinearGradient(0, 0, 0, h);
-      vg.addColorStop(0, `rgba(0,0,0,${Math.min(0.95, st.img.dim * 0.7)})`);
-      vg.addColorStop(0.5, `rgba(0,0,0,${st.img.dim * 0.45})`);
-      vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.95, st.img.dim * 1.15)})`);
+      vg.addColorStop(0, `rgba(0,0,0,${Math.min(0.95, rs.img.dim * 0.7)})`);
+      vg.addColorStop(0.5, `rgba(0,0,0,${rs.img.dim * 0.45})`);
+      vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.95, rs.img.dim * 1.15)})`);
       targetCtx.fillStyle = vg;
       targetCtx.fillRect(0, 0, w, h);
     } else {
@@ -825,47 +1129,106 @@
       for (let y = 0; y < h; y += 64) { targetCtx.beginPath(); targetCtx.moveTo(0, y); targetCtx.lineTo(w, y); targetCtx.stroke(); }
     }
 
-    // Accent corner bar
-    targetCtx.fillStyle = preset.accent;
-    targetCtx.fillRect(0, 0, w, 10);
-
-    // Text scale adapted by canvas width
-    const widthFactor = w / 1280;
-    const scale = st.textScale * widthFactor;
-
-    targetCtx.textAlign = 'center';
-    targetCtx.textBaseline = 'middle';
+    // 逐行独立字体、倾斜与 6 种装饰渲染器
+    const isHoriz = ratioStr === '16:9';
+    const horizScale = isHoriz ? 1.15 : 1.0;
+    const specMap = buildPresetSpecsForStyle(rs.presetId);
+    const recordHits = targetCtx === ctx;
+    if (recordHits) lastHitBoxes = {};
 
     for (const def of LINE_DEFS) {
-      const ln = st.lines[def.key];
+      const ln = rs.lines[def.key];
       const txt = String(ln?.text || '').trim();
       if (!txt) continue;
-      const px = ln.x * w;
-      const py = ln.y * h;
-      const fontSize = Math.round(ln.size * scale);
-      targetCtx.font = `${def.weight} ${fontSize}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif`;
+      const px = Math.round(ln.x * w);
+      const py = Math.round(ln.y * h);
+      const pxSize = Math.max(14, Math.round(Number(ln.size || 60) * horizScale * rs.textScale));
+      const fontKey = ln.font || specMap[def.key]?.font || 'heavy';
+      const deco = ln.deco || specMap[def.key]?.deco || 'outline';
+      const rotRad = (Number(ln.rotate ?? specMap[def.key]?.rotate ?? 0) * Math.PI) / 180;
+      const align = isHoriz ? 'left' : 'center';
 
-      if (def.pill) {
-        const tw = targetCtx.measureText(txt).width;
-        const padX = fontSize * 0.7;
-        const padY = fontSize * 0.35;
-        const rx = px - tw / 2 - padX;
-        const ry = py - fontSize / 2 - padY;
-        const rw = tw + padX * 2;
-        const rh = fontSize + padY * 2;
-        targetCtx.fillStyle = preset.badgeBg;
-        roundRect(targetCtx, rx, ry, rw, rh, rh / 2);
-        targetCtx.fill();
-        targetCtx.fillStyle = ln.color || preset.badgeFg;
-        targetCtx.fillText(txt, px, py + 2);
-      } else {
-        targetCtx.lineJoin = 'round';
-        targetCtx.lineWidth = Math.max(4, fontSize * 0.1);
-        targetCtx.strokeStyle = preset.stroke;
-        targetCtx.strokeText(txt, px, py);
-        targetCtx.fillStyle = ln.color;
-        targetCtx.fillText(txt, px, py);
+      targetCtx.save();
+      targetCtx.translate(px, py);
+      if (rotRad !== 0) targetCtx.rotate(rotRad);
+
+      targetCtx.font = buildCssFontString(fontKey, pxSize);
+      targetCtx.textAlign = align;
+      targetCtx.textBaseline = 'middle';
+
+      const textW = targetCtx.measureText(txt).width;
+      const padX = Math.round(pxSize * 0.34);
+      const boxW = textW + padX * 2;
+      const boxH = Math.round(pxSize * 1.28);
+      const localLeft = align === 'left' ? -padX : -boxW / 2;
+      const localTop = -boxH / 2;
+
+      if (recordHits) {
+        lastHitBoxes[def.key] = {
+          left: (px + localLeft) / w,
+          top: (py + localTop) / h,
+          right: (px + localLeft + boxW) / w,
+          bottom: (py + localTop + boxH) / h,
+          cx: (px + localLeft + boxW / 2) / w,
+          cy: py / h,
+        };
       }
+
+      if (deco === 'yellow_sticker') {
+        targetCtx.fillStyle = '#060911';
+        roundRect(targetCtx, localLeft + 8, localTop + 8, boxW, boxH, Math.round(pxSize * 0.14));
+        targetCtx.fill();
+        const yg = targetCtx.createLinearGradient(localLeft, localTop, localLeft + boxW, localTop + boxH);
+        yg.addColorStop(0, '#fef08a');
+        yg.addColorStop(1, '#facc15');
+        targetCtx.fillStyle = yg;
+        roundRect(targetCtx, localLeft, localTop, boxW, boxH, Math.round(pxSize * 0.14));
+        targetCtx.fill();
+      } else if (deco === 'red_sticker') {
+        targetCtx.fillStyle = '#060911';
+        roundRect(targetCtx, localLeft + 6, localTop + 6, boxW, boxH, Math.round(pxSize * 0.14));
+        targetCtx.fill();
+        targetCtx.fillStyle = '#e11d48';
+        roundRect(targetCtx, localLeft, localTop, boxW, boxH, Math.round(pxSize * 0.14));
+        targetCtx.fill();
+      } else if (deco === 'dark_pill') {
+        targetCtx.fillStyle = 'rgba(6, 15, 28, 0.85)';
+        targetCtx.strokeStyle = ln.color || '#6ee7b7';
+        targetCtx.lineWidth = 3;
+        roundRect(targetCtx, localLeft, localTop, boxW, boxH, boxH / 2);
+        targetCtx.fill();
+        targetCtx.stroke();
+      } else if (deco === 'red_seal') {
+        targetCtx.fillStyle = '#b91c1c';
+        targetCtx.strokeStyle = '#fca5a5';
+        targetCtx.lineWidth = 2.5;
+        roundRect(targetCtx, localLeft, localTop, boxW, boxH, 6);
+        targetCtx.fill();
+        targetCtx.stroke();
+      } else if (deco === 'rose_marker') {
+        targetCtx.fillStyle = 'rgba(225, 29, 72, 0.92)';
+        roundRect(targetCtx, localLeft + padX * 0.4, 2, textW + padX * 1.2, Math.round(pxSize * 0.50), 5);
+        targetCtx.fill();
+      }
+
+      const isDarkTextOnLight = deco === 'yellow_sticker' && (ln.color === '#090d16' || ln.color === '#000000');
+      if (!isDarkTextOnLight && deco !== 'red_sticker' && deco !== 'red_seal') {
+        targetCtx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+        targetCtx.shadowBlur = Math.round(pxSize * 0.24);
+        targetCtx.shadowOffsetX = 0;
+        targetCtx.shadowOffsetY = Math.max(3, Math.round(pxSize * 0.06));
+        targetCtx.lineJoin = 'round';
+        targetCtx.miterLimit = 2;
+        targetCtx.lineWidth = Math.max(5, Math.round(pxSize * 0.16));
+        targetCtx.strokeStyle = '#060911';
+        targetCtx.strokeText(txt, 0, 0);
+      }
+
+      targetCtx.shadowBlur = 0;
+      targetCtx.shadowOffsetY = 0;
+      targetCtx.fillStyle = ln.color || '#ffffff';
+      targetCtx.fillText(txt, 0, 0);
+      targetCtx.restore();
     }
 
     if (withGuides) {
@@ -907,6 +1270,7 @@
       const imgObj = await loadImageFromUrl(dataUrl);
       const st = ensureRuntime(activePlatformId);
       st.baseImages[st.ratio] = { dataUrl, imgObj };
+      saveLocalDraft();
       renderCanvas();
       toast(`已载入 ${st.ratio} 底图`);
     };
@@ -921,12 +1285,14 @@
       .split(/[\s,，]+/)
       .map((s) => s.replace(/^#+/, '').trim())
       .filter(Boolean);
+    const curRs = activeRatioState(ensureRuntime(activePlatformId));
     const info = {
       title,
       altTitles,
       hashtags,
-      coverText: Object.fromEntries(LINE_DEFS.map((d) => [d.key, runtime[activePlatformId].lines[d.key].text])),
+      coverText: Object.fromEntries(LINE_DEFS.map((d) => [d.key, curRs.lines[d.key].text])),
       prompts: pkgData?.platforms?.[activePlatformId]?.prompts || undefined,
+      promptsByRatio: pkgData?.platforms?.[activePlatformId]?.promptsByRatio || undefined,
     };
     if (spec.needArticle) {
       info.summary = $('fieldSummary').value.trim();
@@ -976,13 +1342,16 @@
         if (entry.dataUrl) baseImages[r] = entry.dataUrl;
       }
 
+      const curRs = activeRatioState(st);
       const stateToSave = {
         ratio: st.ratio,
         exportRatios: st.exportRatios,
-        presetId: st.presetId,
-        textScale: st.textScale,
-        img: st.img,
-        lines: st.lines,
+        presetId: curRs.presetId,
+        textScale: curRs.textScale,
+        img: curRs.img,
+        lines: curRs.lines,
+        byRatio: JSON.parse(JSON.stringify(st.byRatio)),
+        savedAt: Date.now(),
       };
 
       const res = await fetch('/api/cover-studio/save-platform', {
@@ -1046,8 +1415,14 @@
     btn.addEventListener('click', () => {
       const st = ensureRuntime(activePlatformId);
       st.ratio = btn.dataset.ratio;
+      saveLocalDraft();
       syncCanvasControls(st);
+      renderPresets(st);
+      renderLinesEditor(st);
       renderCanvas();
+      const spec = getSpec(activePlatformId);
+      const pData = (pkgData && pkgData.platforms && pkgData.platforms[activePlatformId]) || {};
+      if (spec) renderPrompts(pData, spec);
     });
   });
 
@@ -1078,18 +1453,37 @@
     renderCanvas();
   });
 
-  $('btnDownloadPng').addEventListener('click', () => {
+  $('btnDownloadPng').addEventListener('click', async () => {
     const st = ensureRuntime(activePlatformId);
     const spec = getSpec(activePlatformId);
+    if (!activeTopicId || !spec) {
+      toast('请先选择选题', 'err');
+      return;
+    }
     const prev = showSafeArea;
     showSafeArea = false;
     renderCanvas();
-    const a = document.createElement('a');
-    a.download = `${activeTopicId}_${spec.dir}_${st.ratio.replace(':', 'x')}.png`;
-    a.href = canvas.toDataURL('image/png');
-    a.click();
+    const dataUrl = canvas.toDataURL('image/png');
     showSafeArea = prev;
     renderCanvas();
+    try {
+      const res = await fetch('/api/cover-studio/save-png', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topicId: activeTopicId,
+          platformId: activePlatformId,
+          ratio: st.ratio,
+          dataUrl,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || '保存失败');
+      saveLocalDraft();
+      toast(`已保存到交付包：${spec.dir}/${result.filename}`);
+    } catch (err) {
+      toast(err.message || '保存 PNG 失败', 'err');
+    }
   });
 
   // Drag & drop base image
@@ -1114,42 +1508,105 @@
     }
   });
 
-  // Canvas text dragging
+  // Canvas text dragging（精准包围盒命中 + 保留点击偏移量，彻底根治拖动回弹/漂移）
   canvas.addEventListener('pointerdown', (e) => {
     const rect = canvas.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
     const st = ensureRuntime(activePlatformId);
-    let bestKey = selectedLineKey;
-    let bestDist = Infinity;
-    for (const def of LINE_DEFS) {
-      const ln = st.lines[def.key];
-      if (!String(ln.text || '').trim()) continue;
-      const d = Math.hypot(ln.x - nx, ln.y - ny);
-      if (d < bestDist) { bestDist = d; bestKey = def.key; }
+    const rs = activeRatioState(st);
+
+    let bestKey = null;
+    for (let i = LINE_DEFS.length - 1; i >= 0; i--) {
+      const key = LINE_DEFS[i].key;
+      const hb = lastHitBoxes[key];
+      if (!hb) continue;
+      if (nx >= hb.left && nx <= hb.right && ny >= hb.top && ny <= hb.bottom) {
+        bestKey = key;
+        break;
+      }
     }
+    if (!bestKey) {
+      let bestDist = Infinity;
+      for (const def of LINE_DEFS) {
+        const ln = rs.lines[def.key];
+        if (!String(ln.text || '').trim()) continue;
+        const hb = lastHitBoxes[def.key];
+        const cx = hb ? hb.cx : ln.x;
+        const cy = hb ? hb.cy : ln.y;
+        const d = Math.hypot(cx - nx, cy - ny);
+        if (d < bestDist) { bestDist = d; bestKey = def.key; }
+      }
+    }
+    if (!bestKey) return;
     selectedLineKey = bestKey;
-    dragState = { key: bestKey };
+    const ln = rs.lines[bestKey];
+    dragState = {
+      key: bestKey,
+      offsetX: ln.x - nx,
+      offsetY: ln.y - ny,
+    };
     canvas.setPointerCapture(e.pointerId);
     renderLinesEditor(st);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!dragState) return;
     const rect = canvas.getBoundingClientRect();
-    const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
-    const ny = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
     const st = ensureRuntime(activePlatformId);
-    st.lines[dragState.key].x = nx;
-    st.lines[dragState.key].y = ny;
+    const rs = activeRatioState(st);
+    rs.lines[dragState.key].x = Math.max(0.02, Math.min(0.98, nx + dragState.offsetX));
+    rs.lines[dragState.key].y = Math.max(0.02, Math.min(0.98, ny + dragState.offsetY));
     renderCanvas();
   });
-  canvas.addEventListener('pointerup', () => {
+  canvas.addEventListener('pointerup', (e) => {
     if (!dragState) return;
+    try { canvas.releasePointerCapture(e.pointerId); } catch {}
     dragState = null;
+    saveLocalDraft();
     renderLinesEditor(ensureRuntime(activePlatformId));
   });
+  canvas.addEventListener('pointercancel', () => {
+    dragState = null;
+  });
 
-  // Sliders
+  // 保存当前板式自定义预设
+  $('btnSaveCustomPreset')?.addEventListener('click', () => {
+    const st = ensureRuntime(activePlatformId);
+    const rs = activeRatioState(st);
+    const existing = loadCustomPresets();
+    const sameRatioCount = existing.filter((p) => p.ratio === st.ratio).length;
+    const name = window.prompt(`为当前 ${st.ratio} 排版预设命名：`, `我的 ${st.ratio} 排版 ${sameRatioCount + 1}`);
+    if (!name || !name.trim()) return;
+    const linesSnap = {};
+    for (const def of LINE_DEFS) {
+      const ln = rs.lines[def.key];
+      linesSnap[def.key] = {
+        x: ln.x,
+        y: ln.y,
+        size: ln.size,
+        font: ln.font,
+        color: ln.color,
+        deco: ln.deco,
+        rotate: ln.rotate,
+      };
+    }
+    const presetObj = {
+      id: `cp_${Date.now()}`,
+      name: name.trim().slice(0, 24),
+      ratio: st.ratio,
+      presetId: rs.presetId,
+      textScale: rs.textScale,
+      lines: linesSnap,
+      createdAt: new Date().toISOString(),
+    };
+    saveCustomPresets([presetObj, ...existing]);
+    renderPresets(st);
+    toast(`已保存 ${st.ratio} 自定义预设「${presetObj.name}」`);
+  });
+
+  // Sliders（严格作用在当前板式 activeRatioState）
   for (const [id, prop, valId, fmt] of [
     ['imgZoom', 'zoom', 'valZoom', (v) => `${Math.round(v * 100)}%`],
     ['imgPanX', 'panX', 'valPanX', (v) => `${Math.round(v)}`],
@@ -1158,28 +1615,44 @@
   ]) {
     $(id).addEventListener('input', (e) => {
       const st = ensureRuntime(activePlatformId);
+      const rs = activeRatioState(st);
       const v = Number(e.target.value);
-      st.img[prop] = v;
+      rs.img[prop] = v;
       $(valId).textContent = fmt(v);
+      saveLocalDraft();
       renderCanvas();
     });
   }
 
   $('textScale').addEventListener('input', (e) => {
     const st = ensureRuntime(activePlatformId);
-    st.textScale = Number(e.target.value);
-    $('valTextScale').textContent = `${Math.round(st.textScale * 100)}%`;
+    const rs = activeRatioState(st);
+    rs.textScale = Number(e.target.value);
+    $('valTextScale').textContent = `${Math.round(rs.textScale * 100)}%`;
+    saveLocalDraft();
     renderCanvas();
   });
 
   $('btnResetLayout').addEventListener('click', () => {
     const st = ensureRuntime(activePlatformId);
+    const rs = activeRatioState(st);
+    const specMap = buildPresetSpecsForStyle(rs.presetId);
+    const pickY = (p) => (st.ratio === '16:9' ? p.y169 : st.ratio === '9:16' ? p.y916 : p.y34);
+    const defaultX = st.ratio === '16:9' ? 0.06 : 0.5;
     for (const def of LINE_DEFS) {
-      st.lines[def.key].x = 0.5;
-      st.lines[def.key].y = def.defaultY;
-      st.lines[def.key].size = def.size;
+      const sp = specMap[def.key];
+      rs.lines[def.key].x = defaultX;
+      rs.lines[def.key].y = sp ? pickY(sp) : def.defaultY;
+      rs.lines[def.key].size = sp ? sp.size : def.size;
+      if (sp) {
+        rs.lines[def.key].font = sp.font;
+        rs.lines[def.key].color = sp.color;
+        rs.lines[def.key].deco = sp.deco;
+        rs.lines[def.key].rotate = sp.rotate;
+      }
     }
-    st.textScale = 1;
+    rs.textScale = 1;
+    saveLocalDraft();
     syncCanvasControls(st);
     renderLinesEditor(st);
     renderCanvas();
@@ -1194,10 +1667,6 @@
     dst.baseImages[dst.ratio] = { ...entry };
     renderCanvas();
     toast(`已复用 ${getSpec(srcId).name} 的底图`);
-  });
-
-  $('promptLang').addEventListener('change', () => {
-    renderPrompts(pkgData?.platforms?.[activePlatformId] || {}, getSpec(activePlatformId));
   });
 
   // Live counters
@@ -1262,6 +1731,9 @@
 
   $('btnSavePlatform').addEventListener('click', saveCurrentPlatform);
 
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { if (pkgData) renderCanvas(); });
+  }
   fetchTopics().catch((err) => toast(err.message || String(err), 'err'));
 })();
 </script>

@@ -1145,6 +1145,7 @@ def write_pcm_to_48k_wav(pcm: bytes, wav_path: Path, sr: int = DEFAULT_SR, chann
         run_ffmpeg(
             "-loglevel", "error", "-y",
             "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", str(raw_path),
+            "-af", "aresample=48000,alimiter=limit=0.794:attack=2:release=40:level=false",
             "-ar", "48000", "-ac", str(channels), "-c:a", "pcm_s16le",
             str(wav_path),
         )

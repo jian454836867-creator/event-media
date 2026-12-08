@@ -278,7 +278,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   setPlayhead: (f) => set({ playhead: Math.max(0, Math.round(f)) }),
   setPlaying: (b) => set({ playing: b }),
   setZoom: (pxPerFrame) =>
-    set({ pxPerFrame: Math.min(10, Math.max(0.3, pxPerFrame)) }),
+    set({ pxPerFrame: Math.min(10, Math.max(0.01, pxPerFrame)) }),
   setPreview: (p) => set({ previewItem: p }),
 
   addTrack: (kind) => {
@@ -402,6 +402,15 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         if (!hit) return;
         const props = { ...hit.clip.props, ...propPatch };
         if (propPatch.file === undefined || canPlaceClip(hit.track, { ...hit.clip, props })) hit.clip.props = props;
+        if (propPatch.volume !== undefined && (hit.track.kind === "voiceover" || hit.clip.audioRole === "voiceover")) {
+          for (const t of d.tracks) {
+            for (const c of t.clips) {
+              if (c.id !== clipId && (t.kind === "voiceover" || c.audioRole === "voiceover")) {
+                c.props = { ...c.props, volume: propPatch.volume };
+              }
+            }
+          }
+        }
         if (s.linkCaptions && isCaptionClip(hit.track, hit.clip)) {
           const sharedPatch: Record<string, unknown> = {};
           for (const [k, v] of Object.entries(propPatch)) {

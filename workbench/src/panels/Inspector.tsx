@@ -198,6 +198,11 @@ export const Inspector: React.FC = () => {
         {card && card.schema.length > 0 && (
           <section>
             <div className="sec-title">{t("insp.contentStyle")}</div>
+            {(track.kind === "voiceover" || clip.audioRole === "voiceover") && (
+              <div className="dim" style={{ fontSize: 11, marginBottom: 8, lineHeight: 1.4 }}>
+                已开启全片旁白音量联动：调节当前片段音量会同步更新所有旁白片段。
+              </div>
+            )}
             {card.schema.map((field) => (
               <Row key={field.key} label={tx(field.label)}>
                 <PropControl
@@ -208,6 +213,31 @@ export const Inspector: React.FC = () => {
                 />
               </Row>
             ))}
+            {(track.kind === "bgm" || clip.audioRole === "bgm") && (() => {
+              const duckFloor = typeof clip.props.duckFloor === "number" ? clip.props.duckFloor : 0.45;
+              const strength = Math.max(0, Math.min(90, Math.round((1 - duckFloor) * 100)));
+              return (
+                <Row label="人声闪避强度">
+                  <span className="ctl-row">
+                    <input
+                      type="range"
+                      min={0}
+                      max={90}
+                      step={5}
+                      value={strength}
+                      onPointerDown={begin}
+                      onChange={(e) => {
+                        const pct = Number(e.target.value);
+                        updateClipProps(clip.id, { duckFloor: Number((1 - pct / 100).toFixed(2)) });
+                      }}
+                    />
+                    <span className="ctl-val" style={{ minWidth: 52 }}>
+                      {strength === 0 ? "关闭" : `${strength}%`}
+                    </span>
+                  </span>
+                </Row>
+              );
+            })()}
           </section>
         )}
 

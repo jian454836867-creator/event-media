@@ -171,8 +171,13 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 
 新选题立项时运行 `node workbench/scripts/new-topic.mjs "选题名称"`，或在「导出库」点「新建选题」。
 用分配好的 `项目输出/<编号>/`（`00XEV-YYYY-MM-DD-NN`）保存该选题的全部资料：`文案/`（定稿剧本、审音表、豆包配音缓存、`subtitles.srt`、QA 报告及可溯源论文数据档案 `research-dossier.json/.md`）、`素材/`、`工程/`、`成片/` 和 `交付包/`（8 平台封面与发布文案、`公众号/文章.md`、`YouTube/subtitles.srt`）。模板路线从仓库的共享模板复制到选题的 `工程/` 再制作。
-涉及科技、学术、科普或需要一手数据背书的选题时，在阶段 0 先按 `references/narrative-architectures.md` 根据目标时长（T1 30–60s / T2 1.5–4min / T3 5–10min / T4 10min+）选定叙事架构与调查深度，再按 `tools/paper-research/README.md` 运行 `node tools/paper-research/research.mjs`（支持 OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN），将可溯源事实（`F01..Fnn`）落盘至 `文案/research-dossier.json` 与 `.md`，供简报、分镜与口播脚本直接引用。
-采用本机豆包口播时，先在 `文案/` 按 `tools/doubao-tts/README.md` 完成热词审音与批量配音，待阶段 5 初始化 `工程/src/` 后再按 `tools/narration/README.md` 运行 `prepare.mjs` 生成旁白轨道、字幕清单及 `文案/subtitles.srt`（同步至 `交付包/YouTube/subtitles.srt`）。
+涉及科技、学术、科普或需要一手数据背书的选题时，在阶段 0 先按 `references/narrative-architectures.md` 根据目标时长（T1 30–60s / T2 1.5–4min / T3 5–10min / T4 10min+）选定叙事架构与调查深度，再按 `tools/paper-research/README.md` 运行 `node tools/paper-research/research.mjs`（支持 OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN），将可溯源事实（`F01..Fnn`）落盘至 `文案/research-dossier.json` 与 `.md`，供简报、分镜与口播脚本直接引用。随后立即运行 `node tools/evidence-capture/capture.mjs "项目输出/<编号>"` 自动抓取真实网页/论文/国标 2x 高清原件截图及重点句坐标 `focusBox` 至 `素材/evidence/{F01.png..., manifest.json}`（初始化 `工程/src/` 后同步拷贝至 `工程/public/evidence/`）。
+**证据截图按需使用与节奏铁律（克制、精准、随口播划重点）**：
+- **什么时候有必要加**：① 反直觉或易遭质疑的核心铁证数字/结论（如“88% 不达标”“3,464 款中 1,054 款”）；② 国标/法规/官方通报/招股书等需要白纸黑字亮明原文的条款；③ 自带直观图表/数据表的权威页面。
+- **什么时候没必要加（严禁硬塞）**：① 快节奏连珠炮列举多条佐证时（如 10 秒一个国家列举英/智/秘鲁，最多挑最具冲击力的 **1 项**亮一次原件，其余用动态对比卡/翻牌）；② 纯铺垫、过渡转折、常识背景句；③ 密密麻麻全英文且无法特写聚焦到具体 1～2 行数字/结论的整页大论文（观众看不懂）；④ **节奏间距锁**：相邻两张证据截图之间必须间隔 **≥ 25–35 秒（或至少隔开 1 个完整非截图镜头）**，绝不让前后主画面“闪一下就切走”。
+- **画面去噪红线**：**严禁在镜头顶部添加 `CHAPTER 01/02/03`、`PROLOGUE`、`EPILOGUE` 等英文章节胶囊/眉标**，画面直接上干净大标题或主体视觉。
+- **视觉与声画标准**：统一用 `assets/lib/EvidenceShot.tsx`——**只用纯荧光黄半透明笔触**（`multiply` 正片叠底，**严禁红框**）超近景特写扫过具体那 1～2 行核心证据，并通过 `cue()` 绑定 `highlightStartFrame` / `highlights` 做到**口播说到哪里、荧光笔划到哪里**；遇反爬/登录墙时标记需人工补截，严禁伪造假网页截图。
+采用本机豆包口播时，先在 `文案/` 按 `tools/doubao-tts/README.md` 完成热词审音与批量配音（**数字读音红线**：写 `script.json` 的 `tts_text` 时，① 凡是 **≥ 4 位的数量/金额/统计数字** 必须保留英文千分位逗号如 `3,464 款`、`1,054 款`、`15,000 人`，以自动触发豆包引擎 `normalize_tts_grouped_numbers` 转中文基数词；② 凡是 **3 位数 + 款/期/型** 等易被误判为型号的数量词，在 `tts_text` 中直接写中文基数词如 `三百五十四款`，`display_text` 保留阿拉伯数字；③ 年份如 `2022 年` 与编号/国标号不加逗号），待阶段 5 初始化 `工程/src/` 后再按 `tools/narration/README.md` 运行 `prepare.mjs` 生成旁白轨道、字幕清单及 `文案/subtitles.srt`（同步至 `交付包/YouTube/subtitles.srt`），并紧接着运行 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"` 生成 `工程/src/cueMap.ts`。**声画咬合红线**：镜头内的关键数字、对比卡片、清单要点与 `EvidenceShot` 荧光笔划重点严禁全部硬编码在前 150 帧，必须通过 `cue(shotId, '关键词')` + `assets/lib/VoiceSync.tsx`（`VoiceReveal / VoiceNumber / VoiceFocus / useVoiceProgress`）做到「读到哪里、哪里动起来」。
 画面中引用公开数据、学术论文、第三方素材或复原场景时，按 `references/compliance.md` 使用 `assets/lib/SourceCredit.tsx` 挂载防遮挡信源角标（默认左上角 `top:48, left:76`，严禁与底部字幕和动效主体冲突）。
 
 自主自由创作按 `references/pipeline.md` 从阶段 0 连续执行，不逐阶段等待用户确认。
@@ -195,7 +200,7 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-open --title "选题名称"
 ```
 
-告知用户地址 http://localhost:5198。在「成片库」按选题点击「导入正片」可按镜头 / 转场 / 字幕 / 音效拆成多轨，改完点「保存定稿」（自动重同步 `subtitles.srt`），在「导出库」渲染（渲染完成后自动触发 `tools/qa/post-render-qa.mjs` 输出 `*.qa.json` 与 `*.contact.jpg`），并可在顶栏「封面与发布包」可视化精修 8 平台封面、文案与公众号长文。
+告知用户地址 http://localhost:5198。在「成片库」按选题点击「导入正片」可按镜头 / 转场 / 字幕 / 音效拆成多轨，改完点「保存定稿」（自动重同步 `subtitles.srt`），在「导出库」渲染（渲染完成后自动触发 `tools/qa/post-render-qa.mjs` 输出 `*.qa.json` 与 `*.contact.jpg`）。**封面、配音与字幕红线**：① 流水线严禁自动生成封面图片、不做封面核验，仅需在立项简报与 `交付包/package.json` 保留封面生图提示词与 8 平台标题，由用户在顶栏「封面与发布包」手动制作封面；② 写 `script.json` 的 `tts_text` 时，**≥ 4 位的数量/金额/统计数字必须保留英文千分位逗号**（如 `3,464 款`、`1,054 款`），**3 位数 + 款/期/型**直接写中文基数词（如 `三百五十四款`），年份（如 `2022 年`）与国标编号不加逗号；③ 口播生成字幕时，**单条字幕硬控制在 ≤ 20–22 个汉字**，超长句按逗号/语义自动拆成两条连续字幕，全程保持大字单行不折两行，且**字号固定 `46px`、底距固定 `24px`**。
 工程须有 `src/workbench.ts` 清单——制作阶段按 `references/workbench.md` §2–3 写好
 （模板路线已自带）。
 
