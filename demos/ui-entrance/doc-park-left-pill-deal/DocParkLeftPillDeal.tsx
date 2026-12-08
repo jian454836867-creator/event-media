@@ -169,7 +169,7 @@ export const DocParkLeftPillDeal: React.FC = () => {
   return (
     <AbsoluteFill>
       <Backdrop tone="light" light={{ x: 0.6, y: 0.24 }} accent={ACCENT} grain={0.05} vignette={0.12} />
-      <DesignStage bg="transparent">
+      <DesignStage bg="transparent" raster="zoom">
         {/* 页面 + 440×240 定尺画布（居中） */}
         <div
           style={{

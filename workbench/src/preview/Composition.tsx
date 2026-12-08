@@ -13,7 +13,7 @@ const CardDurationContext: React.Context<number | null> =
 
 /** 时间重映射：clip 本地帧 → 卡片源帧（inOffset + f × speed）。
  *  同时注入原始卡片基准时长 Context，使依赖 useT() 的动效在分割/裁入/60fps 下分母保持稳定。 */
-const TimeRemap: React.FC<{
+export const TimeRemap: React.FC<{
   inOffset: number;
   speed: number;
   baseDuration: number;
@@ -59,7 +59,12 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
                 props.volume = (frame: number) => volume * duckGain(clip.start + frame);
               }
               return (
-                <Sequence key={clip.id} from={clip.start} durationInFrames={duration}>
+                <Sequence
+                  key={clip.id}
+                  from={clip.start}
+                  durationInFrames={duration}
+                  premountFor={Math.min(Math.max(0, clip.start), Math.round(project.fps * 0.5))}
+                >
                   <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} />
                 </Sequence>
               );

@@ -91,6 +91,7 @@ interface WorkbenchState {
   redo: () => void;
 
   setProject: (p: ProjectData) => void;
+  setFps: (fps: 30 | 60) => void;
   setLinkCaptions: (b: boolean) => void;
   /** Live palette edit; the caller commits once at the start of a gesture. */
   setThemeColors: (colors: ProjectData["themeColors"]) => void;
@@ -187,6 +188,50 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   setProject: (p) => {
     get().commit();
     set({ project: restoreTrackKinds(upgradeLegacyTheme(p, MANIFEST, CARDS)), selectedClipId: null });
+  },
+  setFps: (nextFps) => {
+    const { project, playhead } = get();
+    if (project.fps === nextFps || (nextFps !== 30 && nextFps !== 60)) return;
+    const ratio = nextFps / project.fps;
+    playerRef.current?.pause();
+    get().commit();
+    const nextPlayhead = Math.max(0, Math.round(playhead * ratio));
+    set((s) => ({
+      playing: false,
+      playhead: nextPlayhead,
+      project: mutateProject(s.project, (d) => {
+        d.fps = nextFps;
+        for (const t of d.tracks) {
+          for (const c of t.clips) {
+            const card = CARDS[c.cardId];
+            const realtime = card?.timing === "realtime";
+            c.start = Math.max(0, Math.round(c.start * ratio));
+            c.duration = Math.max(2, Math.round(c.duration * ratio));
+            if (realtime) {
+              c.inOffset = Math.max(0, Math.round(c.inOffset * ratio));
+              if (c.voiceLevels?.length) {
+                if (ratio === 2) {
+                  c.voiceLevels = c.voiceLevels.flatMap((v) => [v, v]);
+                } else if (ratio === 0.5) {
+                  const half: number[] = [];
+                  for (let i = 0; i < c.voiceLevels.length; i += 2) {
+                    half.push(Math.max(c.voiceLevels[i] ?? 0, c.voiceLevels[i + 1] ?? 0));
+                  }
+                  c.voiceLevels = half;
+                } else {
+                  c.voiceLevels = Array.from({ length: Math.max(1, Math.round(c.voiceLevels.length * ratio)) }, (_, i) =>
+                    c.voiceLevels![Math.min(c.voiceLevels!.length - 1, Math.floor(i / ratio))],
+                  );
+                }
+              }
+            } else {
+              c.speed = Number((c.speed / ratio).toFixed(6));
+            }
+          }
+        }
+      }),
+    }));
+    setTimeout(() => seekTo(nextPlayhead), 0);
   },
   setThemeColors: (themeColors) =>
     set((s) => ({ project: { ...s.project, themeColors }, previewItem: null })),

@@ -27,8 +27,9 @@
 
 - **152+ Motion Shot Cards** (`demos/` & `references/shots/`): deterministic, code-driven UI/product motion recipes with strict TypeScript and smoke-render verification.
 - **Doubao TTS 3.0 Narration & Word-Level Captions** (`tools/doubao-tts/`, `tools/narration/`): pre-TTS pronunciation audit gate, streaming word alignment, 48kHz per-segment loudness & `<= -1.0 dBTP` true-peak gating, and automatic BGM sidechain ducking.
-- **Interactive Motion Workbench** (`workbench/`, port `5198`): multi-track timeline editing, film library switching, per-topic final snapshots (`定稿.json`), direct render fallback, and serial batch export queue (with optional no-BGM A8 delivery).
-- **Topic-Centric Workspace** (`项目输出/<00XEV-YYYY-MM-DD-NN>/`): unified per-episode folders for scripts (`文案/`), assets (`素材/`), Remotion projects (`工程/`), archives (`交付/`), and rendered MP4s (`成片/`).
+- **Interactive Motion Workbench & 8-Platform Cover Studio** (`workbench/`, port `5198`): multi-track timeline editing, film library switching, per-topic final snapshots (`定稿.json` with automatic `subtitles.srt` sync), 8-platform Cover & Publish Pack Studio (hard title limits, WeChat `文章.md`, YouTube `subtitles.srt`), and serial batch export queue with automatic post-render QA (`tools/qa/`).
+- **Topic-Centric Workspace** (`项目输出/<00XEV-YYYY-MM-DD-NN>/`): unified per-episode folders for scripts (`文案/`), assets (`素材/`), Remotion projects (`工程/`), archives (`交付/`), 8-platform publish packs (`交付包/`), and rendered MP4s (`成片/`).
+- **Duration-Adaptive Narrative & Compliance** (`references/narrative-architectures.md`, `references/compliance.md`, `assets/lib/SourceCredit.tsx`): 30s to 10m+ narrative architectures and non-overlapping source credit badges.
 - **Jianying Draft Export** (`jianying-export/`): macOS & Windows draft generation with matching SFX/caption timing.
 
 ## Quick Start
@@ -65,6 +66,8 @@ node workbench/scripts/open.mjs "项目输出/<TOPIC_ID>/工程" --deliver --tit
 - Workbench guide: [workbench/GUIDE.md](workbench/GUIDE.md)
 - Template reference: [template/TEMPLATE.md](template/TEMPLATE.md)
 - Doubao TTS & Narration: [tools/doubao-tts/README.md](tools/doubao-tts/README.md) · [tools/narration/README.md](tools/narration/README.md)
+- Academic Paper & Data Research: [tools/paper-research/README.md](tools/paper-research/README.md)
+- Narrative Architectures & Compliance: [references/narrative-architectures.md](references/narrative-architectures.md) · [references/compliance.md](references/compliance.md)
 
 ## Quality & Regression Checks
 
@@ -75,6 +78,8 @@ npm --prefix workbench run test:themes
 npm --prefix workbench run test:legacy
 node --test tools/doubao-tts/tests/hotwords.test.mjs
 node --test tools/narration/tests/integration.test.mjs
+node --test tools/paper-research/tests/research.test.mjs
+node --test tools/publish-pack/tests/cover-package.test.mjs
 bash shot-polish/tsc-demos.sh
 ```
 

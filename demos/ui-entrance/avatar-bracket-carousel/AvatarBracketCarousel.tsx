@@ -102,7 +102,7 @@ export const AvatarBracketCarousel: React.FC = () => {
     <AbsoluteFill>
       {/* 全分辨率背景：冷调深底 + 主光斑落在槽位上方 + 极淡强调色余光 */}
       <Backdrop tone="dark" light={{ x: 0.42, y: 0.34 }} accent={ACCENT} grain={0} vignette={0.55} />
-      <DesignStage bg="transparent">
+      <DesignStage bg="transparent" raster="zoom">
         <div
           style={{
             position: 'absolute',

@@ -38,13 +38,35 @@ export const FilmLibrary: React.FC = () => {
         if (!cancelled && !sessionStorage.getItem(PENDING_KEY)) setError("unavailable");
       }
     };
+    const initTimer = window.setTimeout(() => void refresh(), 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const data = await readLibrary();
+        if (!cancelled) {
+          setFilms(data.films);
+          setActiveId(data.activeId);
+          setError((previous) => previous === "unavailable" ? null : previous);
+        }
+      } catch {
+        if (!cancelled && !sessionStorage.getItem(PENDING_KEY)) setError("unavailable");
+      }
+    };
     void refresh();
     const timer = window.setInterval(refresh, 4000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [expanded]);
 
   useEffect(() => {
     if (!pending) return;

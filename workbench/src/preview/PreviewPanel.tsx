@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { prefetch, staticFile } from "remotion";
 import { Player } from "@remotion/player";
-import { MainComposition } from "./Composition";
+import { MainComposition, TimeRemap } from "./Composition";
 import { playerRef, seekTo, togglePlay } from "../playerRef";
 import { projectDuration, useStore } from "../store";
 import { projectEndFrame } from "../types";
@@ -27,19 +28,32 @@ const ItemPreview: React.FC<{ item: NonNullable<PreviewItem>; onClose: () => voi
     title = card ? cardName(card) : item.cardId;
     if (card && card.kind !== "audio") {
       const { width, height } = cardSize(card);
+      const srcFps = cardFps(card);
+      const previewFps = Math.max(60, srcFps);
+      const ratio = previewFps / srcFps;
+      const cardProps = themedProps(MANIFEST, card, themeId, {}, themeColors);
+      const Comp = card.component;
+      const Wrapped: React.FC = () =>
+        card.kind === "video" ? (
+          <Comp {...cardProps} inOffset={0} speed={1} />
+        ) : (
+          <TimeRemap inOffset={0} speed={1 / ratio} baseDuration={card.durationInFrames}>
+            <Comp {...cardProps} />
+          </TimeRemap>
+        );
       body = (
         <Player
-          component={card.component}
-          inputProps={themedProps(MANIFEST, card, themeId, {}, themeColors)}
-          durationInFrames={Math.max(2, card.durationInFrames)}
+          key={`${card.id}:${themeId ?? "default"}`}
+          component={Wrapped}
+          durationInFrames={Math.max(2, Math.round(card.durationInFrames * ratio))}
           compositionWidth={width}
           compositionHeight={height}
-          fps={cardFps(card)}
+          fps={previewFps}
           autoPlay
           loop
           controls={false}
           clickToPlay
-          numberOfSharedAudioTags={32}
+          numberOfSharedAudioTags={8}
           style={{ width: "100%", height: "100%" }}
           acknowledgeRemotionLicense
         />
@@ -142,8 +156,19 @@ const Transport: React.FC<{
         <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
         {t("prev.loop")}
       </label>
-      <span className="dim" style={{ marginLeft: "auto" }}>
-        {sizeLabel}
+      <span className="dim" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8 }}>
+        <span>{sizeLabel}</span>
+        <select
+          className="btn"
+          style={{ padding: "2px 6px", fontSize: 12 }}
+          value={fps === 60 ? 60 : 30}
+          aria-label="FPS"
+          title="切换时间轴与导出帧率（自动无损换算全部片段时序与变速）"
+          onChange={(e) => useStore.getState().setFps(Number(e.target.value) as 30 | 60)}
+        >
+          <option value={30}>30fps</option>
+          <option value={60}>60fps</option>
+        </select>
       </span>
     </div>
   );
@@ -159,6 +184,82 @@ export const PreviewPanel: React.FC = () => {
   const contentEnd = projectEndFrame(project);
   const duration = projectDuration(project);
   const inputProps = useMemo(() => ({ project }), [project]);
+
+  const { audioFilesKey, sharedAudioTags } = useMemo(() => {
+    const files = new Set<string>();
+    const events: [number, number][] = [];
+    const pad = Math.round(project.fps * 0.5);
+    for (const track of project.tracks) {
+      if (track.hidden) continue;
+      for (const clip of track.clips) {
+        if (clip.cardId !== "audio-clip") continue;
+        events.push([Math.max(0, clip.start - pad), 1], [clip.start + clip.duration, -1]);
+        const f = clip.props?.file;
+        if (typeof f !== "string" || !f) continue;
+        // 大体积长 BGM 从第 0 帧起直接走 HTTP 206 流式播放，不占首屏整文件 Blob 预取带宽与内存
+        const lower = f.toLowerCase();
+        const isBgm = clip.audioRole === "bgm" || lower.startsWith("bgmlib/") || lower.includes("bgm");
+        if (!isBgm) files.add(f);
+      }
+    }
+    events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let cur = 0;
+    let peak = 0;
+    for (const [, delta] of events) {
+      cur += delta;
+      if (cur > peak) peak = cur;
+    }
+    return {
+      audioFilesKey: [...files].sort().join("\n"),
+      sharedAudioTags: Math.min(32, Math.max(8, peak * 2 + 4)),
+    };
+  }, [project.tracks, project.fps]);
+
+  // 首屏渲染稳定后再在空闲期低并发（2 路）预热旁白与短音效，既保障中后段零丢音，又不抢首屏带宽与磁盘 IO
+  useEffect(() => {
+    if (!audioFilesKey) return;
+    let cancelled = false;
+    const handles: ReturnType<typeof prefetch>[] = [];
+    let idleId: number | undefined;
+    const ric = (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    const cic = (window as Window & {
+      cancelIdleCallback?: (id: number) => void;
+    }).cancelIdleCallback;
+
+    const startQueue = () => {
+      if (cancelled) return;
+      const queue = audioFilesKey.split("\n");
+      let idx = 0;
+      const worker = async () => {
+        while (!cancelled && idx < queue.length) {
+          const file = queue[idx++];
+          const h = prefetch(staticFile(file), { method: "blob-url" });
+          handles.push(h);
+          try {
+            await h.waitUntilDone();
+          } catch {
+            // 单个音频预热失败不阻断后续文件，播放时自动回退原生流式加载
+          }
+        }
+      };
+      void Promise.all([worker(), worker()]);
+    };
+
+    const timer = window.setTimeout(() => {
+      if (ric) idleId = ric(startQueue, { timeout: 1500 });
+      else startQueue();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleId !== undefined && cic) cic(idleId);
+      for (const h of handles) h.free();
+    };
+  }, [audioFilesKey]);
 
   useEffect(() => {
     if (previewItem) playerRef.current?.pause();
@@ -179,7 +280,7 @@ export const PreviewPanel: React.FC = () => {
           loop={loop}
           controls={false}
           clickToPlay
-          numberOfSharedAudioTags={32}
+          numberOfSharedAudioTags={sharedAudioTags}
           style={{ width: "100%", height: "100%" }}
           acknowledgeRemotionLicense
         />
@@ -191,7 +292,7 @@ export const PreviewPanel: React.FC = () => {
           fps={project.fps}
           loop={loop}
           setLoop={setLoop}
-          sizeLabel={`${project.width}×${project.height} · ${project.fps}fps`}
+          sizeLabel={`${project.width}×${project.height}`}
         />
       )}
     </div>

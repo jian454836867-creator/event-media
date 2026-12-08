@@ -16,6 +16,12 @@ type Job = {
   lastLine?: string;
   output?: string;
   outputPath?: string;
+  qa?: {
+    ok: boolean;
+    blockers?: string[];
+    warnings?: string[];
+    contactSheet?: string;
+  };
   error?: ExportError;
 };
 type Library = { saved: Final[]; batch: { running: boolean; jobs: Job[] } | null };
@@ -246,6 +252,13 @@ export function ExportLibrary() {
                   </button>}
                 </div>
                 {job.output && <p className="dim export-output">{job.topicId === "直出成片" ? `项目输出/直出成片/${job.output}` : `项目输出/${job.topicId}/成片/${job.output}`}</p>}
+                {job.qa && (
+                  <p className={job.qa.ok ? "dim export-output" : "export-error export-output"}>
+                    {job.qa.ok
+                      ? `✓ 渲染后机检通过${job.qa.warnings?.length ? `（提示：${job.qa.warnings.join("；")}）` : ""}`
+                      : `⚠ 渲染后机检告警：${(job.qa.blockers || []).concat(job.qa.warnings || []).join("；")}`}
+                  </p>
+                )}
                 {job.error && (
                   <div className="export-error export-output">
                     <p>{formatJobError(job)}</p>

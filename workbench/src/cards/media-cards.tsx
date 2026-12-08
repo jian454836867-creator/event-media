@@ -87,12 +87,14 @@ export const imageClipCard: CardDef = {
 const AudioClip: React.FC<{ file?: string; volume?: number | ((frame: number) => number); inOffset?: number; speed?: number }> =
   ({ file = "", volume = 1, inOffset = 0, speed = 1 }) => {
     if (!file) return null;
+    const trim = Math.round(inOffset);
     return (
       <Audio
         src={staticFile(file)}
         volume={volume}
-        trimBefore={Math.round(inOffset)}
+        {...(trim > 0 ? { trimBefore: trim } : {})}
         playbackRate={speed}
+        pauseWhenBuffering
       />
     );
   };

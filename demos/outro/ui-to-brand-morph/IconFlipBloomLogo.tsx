@@ -7,7 +7,7 @@
 // 撑开（取景框），随后琥珀斜切沿 45° 划入（替代原花瓣张开的第二拍）；字标 video-shotcraft 全小写、
 // 品牌字体，逐字由大变小落定；全片唯一强调色是标志的琥珀斜切。
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, interpolate, Easing, spring, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, interpolate, Easing, spring } from 'remotion';
 import { G } from '../../_fixtures/Fixtures';
 import { Backdrop, EASE, ramp } from '../../_fixtures/Polish';
 import { BRAND, ShotcraftMark } from '../../_fixtures/Brand';
@@ -29,7 +29,7 @@ const WORD = BRAND.name;
 
 export const IconFlipBloomLogo: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const fps = 30;
 
   // ---- 时间轴 ----
   // 0–10: 图标登场（淡入微弹）

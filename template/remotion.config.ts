@@ -1,7 +1,7 @@
 import os from 'node:os';
 import { Config } from '@remotion/cli/config';
 
-Config.setVideoImageFormat('jpeg');
+Config.setVideoImageFormat('png');
 Config.setOverwriteOutput(true);
 Config.setChromiumOpenGlRenderer('angle');
 const cores = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;

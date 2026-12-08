@@ -46,7 +46,9 @@
 镜头实际引用的媒体整理到 `工程/public/`，随工程交付。仓库根目录用于流水线代码和可复用资源。
 
 在写视频代码或采集最终素材前，只读检查项目的定位、主要功能、页面状态、视觉
-tokens、启动方式和数据风险。根据项目证据和用户已有描述，生成产品简报与需求到
+tokens、启动方式和数据风险。先按 `references/narrative-architectures.md` 根据目标时长（T1 30–60s / T2 1.5–4min / T3 5–10min / T4 10min+）选定叙事架构与取证深度；涉及科技、学术、科普或需要一手数据背书的选题时，
+按 `tools/paper-research/README.md` 执行 `node tools/paper-research/research.mjs search "<选题>" --topic-dir "项目输出/<编号>"`（或 `arxiv` / `doi` 子命令），从 OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN 拉取可溯源事实并写入 `文案/research-dossier.json` 与 `.md`，后续简报、分镜与口播中的所有数据指标优先锚定 `F01..Fnn` 一手信源。
+根据项目证据、调研档案和用户已有描述，生成产品简报与需求到
 执行决策表，明确用途、受众、核心卖点、必须展示功能、时长/画幅/语言、音频和
 数据口径对本片的实际影响。
 
@@ -122,7 +124,7 @@ tokens、启动方式和数据风险。根据项目证据和用户已有描述�
 
 **具体操作**：
 
-1. **先列产品功能清单，逐一对应镜头**。核心功能漏拍等于返工；
+1. **先按「故事 → 视觉表现形式 → 150 张动效卡」三步法映射**（见 `references/narrative-architectures.md`）：先列产品功能与故事段落清单，确定每段应采用的视觉表现形式（实拍/截图/数据图表/终端/卡片对比等），再逐一匹配镜头卡。核心功能漏拍等于返工；
    一种动画手法（飞入/堆叠/翻页）全片只当一次主角，同质化即返工信号。
 2. 扫描 `references/shots/` 全部卡片的 frontmatter，根据用途、能量、建议时长、
    限制和所需页面状态，为每项功能选择首选与备选卡；Agent 自主定案并记录依据。
@@ -170,7 +172,7 @@ tokens、启动方式和数据风险。根据项目证据和用户已有描述�
 
 将定稿旁白按分镜 ID 写入选题的 `文案/script.json`。
 1. **阶段 3 末（锁定镜头时长）**：按[热词审校流程](../tools/doubao-tts/README.md#按期审音与热词表)运行 `hotwords.mjs scan` / `verify-pronunciation`，再执行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（**此时不传 `--shotcraft-project`**，因为阶段 5 才建 `工程/src/`），产出 48kHz 单段 WAV、服务级词轴与 `review/audio_qa_report.json`，按实测时长锁定镜头帧数。
-2. **阶段 5 初始化 `工程/src/` 后**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30`，生成 `public/narration/*.wav`、`src/narration.workbench.ts` 与 `src/narration.generated.json`，通过 `withNarration()` 注入旁白与字幕轨。工作台预览和导出共用自动侧链闪避曲线（不要在工程里再手写一次 BGM 压低）。
+2. **阶段 5 初始化 `工程/src/` 后**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30`，生成 `public/narration/*.wav`、`src/narration.workbench.ts`、`src/narration.generated.json` 以及 `文案/subtitles.srt`（同步至 `交付包/YouTube/subtitles.srt`），通过 `withNarration()` 注入旁白与字幕轨。工作台预览和导出共用自动侧链闪避曲线（不要在工程里再手写一次 BGM 压低）。需要标注一手信源或复原声明的镜头，按 `references/compliance.md` 使用 `assets/lib/SourceCredit.tsx` 挂载左上角防遮挡角标。
 
 ## 阶段 4：最终素材采集
 
@@ -351,12 +353,15 @@ CC BY 素材的署名随交付提供，发布时进入说明或成片署名。
 4. 内容级自查：每个镜头问"给了什么新信息"，重复镜头/重复 tagline 删；
    文案按最终画面重写一遍，纯动画段落也要有解说 caption，不留哑巴段落。
 5. 音画对齐检查：核对中央 SFX 相对钉帧表、音源峰值补偿与 `durationInFrames` 裁剪；如当次进行了整片渲染，再做渲后音轨回测。
-6. 审查报告的修复项回到阶段 3/5/6 小循环：方案或分镜偏差回阶段 3，画面实现
+6. **8 平台交付包生成与前置 QA（归档前必跑）**：
+   - 生成并通过 8 平台硬校验：`node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（覆盖抖音/小红书/视频号/B站/公众号/今日头条/知乎/YouTube，输出 `交付包/package.json`、各平台 `发布信息.md/.json`、`公众号/文章.md` 及 `YouTube/subtitles.srt`）；
+   - 运行前置 QA：`node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`，验证旁白/字幕/音频清单/交付包完整性并产出素材拼接审查图 `文案/review/clip-sheet.jpg`。
+7. 审查报告的修复项回到阶段 3/5/6 小循环：方案或分镜偏差回阶段 3，画面实现
    问题回阶段 5，声音问题回阶段 6；修复并重抽静帧验证通过后直接归档交付。
 
-**产出**：独立审查报告（final-review + aesthetic-rules checklist + 帧号证据）+ 已归档至「成片库」的可编辑工程。
+**产出**：独立审查报告（final-review + aesthetic-rules checklist + 帧号证据）+ 已过硬校验的 8 平台 `交付包/` + `clip-sheet.jpg` 前置 QA 报告 + 已归档至「成片库」的可编辑工程。
 
-**交付物**：审查报告 + 成片库归档工程（默认不预渲染 MP4；用户审核后在「导出库」渲染）。
+**交付物**：审查报告 + 8 平台交付包 + 成片库归档工程（默认不预渲染 MP4；用户在「导出库」渲染后自动运行 `tools/qa/post-render-qa.mjs` 生成 `*.qa.json` 与 `*.contact.jpg`）。
 
 验收通过后执行 `node workbench/scripts/open.mjs <工程目录> --deliver --no-open --title "选题名称"` 将工程归档进「成片库」即完成交付（不替用户打开浏览器面板）。
 由用户自行在工作台「成片库」中按选题导入正片、审核微调、点「保存定稿」，再在「导出库」自行触发渲染。

@@ -193,6 +193,26 @@ body {
   display: flex; align-items: center; justify-content: center;
   font-size: 17px; font-weight: 600; color: var(--text-dim);
 }
+.lib-thumb-idle {
+  position: relative; width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 38%, rgba(255, 255, 255, 0.07), rgba(12, 12, 14, 0.96));
+}
+.lib-thumb-accent {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 3px; opacity: 0.85;
+}
+.lib-thumb-play {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding-left: 2px; font-size: 10px; color: rgba(245, 245, 247, 0.78);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.lib-thumb-hint {
+  position: absolute; right: 6px; bottom: 4px;
+  font-size: 9.5px; color: rgba(152, 152, 159, 0.72);
+  font-variant-numeric: tabular-nums;
+}
 .lib-cell-name {
   padding: 6px 2px 0; font-size: 11px; font-weight: 500;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

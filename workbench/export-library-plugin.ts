@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Plugin } from "vite";
+import { buildSrtFromCaptions } from "../tools/narration/prepare.mjs";
 import { activeFilmId, archiveFilm, linkFilmProject, resolveProjectRoot } from "./scripts/film-delivery.mjs";
 import { createRenderQueue, listFinals, saveFinal } from "./scripts/render-queue.mjs";
 import { createTopic, getTopic } from "./scripts/topics.mjs";
@@ -98,6 +99,27 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
               if (route === "/save") {
                 if (runtime.switching) return send(409, { error: "请等待选题切换完成" });
                 const snapshot = saveFinal(root, activeId, data.filmId, data.project, data.expectedSource);
+                // Sync updated subtitles.srt to 文案/ and 交付包/YouTube/ so external SRT never drifts from saved draft.
+                try {
+                  const tracks = Array.isArray(data.project?.tracks) ? data.project.tracks : [];
+                  const capCues = tracks
+                    .filter((t: { hidden?: boolean; kind?: string }) => !t.hidden)
+                    .flatMap((t: { kind?: string; clips?: Array<{ cardId?: string; start?: number; duration?: number; props?: { text?: string } }> }) =>
+                      (t.clips ?? [])
+                        .filter((c) => t.kind === "caption" || String(c.cardId || "").startsWith("proj:caption:") || c.cardId === "caption-strip")
+                        .map((c) => ({ from: Number(c.start || 0), duration: Number(c.duration || 1), text: String(c.props?.text || "") })),
+                    )
+                    .filter((c: { text: string }) => c.text.trim())
+                    .sort((a: { from: number }, b: { from: number }) => a.from - b.from);
+                  if (capCues.length > 0 && snapshot.topicId) {
+                    const srt = buildSrtFromCaptions(capCues, Number(data.project?.fps || 30));
+                    const topicDir = join(root, "..", "项目输出", snapshot.topicId);
+                    const copyDir = join(topicDir, "文案");
+                    if (existsSync(copyDir)) writeFileSync(join(copyDir, "subtitles.srt"), srt, "utf8");
+                    const ytDir = join(topicDir, "交付包", "YouTube");
+                    if (existsSync(ytDir)) writeFileSync(join(ytDir, "subtitles.srt"), srt, "utf8");
+                  }
+                } catch { /* non-fatal SRT sync */ }
                 return send(200, { topicId: snapshot.topicId, savedAt: snapshot.savedAt });
               }
               if (route === "/batch") {

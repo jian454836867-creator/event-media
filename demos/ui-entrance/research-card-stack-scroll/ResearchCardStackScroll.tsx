@@ -49,7 +49,7 @@ export const ResearchCardStackScroll: React.FC = () => {
   const f = t * F;
   const focus = Math.floor(f / PER); // 只有最上一张卡渲染正文
   return (
-    <DesignStage bg="#FAFAFA">
+    <DesignStage bg="#FAFAFA" raster="zoom">
       {/* 背景横向 grid：随滚流同步下移做速度参照 */}
       <div
         style={{

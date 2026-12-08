@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { runPostRenderQa } from "../../tools/qa/post-render-qa.mjs";
 import { mediaToolEnv, validateNarrationProject } from "../../tools/narration/audio-assets.mjs";
 import { getFilm, resolveProjectPublicDir } from "./film-delivery.mjs";
 import { listTopics, readJson, topicsRoot, writeJson } from "./topics.mjs";
@@ -171,6 +172,16 @@ async function renderJob(wb, target, job, launch, state, timeoutMs) {
     renameSync(temporary, finalPath);
     job.output = filename;
     job.outputPath = finalPath;
+    try {
+      const qa = runPostRenderQa(finalPath);
+      job.qa = {
+        ok: qa.ok,
+        blackSegments: qa.blackSegments.length,
+        longSilences: qa.longSilences.length,
+        maxVolumeDb: qa.maxVolumeDb,
+        warnings: qa.warnings,
+      };
+    } catch { /* non-fatal post-render QA */ }
     return null;
   } catch (error) {
     return { code: "renderFailed", details: error.message };

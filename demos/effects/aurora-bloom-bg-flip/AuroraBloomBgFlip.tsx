@@ -57,7 +57,7 @@ export const AuroraBloomBgFlip: React.FC = () => {
   });
 
   return (
-    <DesignStage bg={mix(LIGHT, DARK, flip)}>
+    <DesignStage bg={mix(LIGHT, DARK, flip)} raster="zoom">
       {/* 亮场顶部柔光（反转时收掉）+ 暗场冷色天光（反转后出现），两种底色都有方向光 */}
       <div
         style={{

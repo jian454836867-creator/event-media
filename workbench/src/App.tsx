@@ -8,6 +8,7 @@ import { validateProjectData } from "./projectImport";
 import { seekTo, togglePlay } from "./playerRef";
 import { applyLocaleToDocument, LOCALES, useLocale, useT, type Locale } from "./i18n";
 import { ExportLibrary } from "./panels/ExportLibrary";
+import { CoverStudioModal } from "./panels/CoverStudioModal";
 
 const isEditable = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
@@ -138,6 +139,7 @@ export const App: React.FC = () => {
         </button>
         <span className="tl-sep" />
         <ExportLibrary />
+        <CoverStudioModal />
         <button className="btn" onClick={exportJson}>{t("exportJson")}</button>
         <button className="btn" onClick={() => fileRef.current?.click()}>{t("import")}</button>
         <button

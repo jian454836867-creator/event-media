@@ -6,7 +6,7 @@
 // 黑场是带色相的深场（中心微光 + 暗角 + 颗粒）；字标是 video-shotcraft 标志 + 字标的 lockup，对焦式入场。
 // 品牌轮：编辑器即 video-shotcraft 工作台（图层 = 一支发布片的镜头），工具条 logo / 收尾 lockup 用「镜刻」标志。
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, interpolate, spring, useVideoConfig, Easing } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, interpolate, spring, Easing } from 'remotion';
 import { G, Card } from '../../_fixtures/Fixtures';
 import { EASE, FONT, Grain, Vignette, mix, ramp, hairline, softShadow, innerHighlight } from '../../_fixtures/Polish';
 import { BRAND, ShotcraftMark } from '../../_fixtures/Brand';
@@ -101,7 +101,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 
 export const UiStripAwayOutro: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const fps = 30;
 
   // 背景：编辑器底 → 黑场（随 canvasBg 层蒸发压黑）
   const bgDark = interpolate(frame, [STRIP.canvasBg, STRIP.canvasBg + STRIP_DUR + 6], [0, 1], {

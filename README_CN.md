@@ -27,8 +27,9 @@
 
 - **152+ 动效镜头卡库**（`demos/`、`references/shots/`）：纯代码驱动的高清产品/UI 动效配方，配套严格 TypeScript 类型门禁与首中尾抽帧冒烟测试。
 - **豆包 TTS 3.0 口播配音与词轴字幕**（`tools/doubao-tts/`、`tools/narration/`）：配音前逐字审音签章门禁、火山流式服务级词轴、交付单段 48kHz 响度与 `<= -1.0 dBTP` 真峰值质检、自动 BGM 侧链闪避。
-- **可视化动效工作台**（`workbench/`，端口 `5198`）：多轨时间轴精修、成片库切换、定稿快照（`定稿.json`）、直连工程一键直出，以及闲时串行批量渲染队列（支持同步输出无 BGM 版以满足终检 A8）。
-- **单期选题统一目录**（`项目输出/<00XEV-YYYY-MM-DD-NN>/`）：每期选题统一收拢 `文案/`、`素材/`、`工程/`、`交付/`、`成片/`，适配 macOS exFAT 与跨平台无冒号命名。
+- **可视化动效工作台与 8 平台封面工作室**（`workbench/`，端口 `5198`）：多轨时间轴精修、成片库切换、定稿快照（`定稿.json` 自动同步 `subtitles.srt`）、顶栏「封面与发布包」8 平台封面合成与硬校验（含 `公众号/文章.md` 与 `YouTube/subtitles.srt`），以及闲时串行批量渲染队列（渲染后自动运行音画质检与 3×4 抽帧）。
+- **单期选题统一目录**（`项目输出/<00XEV-YYYY-MM-DD-NN>/`）：每期选题统一收拢 `文案/`、`素材/`、`工程/`、`交付/`、`交付包/`、`成片/`，适配 macOS exFAT 与跨平台无冒号命名。
+- **全时长叙事架构与信源合规**（`references/narrative-architectures.md`、`references/compliance.md`、`assets/lib/SourceCredit.tsx`）：覆盖 30 秒到 10 分钟+ 全时长叙事结构与防遮挡信源角标，配套双阶段自动 QA（`tools/qa/`）。
 - **剪映草稿导出**（`jianying-export/`）：支持 macOS / Windows 剪映草稿生成与音效/字幕对齐。
 
 ## 快速开始
@@ -74,6 +75,8 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --title
 - 工作台使用指南：[workbench/GUIDE.md](workbench/GUIDE.md)
 - 模板说明：[template/TEMPLATE.md](template/TEMPLATE.md)
 - 豆包配音与旁白适配：[tools/doubao-tts/README.md](tools/doubao-tts/README.md) · [tools/narration/README.md](tools/narration/README.md)
+- 论文与可溯源数据检索：[tools/paper-research/README.md](tools/paper-research/README.md)
+- 全时长叙事架构与合规角标：[references/narrative-architectures.md](references/narrative-architectures.md) · [references/compliance.md](references/compliance.md)
 
 ## 质量与回归自检
 
@@ -83,6 +86,8 @@ npm --prefix workbench run test:platform
 npm --prefix workbench run test:themes
 npm --prefix workbench run test:legacy
 node --test tools/doubao-tts/tests/hotwords.test.mjs
+node --test tools/paper-research/tests/research.test.mjs
+node --test tools/publish-pack/tests/cover-package.test.mjs
 node --test tools/narration/tests/integration.test.mjs
 bash shot-polish/tsc-demos.sh
 ```

@@ -24,6 +24,7 @@ proj
 # public/ 全部由 scripts/open.mjs / gen-index.mjs 按本机链接生成
 public/*
 !public/.gitkeep
+!public/cover-studio.html
 
 # 导入 vs 原片逐帧对照产物（scripts/parity.mjs）
 .parity/

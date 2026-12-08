@@ -110,6 +110,8 @@ const directories = (dir) => {
   catch (error) { if (error.code === "ENOENT") return []; throw error; }
 };
 
+const warnedBrokenDirs = new Set();
+
 function readFilm(dir, id, topicId) {
   if (!/^[a-f0-9-]{36}$/.test(id)) return null;
   try {
@@ -120,9 +122,23 @@ function readFilm(dir, id, topicId) {
       || !isInside(realpathSync(projectDir), srcDir) || !filmManifestPath(srcDir)) return null;
     return { ...entry, topicId, projectDir, srcDir };
   } catch (error) {
-    console.warn(`[workbench] 跳过异常成片归档 ${dir}：${error instanceof Error ? error.message : String(error)}`);
+    if (!warnedBrokenDirs.has(dir)) {
+      warnedBrokenDirs.add(dir);
+      console.warn(`[workbench] 跳过异常成片归档 ${dir}：${error instanceof Error ? error.message : String(error)}`);
+    }
     return null;
   }
+}
+
+function scanFilms(wb) {
+  const libraries = [
+    ...listTopics(wb).map((topic) => [deliveryFolder(topic), topic.id]),
+    [legacyLibrary(wb), null],
+  ];
+  return libraries.flatMap(([library, topicId]) => directories(library).flatMap((id) => {
+    const entry = readFilm(join(library, id), id, topicId);
+    return entry ? [entry] : [];
+  })).sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt));
 }
 
 export function getFilm(wb, id) {
@@ -147,21 +163,14 @@ export function deleteFilm(wb, id) {
 }
 
 export function listFilms(wb) {
-  const libraries = [
-    ...listTopics(wb).map((topic) => [deliveryFolder(topic), topic.id]),
-    [legacyLibrary(wb), null],
-  ];
-  return libraries.flatMap(([library, topicId]) => directories(library).flatMap((id) => {
-    const entry = readFilm(join(library, id), id, topicId);
-    return entry ? [{ id, title: entry.title, deliveredAt: entry.deliveredAt, topicId }] : [];
-  })).sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt));
+  return scanFilms(wb).map(({ id, title, deliveredAt, topicId }) => ({ id, title, deliveredAt, topicId }));
 }
 
 export function activeFilmId(wb) {
   try {
     const srcDir = realpathSync(join(wb, "proj"));
-    for (const film of listFilms(wb)) {
-      if (getFilm(wb, film.id)?.srcDir === srcDir) return film.id;
+    for (const film of scanFilms(wb)) {
+      if (film.srcDir === srcDir) return film.id;
     }
     return null;
   } catch {

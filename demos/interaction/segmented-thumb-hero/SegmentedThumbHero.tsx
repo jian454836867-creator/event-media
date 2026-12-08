@@ -9,7 +9,7 @@
 // 品牌轮：两段从 Perplexity 的 Ask / Computer 换成 video-shotcraft 的 Prompt → Film
 // （"一句话出一支片"），图标换成对话气泡 / 带笑脸的场记板，几何与时间轴不动。
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, interpolate, Easing, spring, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, interpolate, Easing, spring } from 'remotion';
 import { G } from '../../_fixtures/Fixtures';
 import { Backdrop, FONT, SpeedBlur, mix, velocity } from '../../_fixtures/Polish';
 
@@ -75,7 +75,7 @@ const lerpHex = (a: string, b: string, t: number) => {
 
 export const SegmentedThumbHero: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const fps = 30;
 
   // ---- 时间轴 ----
   const FLOAT_IN = 0; // 控件浮入 0–18

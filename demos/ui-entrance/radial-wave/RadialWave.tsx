@@ -26,7 +26,7 @@ const DOTS = Array.from({ length: ROWS * COLS }, (_, i) => {
 export const RadialWave: React.FC = () => {
   const t = useT();
   return (
-    <DesignStage bg="#0a0b10">
+    <DesignStage bg="#0a0b10" raster="zoom">
       {DOTS.map(({ left, top, dist }, i) => {
         // 第一道波：扩散点亮；第二道波：反向脉冲
         const w1 = seg(t, dist * 0.35, dist * 0.35 + 0.18, E.outCubic);

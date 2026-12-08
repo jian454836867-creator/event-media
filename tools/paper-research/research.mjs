@@ -1,0 +1,642 @@
+#!/usr/bin/env node
+/**
+ * event-media-v3 Academic Paper & Verifiable Data Research CLI
+ * Ported & decoupled from event-media-v2 dual_track_researcher.mjs + document_parser.mjs.
+ *
+ * Sources (zero external npm dependencies):
+ *   Academic track: OpenAlex, arXiv XML API, Crossref DOI API, Semantic Scholar Graph API
+ *   Context track:  Wikipedia (zh/en + interlanguage links), Hacker News Algolia API
+ *
+ * Usage:
+ *   node tools/paper-research/research.mjs search "<topic>" [--en "<en query>"] [--sources all|academic|openalex,arxiv,crossref,s2,wiki,hn] [--limit 12] [--topic-dir "项目输出/<编号>"]
+ *   node tools/paper-research/research.mjs arxiv "<arxiv-id-or-url>" [--topic-dir "项目输出/<编号>"]
+ *   node tools/paper-research/research.mjs doi "<doi-or-url>" [--topic-dir "项目输出/<编号>"]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const RESEARCH_UA = 'EventMediaV3/3.0 (Verifiable Paper Research CLI; mailto:research@local.studio)';
+
+const EN_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'why', 'how', 'when', 'where',
+  'who', 'which', 'are', 'was', 'were', 'been', 'have', 'has', 'had', 'does', 'did', 'can',
+  'could', 'would', 'should', 'into', 'about', 'over', 'under', 'between', 'through', 'during',
+]);
+
+export function reconstructOpenAlexAbstract(invertedIndex) {
+  if (!invertedIndex || typeof invertedIndex !== 'object') return '';
+  let maxPos = -1;
+  for (const positions of Object.values(invertedIndex)) {
+    if (!Array.isArray(positions)) continue;
+    for (const p of positions) {
+      if (Number.isInteger(p) && p > maxPos) maxPos = p;
+    }
+  }
+  if (maxPos < 0) return '';
+  const words = new Array(maxPos + 1).fill('');
+  for (const [word, positions] of Object.entries(invertedIndex)) {
+    if (!Array.isArray(positions)) continue;
+    for (const p of positions) {
+      if (Number.isInteger(p) && p >= 0 && p <= maxPos) words[p] = word;
+    }
+  }
+  return words.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+export function extractExactNumbersFromText(text) {
+  const s = String(text || '');
+  const regex =
+    /(?:\b\d+(?:\.\d+)?\s*[×x*]\s*10\^\{?-?\d+\}?|\b10\^\{?-?\d+\}?|[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|[+-]?\d+(?:\.\d+)?%?(?:\s*(?:million|billion|trillion|万亿|亿|万))?)/gi;
+  const raw = s.match(regex) || [];
+  const out = [];
+  const seen = new Set();
+  for (const token of raw) {
+    const clean = token.replace(/\s+/g, ' ').trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function extractArxivId(input) {
+  const s = String(input || '').trim();
+  const urlMatch = s.match(
+    /arxiv\.org\/(?:abs|pdf|html|e-print)\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+\/[0-9]{7}(?:v\d+)?)/i,
+  );
+  if (urlMatch) return urlMatch[1].replace(/\.pdf$/i, '');
+  const prefixMatch = s.match(/\barxiv\s*:\s*([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)/i);
+  if (prefixMatch) return prefixMatch[1];
+  const bareMatch = s.match(/^([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)$/);
+  return bareMatch ? bareMatch[1] : '';
+}
+
+export function extractDoi(input) {
+  const s = String(input || '').trim();
+  const m = s.match(/(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)/i);
+  return m ? m[1].replace(/[.,;)]+$/, '') : '';
+}
+
+function extractPrimaryYear(dateStr, textStr) {
+  const dMatch = String(dateStr || '').match(/\b(1[5-9]\d{2}|20\d{2})\b/);
+  if (dMatch) return dMatch[1];
+  const tMatch = String(textStr || '').match(/\b(1[5-9]\d{2}|20\d{2})\b/);
+  return tMatch ? tMatch[1] : '';
+}
+
+function tokenizeEnglishQuery(q) {
+  return String(q || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !EN_STOPWORDS.has(t));
+}
+
+function extractChineseCoreTerms(topic) {
+  const cleaned = String(topic || '')
+    .replace(/^(?:为什么|如何|怎么|请问|到底|究竟|什么是|聊聊|解析|深度解读)/g, '')
+    .replace(/(?:是什么|是怎么回事|真的吗|可能吗|为什么|呢|吗|？|\?|！|!|。|，|,)/g, ' ')
+    .trim();
+  return cleaned
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+export function isCandidateRelevant(title, quote, { englishQueries = [], rawTopic = '' } = {}) {
+  const hay = `${title} ${quote}`.toLowerCase();
+  const titleLow = String(title || '').toLowerCase();
+  const rawLow = String(rawTopic || '').toLowerCase().trim();
+
+  if (rawLow.length >= 3 && hay.includes(rawLow)) return true;
+
+  for (const zt of extractChineseCoreTerms(rawTopic)) {
+    if (zt.length >= 2 && hay.includes(zt.toLowerCase())) return true;
+  }
+
+  for (const eq of englishQueries) {
+    const tokens = tokenizeEnglishQuery(eq);
+    if (tokens.length === 0) continue;
+    if (tokens.length === 1) {
+      if (titleLow.includes(tokens[0])) return true;
+      continue;
+    }
+    const matchedInHay = tokens.filter((t) => hay.includes(t)).length;
+    const matchedInTitle = tokens.filter((t) => titleLow.includes(t)).length;
+    const needed = Math.max(2, Math.ceil(tokens.length * 0.55));
+    if (matchedInHay >= needed && matchedInTitle >= 1) return true;
+  }
+
+  return false;
+}
+
+async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 12000) {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': RESEARCH_UA, ...headers },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function searchWikipedia(topic) {
+  const results = [];
+  let enCanonicalTitle = '';
+
+  const zhSearch = await fetchJsonWithTimeout(
+    `https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(topic)}&format=json&srlimit=2`,
+    {},
+    10000,
+  );
+  const zhHitTitle = zhSearch?.query?.search?.[0]?.title;
+  if (zhHitTitle) {
+    const [zhSummary, langLinkJson] = await Promise.all([
+      fetchJsonWithTimeout(
+        `https://zh.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(zhHitTitle)}`,
+        {},
+        10000,
+      ),
+      fetchJsonWithTimeout(
+        `https://zh.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(zhHitTitle)}&prop=langlinks&lllang=en&format=json`,
+        {},
+        8000,
+      ),
+    ]);
+    const pages = langLinkJson?.query?.pages || {};
+    const firstPage = Object.values(pages)[0];
+    const enTitle = firstPage?.langlinks?.[0]?.['*'];
+    if (enTitle) enCanonicalTitle = enTitle;
+    if (zhSummary?.extract && zhSummary?.content_urls?.desktop?.page) {
+      results.push({
+        title: `${zhSummary.title || zhHitTitle}（中文维基百科）`,
+        url: zhSummary.content_urls.desktop.page,
+        quote: String(zhSummary.extract).trim(),
+        publisher: 'Wikipedia (zh)',
+        date: zhSummary.timestamp ? String(zhSummary.timestamp).slice(0, 10) : '',
+        track: 'context',
+        score: 280,
+      });
+    }
+  }
+
+  const enLookup = enCanonicalTitle || topic;
+  const enSearch = await fetchJsonWithTimeout(
+    `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(enLookup)}&format=json&srlimit=2`,
+    {},
+    10000,
+  );
+  const enHitTitle = enCanonicalTitle || enSearch?.query?.search?.[0]?.title;
+  if (enHitTitle) {
+    const enSummary = await fetchJsonWithTimeout(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(enHitTitle)}`,
+      {},
+      10000,
+    );
+    if (enSummary?.extract && enSummary?.content_urls?.desktop?.page) {
+      results.push({
+        title: `${enSummary.title || enHitTitle} (Wikipedia)`,
+        url: enSummary.content_urls.desktop.page,
+        quote: String(enSummary.extract).trim(),
+        publisher: 'Wikipedia (en)',
+        date: enSummary.timestamp ? String(enSummary.timestamp).slice(0, 10) : '',
+        track: 'context',
+        score: 300,
+      });
+    }
+  }
+
+  return { candidates: results, enCanonicalTitle };
+}
+
+export async function searchOpenAlex(query, limit = 8) {
+  const out = [];
+  const data = await fetchJsonWithTimeout(
+    `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${limit}&sort=relevance_score:desc`,
+    {},
+    12000,
+  );
+  for (const w of data?.results || []) {
+    const title = String(w.title || '').trim();
+    const fullAbstract = reconstructOpenAlexAbstract(w.abstract_inverted_index);
+    const link = w.doi || w.id || '';
+    if (title && link && fullAbstract.length >= 40) {
+      out.push({
+        title,
+        url: link,
+        quote: fullAbstract,
+        publisher: w.primary_location?.source?.display_name || 'OpenAlex',
+        date: w.publication_year ? String(w.publication_year) : '',
+        cited_by_count: Number(w.cited_by_count || 0),
+        track: 'academic',
+        score: 500 + Math.min(400, Number(w.cited_by_count || 0)),
+      });
+    }
+  }
+  return out;
+}
+
+export async function searchArxiv(query, limit = 8) {
+  const out = [];
+  try {
+    const url = `https://export.arxiv.org/api/query?search_query=ti:${encodeURIComponent(query)}+OR+abs:${encodeURIComponent(query)}&sortBy=relevance&sortOrder=descending&max_results=${limit}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': RESEARCH_UA },
+      signal: AbortSignal.timeout(14000),
+    });
+    if (!res.ok) return out;
+    const xml = await res.text();
+    for (const m of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+      const block = m[1];
+      const title = (block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '').replace(/\s+/g, ' ').trim();
+      const summary = (block.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] || '').replace(/\s+/g, ' ').trim();
+      const idUrl = (block.match(/<id>([\s\S]*?)<\/id>/)?.[1] || '').trim();
+      const published = (block.match(/<published>([\s\S]*?)<\/published>/)?.[1] || '').slice(0, 10);
+      const authors = [...block.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((a) => a[1].trim());
+      if (title && idUrl && summary.length >= 40) {
+        out.push({
+          title,
+          url: idUrl,
+          quote: summary,
+          authors: authors.slice(0, 5),
+          publisher: 'arXiv',
+          date: published,
+          track: 'academic',
+          score: 480,
+        });
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+  return out;
+}
+
+export async function fetchArxivById(arxivId) {
+  const cleanId = extractArxivId(arxivId) || String(arxivId || '').trim();
+  if (!cleanId) throw new Error('无效的 arXiv ID 或链接');
+  const url = `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(cleanId)}`;
+  const res = await fetch(url, {
+    headers: { 'User-Agent': RESEARCH_UA },
+    signal: AbortSignal.timeout(14000),
+  });
+  if (!res.ok) throw new Error(`arXiv API HTTP ${res.status}`);
+  const xml = await res.text();
+  const entry = xml.match(/<entry>([\s\S]*?)<\/entry>/)?.[1];
+  if (!entry) throw new Error(`未在 arXiv 找到论文：${cleanId}`);
+  const title = (entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '').replace(/\s+/g, ' ').trim();
+  const summary = (entry.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] || '').replace(/\s+/g, ' ').trim();
+  const published = (entry.match(/<published>([\s\S]*?)<\/published>/)?.[1] || '').slice(0, 10);
+  const doi = (entry.match(/<arxiv:doi[^>]*>([\s\S]*?)<\/arxiv:doi>/)?.[1] || '').trim();
+  const authors = [...entry.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/g)].map((a) => a[1].trim());
+  return {
+    title,
+    url: `https://arxiv.org/abs/${cleanId}`,
+    pdf_url: `https://arxiv.org/pdf/${cleanId}.pdf`,
+    doi: doi ? `https://doi.org/${doi}` : '',
+    authors,
+    quote: summary,
+    publisher: 'arXiv',
+    date: published,
+    track: 'academic',
+    score: 1000,
+  };
+}
+
+export async function searchCrossref(query, limit = 6) {
+  const out = [];
+  const data = await fetchJsonWithTimeout(
+    `https://api.crossref.org/works?query.title=${encodeURIComponent(query)}&rows=${limit}`,
+    {},
+    12000,
+  );
+  for (const it of data?.message?.items || []) {
+    const title = String(it.title?.[0] || '').trim();
+    const rawAbs = String(it.abstract || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!rawAbs || rawAbs.length < 40) continue;
+    const link = it.DOI ? `https://doi.org/${it.DOI}` : it.URL || '';
+    const yr = it.published?.['date-parts']?.[0]?.[0] || '';
+    if (title && link) {
+      out.push({
+        title,
+        url: link,
+        quote: rawAbs,
+        publisher: it['container-title']?.[0] || it.publisher || 'Crossref',
+        date: yr ? String(yr) : '',
+        cited_by_count: Number(it['is-referenced-by-count'] || 0),
+        track: 'academic',
+        score: 450 + Math.min(300, Number(it['is-referenced-by-count'] || 0)),
+      });
+    }
+  }
+  return out;
+}
+
+export async function fetchByDoi(doiInput) {
+  const doi = extractDoi(doiInput);
+  if (!doi) throw new Error('无效的 DOI 或链接');
+  const [cr, oa] = await Promise.all([
+    fetchJsonWithTimeout(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {}, 12000),
+    fetchJsonWithTimeout(`https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}`, {}, 12000),
+  ]);
+  const item = cr?.message;
+  const title = String(oa?.title || item?.title?.[0] || '').trim();
+  const oaAbs = reconstructOpenAlexAbstract(oa?.abstract_inverted_index);
+  const crAbs = String(item?.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const quote = oaAbs.length >= crAbs.length ? oaAbs : crAbs;
+  if (!title) throw new Error(`未查到 DOI：${doi}`);
+  const yr = oa?.publication_year || item?.published?.['date-parts']?.[0]?.[0] || '';
+  return {
+    title,
+    url: `https://doi.org/${doi}`,
+    quote: quote || '(无公开摘要，仅返回元数据)',
+    publisher: oa?.primary_location?.source?.display_name || item?.['container-title']?.[0] || 'Crossref/OpenAlex',
+    date: yr ? String(yr) : '',
+    cited_by_count: Number(oa?.cited_by_count ?? item?.['is-referenced-by-count'] ?? 0),
+    track: 'academic',
+    score: 1000,
+  };
+}
+
+export async function searchSemanticScholar(query, limit = 6, apiKey = process.env.SEMANTIC_SCHOLAR_API_KEY || '') {
+  const out = [];
+  const headers = apiKey ? { 'x-api-key': apiKey } : {};
+  const data = await fetchJsonWithTimeout(
+    `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(query)}&limit=${limit}&fields=title,abstract,year,url,citationCount,venue`,
+    headers,
+    12000,
+  );
+  for (const p of data?.data || []) {
+    const title = String(p.title || '').trim();
+    const abstract = String(p.abstract || '').trim();
+    const link = String(p.url || '').trim();
+    if (title && abstract.length >= 40 && link) {
+      out.push({
+        title,
+        url: link,
+        quote: abstract,
+        publisher: p.venue || 'Semantic Scholar',
+        date: p.year ? String(p.year) : '',
+        cited_by_count: Number(p.citationCount || 0),
+        track: 'academic',
+        score: 460 + Math.min(350, Number(p.citationCount || 0)),
+      });
+    }
+  }
+  return out;
+}
+
+export async function searchHackerNews(query, limit = 6) {
+  const out = [];
+  const data = await fetchJsonWithTimeout(
+    `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&tags=story&hitsPerPage=${limit}`,
+    {},
+    9000,
+  );
+  for (const h of data?.hits || []) {
+    const title = String(h.title || '').trim();
+    const link = h.url || (h.objectID ? `https://news.ycombinator.com/item?id=${h.objectID}` : '');
+    const storyText = String(h.story_text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const date = String(h.created_at || '').slice(0, 10);
+    const points = Number(h.points || 0);
+    const comments = Number(h.num_comments || 0);
+    if (points < 5 && !storyText) continue;
+    const quote = storyText
+      ? `${title} — ${storyText}`
+      : `${title} (Published ${date}, Hacker News: ${points} points, ${comments} comments)`;
+    if (title && link) {
+      out.push({
+        title,
+        url: link,
+        quote,
+        publisher: 'Hacker News',
+        date,
+        track: 'context',
+        score: 220 + Math.min(250, points),
+      });
+    }
+  }
+  return out;
+}
+
+export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
+  const sorted = [...rawCandidates].sort((a, b) => (b.score || 0) - (a.score || 0));
+  const seen = new Set();
+  const deduped = [];
+  for (const c of sorted) {
+    const titleKey = String(c.title || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+    const urlKey = String(c.url || '').toLowerCase().replace(/\/+$/, '');
+    if (!titleKey || seen.has(titleKey) || (urlKey && seen.has(urlKey))) continue;
+    seen.add(titleKey);
+    if (urlKey) seen.add(urlKey);
+    deduped.push(c);
+    if (deduped.length >= limit) break;
+  }
+
+  const facts = deduped.map((src, idx) => {
+    const factId = `F${String(idx + 1).padStart(2, '0')}`;
+    const year = extractPrimaryYear(src.date, `${src.title} ${src.quote}`);
+    const numbers = extractExactNumbersFromText(`${src.date} ${src.title} ${src.quote}`);
+    if (year && !numbers.includes(year)) numbers.unshift(year);
+    return {
+      fact_id: factId,
+      source_title: src.title,
+      publisher: src.publisher,
+      year,
+      date: src.date || '',
+      cited_by_count: src.cited_by_count ?? null,
+      url: src.url,
+      track: src.track,
+      numbers: numbers.slice(0, 20),
+      quote: src.quote,
+    };
+  });
+
+  return {
+    topic,
+    query_terms: queryTerms,
+    generated_at: new Date().toISOString(),
+    source_stats: {
+      total_facts: facts.length,
+      academic_count: facts.filter((f) => f.track === 'academic').length,
+      context_count: facts.filter((f) => f.track === 'context').length,
+    },
+    facts,
+    timeline: facts
+      .filter((f) => f.year)
+      .sort((a, b) => Number(a.year) - Number(b.year))
+      .map((f) => ({ fact_id: f.fact_id, year: f.year, title: f.source_title, url: f.url })),
+  };
+}
+
+export function renderDossierMarkdown(dossier) {
+  const lines = [
+    `# 可溯源论文与数据档案：${dossier.topic}`,
+    '',
+    `- **检索词**：${dossier.query_terms.join(' / ')}`,
+    `- **信源统计**：共 ${dossier.source_stats.total_facts} 条（学术论文 ${dossier.source_stats.academic_count} 条，背景/社区 ${dossier.source_stats.context_count} 条）`,
+    `- **生成时间**：${dossier.generated_at}`,
+    '',
+    '## 一手事实清单（F01–Fnn）',
+    '',
+  ];
+  for (const f of dossier.facts) {
+    const cite = f.cited_by_count != null ? ` · 被引 ${f.cited_by_count}` : '';
+    lines.push(`### ${f.fact_id} · ${f.source_title}`);
+    lines.push(`- **来源**：${f.publisher}${f.year ? ` (${f.year})` : ''}${cite} · [${f.track}]`);
+    lines.push(`- **链接**：${f.url}`);
+    if (f.numbers.length > 0) lines.push(`- **关键数值锚点**：\`${f.numbers.slice(0, 10).join('`, `')}\``);
+    lines.push(`- **原文摘要**：${f.quote.slice(0, 500)}${f.quote.length > 500 ? '…' : ''}`);
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+function parseSources(flag) {
+  const raw = String(flag || 'all').toLowerCase().trim();
+  if (raw === 'all') return new Set(['openalex', 'arxiv', 'crossref', 's2', 'wiki', 'hn']);
+  if (raw === 'academic') return new Set(['openalex', 'arxiv', 'crossref', 's2']);
+  return new Set(raw.split(',').map((s) => s.trim()).filter(Boolean));
+}
+
+export function renderSourceLedgerMarkdown(dossier) {
+  const lines = [
+    `# 来源台账：${dossier.topic}`,
+    '',
+    `> 生成时间：${dossier.generated_at} · 供镜头 \`<SourceCredit />\` 标注与平台申诉溯源`,
+    '',
+    '| 编号 | 发布/年份 | 来源机构 | 标题 | 链接 | 使用镜头（待填） |',
+    '|---|---|---|---|---|---|',
+  ];
+  for (const f of dossier.facts) {
+    const safeTitle = String(f.source_title || '').replace(/\|/g, '\\|');
+    const safePub = String(f.publisher || '').replace(/\|/g, '\\|');
+    lines.push(`| ${f.fact_id} | ${f.year || '-'} | ${safePub} | ${safeTitle} | ${f.url} | |`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+function writeToTopicDir(topicDir, dossier) {
+  const targetDir = path.basename(topicDir) === '文案' ? topicDir : path.join(topicDir, '文案');
+  fs.mkdirSync(targetDir, { recursive: true });
+  const jsonPath = path.join(targetDir, 'research-dossier.json');
+  const mdPath = path.join(targetDir, 'research-dossier.md');
+  const ledgerPath = path.join(targetDir, 'source-ledger.md');
+  fs.writeFileSync(jsonPath, JSON.stringify(dossier, null, 2), 'utf8');
+  fs.writeFileSync(mdPath, renderDossierMarkdown(dossier), 'utf8');
+  fs.writeFileSync(ledgerPath, renderSourceLedgerMarkdown(dossier), 'utf8');
+  return { jsonPath, mdPath, ledgerPath };
+}
+
+async function runCli(argv) {
+  const cmd = argv[0];
+  const arg1 = argv[1];
+  const opt = (k, def = '') => {
+    const i = argv.indexOf(`--${k}`);
+    return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
+  };
+  const limit = Math.max(1, Math.min(30, Number(opt('limit', '12')) || 12));
+  const topicDir = opt('topic-dir', '');
+
+  if (!cmd || !arg1 || cmd === '--help' || cmd === '-h') {
+    console.log(
+      [
+        '用法：',
+        '  node tools/paper-research/research.mjs search "<选题关键词>" [--en "<英文学术词>"] [--sources all|academic|openalex,arxiv,crossref,s2,wiki,hn] [--limit 12] [--topic-dir "项目输出/<编号>"]',
+        '  node tools/paper-research/research.mjs arxiv "<arXiv ID 或链接>" [--topic-dir "项目输出/<编号>"]',
+        '  node tools/paper-research/research.mjs doi "<DOI 或链接>" [--topic-dir "项目输出/<编号>"]',
+      ].join('\n'),
+    );
+    process.exit(cmd ? 0 : 1);
+  }
+
+  let dossier;
+  if (cmd === 'arxiv') {
+    const item = await fetchArxivById(arg1);
+    dossier = buildDossier(item.title, [arg1], [item], 1);
+  } else if (cmd === 'doi') {
+    const item = await fetchByDoi(arg1);
+    dossier = buildDossier(item.title, [arg1], [item], 1);
+  } else if (cmd === 'search') {
+    const sources = parseSources(opt('sources', 'all'));
+    const enHint = opt('en', '').trim();
+    const rawCandidates = [];
+    const englishQueries = [];
+    if (enHint) englishQueries.push(enHint);
+    if (/^[a-zA-Z0-9\s:,'"-]+$/.test(arg1) && !englishQueries.includes(arg1)) englishQueries.push(arg1);
+
+    if (sources.has('wiki')) {
+      const wiki = await searchWikipedia(arg1);
+      if (wiki.enCanonicalTitle && !englishQueries.includes(wiki.enCanonicalTitle)) {
+        englishQueries.push(wiki.enCanonicalTitle);
+      }
+      rawCandidates.push(...wiki.candidates);
+    }
+
+    const queryTerm = englishQueries[0] || arg1;
+    const tasks = [];
+    if (sources.has('openalex')) tasks.push(searchOpenAlex(queryTerm, limit));
+    if (sources.has('arxiv')) tasks.push(searchArxiv(queryTerm, limit));
+    if (sources.has('crossref')) tasks.push(searchCrossref(queryTerm, Math.min(limit, 8)));
+    if (sources.has('s2')) tasks.push(searchSemanticScholar(queryTerm, Math.min(limit, 8)));
+    if (sources.has('hn')) tasks.push(searchHackerNews(queryTerm, Math.min(limit, 6)));
+
+    const settled = await Promise.allSettled(tasks);
+    for (const r of settled) {
+      if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+        rawCandidates.push(...r.value);
+      }
+    }
+
+    const relevanceCtx = { englishQueries, rawTopic: arg1 };
+    const filtered = rawCandidates.filter((c) => isCandidateRelevant(c.title, c.quote, relevanceCtx));
+    const finalPool = filtered.length > 0 ? filtered : rawCandidates;
+    dossier = buildDossier(arg1, [...new Set([arg1, ...englishQueries])], finalPool, limit);
+  } else {
+    throw new Error(`未知子命令：${cmd}（支持 search / arxiv / doi）`);
+  }
+
+  let written = null;
+  if (topicDir) {
+    written = writeToTopicDir(topicDir, dossier);
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        ok: dossier.facts.length > 0,
+        topic: dossier.topic,
+        query_terms: dossier.query_terms,
+        source_stats: dossier.source_stats,
+        written,
+        facts_preview: dossier.facts.map((f) => ({
+          fact_id: f.fact_id,
+          year: f.year,
+          publisher: f.publisher,
+          title: f.source_title,
+          numbers: f.numbers.slice(0, 6),
+          url: f.url,
+        })),
+      },
+      null,
+      2,
+    ),
+  );
+  if (dossier.facts.length === 0) process.exit(2);
+}
+
+const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+if (isMain) {
+  runCli(process.argv.slice(2)).catch((err) => {
+    console.error(`[paper-research] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}

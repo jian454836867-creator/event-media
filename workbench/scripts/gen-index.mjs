@@ -61,8 +61,49 @@ ensureLink(join(publicDir, "legacy-textures"), "../../demos/_legacy/_textures");
 // 时长取值链：导出的 `*_DURATION|*_DUR` 常量（与 assets/scripts/smoke-render-demos.py 同口径，最可靠）
 //   → 镜头卡 md「时长:」里的 `NNNf` → 画廊 library.json duration 里的 `NNNf`
 //   → 文件内未导出的 `const *DUR*|TOTAL|*END = N` → 缺省 150f（clip 可再裁剪/定格，motion-lab 系卡按 clip 长度归一化）
-const DUR_PAT = /export const (\w+_DURATION|\w+_DUR)\s*=/;
+const DUR_PAT = /export const (\w+_DURATION|\w+_DUR)\s*=\s*([^;\n]+)/;
 const MATERIAL_REQUIRED = new Set(["ClipCardLooping"]); // 需要真实 mp4 素材，无法自动生成
+
+/** 静态求值导出的时长常量，避免首屏为了读取整数帧长而同步加载全部 demo 模块 */
+const evalStaticDuration = (src, expr) => {
+  if (!expr) return 0;
+  const consts = new Map();
+  for (const m of src.matchAll(/^const\s+([A-Za-z_]\w*)(?:\s*:[^=]+)?\s*=\s*\[([\s\S]*?)\]\s*;/gm)) {
+    const body = m[2].replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    if (!body) { consts.set(`${m[1]}.length`, "0"); continue; }
+    let depth = 0, items = 0, hasToken = false, inStr = "";
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i];
+      if (inStr) { if (ch === "\\") i++; else if (ch === inStr) inStr = ""; continue; }
+      if (ch === "'" || ch === '"' || ch === "`") { inStr = ch; hasToken = true; continue; }
+      if (ch === "{" || ch === "[" || ch === "(") { depth++; hasToken = true; continue; }
+      if (ch === "}" || ch === "]" || ch === ")") { depth--; continue; }
+      if (ch === "," && depth === 0) { if (hasToken) { items++; hasToken = false; } continue; }
+      if (!/\s/.test(ch)) hasToken = true;
+    }
+    if (hasToken) items++;
+    consts.set(`${m[1]}.length`, String(items));
+  }
+  for (const m of src.matchAll(/^const\s+([A-Za-z_]\w*)(?:\s*:[^=]+)?\s*=\s*([^;\n]+);/gm)) {
+    const rhs = m[2].replace(/\/\/.*$/, "").trim();
+    if (/^[A-Za-z0-9_.\s+\-*/()]+$/.test(rhs)) consts.set(m[1], `(${rhs})`);
+  }
+  let cur = expr.replace(/\/\/.*$/, "").replace(/\s+as\s+const\b/g, "").trim();
+  for (let pass = 0; pass < 8; pass++) {
+    let next = cur.replace(/\b([A-Za-z_]\w*\.length)\b/g, (k) => consts.get(k) ?? k);
+    next = next.replace(/\b([A-Za-z_]\w*)\b/g, (k) => consts.get(k) ?? k);
+    if (next === cur) break;
+    cur = next;
+  }
+  if (!/^[0-9+\-*/()\s.]+$/.test(cur)) return 0;
+  try {
+    const val = Number(new Function(`return (${cur});`)());
+    return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+  } catch {
+    return 0;
+  }
+};
+
 const demosDir = join(wb, "demosrc");
 if (restoreGitSymlink(demosDir)) {
   console.log("demosrc 被 git 签出成了普通文件（core.symlinks=false），已重建为目录链接。");
@@ -90,7 +131,8 @@ const walkDemos = (dir) => {
     const [category, slug] = rel.split("/");
     const m = DUR_PAT.exec(src);
     let durExport = m?.[1];
-    let duration = 0;
+    let duration = durExport ? evalStaticDuration(src, m?.[2]) : 0;
+    let needDurImport = Boolean(durExport && !duration);
     let durationSource = "export";
     if (!durExport) {
       duration = cardMdFrames(category, slug); durationSource = "card";
@@ -101,7 +143,7 @@ const walkDemos = (dir) => {
       }
       if (!duration) { duration = 150; durationSource = "default"; }
     }
-    demos.push({ stem, durExport, duration, durationSource, rel, category, slug });
+    demos.push({ stem, durExport, needDurImport, duration, durationSource, rel, category, slug });
   }
 };
 walkDemos(demosDir);
@@ -109,14 +151,17 @@ walkDemos(demosDir);
   const dupes = demos.map((d) => d.stem).filter((s, i, a) => a.indexOf(s) !== i);
   if (dupes.length) throw new Error(`demo 组件名重复（卡 id 用组件名，必须唯一）：${[...new Set(dupes)].join(", ")}`);
 }
+const fallbackDurImports = demos
+  .map((d, i) => (d.needDurImport ? `import { ${d.durExport} as d${i} } from "@demos/${d.rel}";` : ""))
+  .filter(Boolean)
+  .join("\n");
 writeFileSync(
   join(wb, "src/cards/demo-index.ts"),
   banner +
     'import type React from "react";\n' +
-    demos
-      .map((d, i) => `import { ${d.stem} as c${i}${d.durExport ? `, ${d.durExport} as d${i}` : ""} } from "@demos/${d.rel}";`)
-      .join("\n") +
-    `\n\nexport type DemoModule = {
+    'import { lazyDemoComponent } from "./lazyCard";\n' +
+    (fallbackDurImports ? fallbackDurImports + "\n" : "") +
+    `\nexport type DemoModule = {
   stem: string;
   slug: string;
   component: React.ComponentType<Record<string, unknown>>;
@@ -128,7 +173,7 @@ writeFileSync(
 export const DEMO_MODULES: DemoModule[] = [
 ` +
     demos
-      .map((d, i) => `  { stem: "${d.stem}", slug: "${d.slug}", component: c${i} as unknown as React.ComponentType<Record<string, unknown>>, duration: ${d.durExport ? `d${i}` : d.duration}, durationSource: "${d.durationSource}" },`)
+      .map((d, i) => `  { stem: "${d.stem}", slug: "${d.slug}", component: lazyDemoComponent(() => import("@demos/${d.rel}"), "${d.stem}"), duration: ${d.needDurImport ? `d${i}` : d.duration}, durationSource: "${d.durationSource}" },`)
       .join("\n") +
     "\n];\n",
 );
@@ -148,13 +193,14 @@ for (const card of legacy) {
 }
 writeFileSync(
   join(wb, "src/cards/legacy-index.ts"),
-  banner + 'import type React from "react";\n' +
-    legacy.map((c, i) => `import { ${c.stem} as c${i} } from "@demos/_legacy/${c.path}";`).join("\n") +
-    `\n\nexport const LEGACY_DEMO_MODULES: {
+  banner +
+    'import type React from "react";\n' +
+    'import { lazyDemoComponent } from "./lazyCard";\n' +
+    `\nexport const LEGACY_DEMO_MODULES: {
   stem: string; name: string; nameEn?: string; category: string; duration: number;
   component: React.ComponentType<Record<string, unknown>>;
 }[] = [\n` +
-    legacy.map((c, i) => `  { ...${JSON.stringify({ stem: c.stem, name: c.name, nameEn: c.nameEn, category: c.category, duration: c.duration })}, component: c${i} as unknown as React.ComponentType<Record<string, unknown>> },`).join("\n") +
+    legacy.map((c) => `  { ...${JSON.stringify({ stem: c.stem, name: c.name, nameEn: c.nameEn, category: c.category, duration: c.duration })}, component: lazyDemoComponent(() => import("@demos/_legacy/${c.path}"), "${c.stem}") },`).join("\n") +
     "\n];\n",
 );
 

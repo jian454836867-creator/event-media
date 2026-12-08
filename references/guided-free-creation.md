@@ -17,7 +17,7 @@ Agent 执行。自主自由创作不读本文件，也不使用这里的逐阶�
 
 先只读检查项目，不写视频代码、不修改业务项目、不采集或导出敏感内容。检查技术栈、
 入口、启动命令、页面路由、主要组件、交互状态、API、页面文案、CSS 视觉 token、
-外部依赖和数据风险，并判断哪些功能能通过真实页面状态清楚表达。
+外部依赖和数据风险，并判断哪些功能能通过真实页面状态清楚表达。先按 `references/narrative-architectures.md` 结合期望时长（T1–T4）选定叙事架构与调查深度；若选题涉及学术、科技或行业数据，可先运行 `node tools/paper-research/research.mjs`（见 `tools/paper-research/README.md`）从 OpenAlex / arXiv / Crossref / Semantic Scholar 等接口检索一手论文与数据并存档到 `文案/research-dossier.json`。
 
 输出一张由 Agent 先填写的产品简报表。每一行都必须先给出判断或推荐，
 再写明依据；不要把所有字段原样丢给用户填写。
@@ -106,8 +106,7 @@ Styleframe 用来确认静态视觉语言，不能单独证明缓动、运镜速
 
 ## 4. 功能到镜头映射
 
-先列产品功能，再扫描 `references/shots/` 各卡 frontmatter 的用途、能量、建议
-时长和限制。给每个必须展示的功能推荐首选和备选镜头：
+先按 `references/narrative-architectures.md` 的「故事 → 视觉表现形式 → 150 张动效卡」三步法列出功能与故事段落对应的视觉表现形式，再扫描 `references/shots/` 各卡 frontmatter 的用途、能量、建议时长和限制。给每个必须展示的功能推荐首选和备选镜头：
 
 | 功能 | 首选镜头 | 备选镜头 | 画面要表达什么 | 需要的页面状态 |
 |---|---|---|---|---|

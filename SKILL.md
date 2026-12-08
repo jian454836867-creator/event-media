@@ -170,8 +170,10 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 ## 工作流
 
 新选题立项时运行 `node workbench/scripts/new-topic.mjs "选题名称"`，或在「导出库」点「新建选题」。
-用分配好的 `项目输出/<编号>/`（`00XEV-YYYY-MM-DD-NN`）保存该选题的全部资料：`文案/`（定稿剧本、审音表、豆包配音缓存与 QA 报告）、`素材/`、`工程/` 和 `成片/`。模板路线从仓库的共享模板复制到选题的 `工程/` 再制作。
-采用本机豆包口播时，先在 `文案/` 按 `tools/doubao-tts/README.md` 完成热词审音与批量配音，待阶段 5 初始化 `工程/src/` 后再按 `tools/narration/README.md` 生成旁白轨道与字幕清单。
+用分配好的 `项目输出/<编号>/`（`00XEV-YYYY-MM-DD-NN`）保存该选题的全部资料：`文案/`（定稿剧本、审音表、豆包配音缓存、`subtitles.srt`、QA 报告及可溯源论文数据档案 `research-dossier.json/.md`）、`素材/`、`工程/`、`成片/` 和 `交付包/`（8 平台封面与发布文案、`公众号/文章.md`、`YouTube/subtitles.srt`）。模板路线从仓库的共享模板复制到选题的 `工程/` 再制作。
+涉及科技、学术、科普或需要一手数据背书的选题时，在阶段 0 先按 `references/narrative-architectures.md` 根据目标时长（T1 30–60s / T2 1.5–4min / T3 5–10min / T4 10min+）选定叙事架构与调查深度，再按 `tools/paper-research/README.md` 运行 `node tools/paper-research/research.mjs`（支持 OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN），将可溯源事实（`F01..Fnn`）落盘至 `文案/research-dossier.json` 与 `.md`，供简报、分镜与口播脚本直接引用。
+采用本机豆包口播时，先在 `文案/` 按 `tools/doubao-tts/README.md` 完成热词审音与批量配音，待阶段 5 初始化 `工程/src/` 后再按 `tools/narration/README.md` 运行 `prepare.mjs` 生成旁白轨道、字幕清单及 `文案/subtitles.srt`（同步至 `交付包/YouTube/subtitles.srt`）。
+画面中引用公开数据、学术论文、第三方素材或复原场景时，按 `references/compliance.md` 使用 `assets/lib/SourceCredit.tsx` 挂载防遮挡信源角标（默认左上角 `top:48, left:76`，严禁与底部字幕和动效主体冲突）。
 
 自主自由创作按 `references/pipeline.md` 从阶段 0 连续执行，不逐阶段等待用户确认。
 共同创作先按 `references/guided-free-creation.md` 完成阶段 0–3 的产品理解、视觉方向、
@@ -184,14 +186,16 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 
 > **本项目交付约定**：默认做到**静帧自检与独立审查通过 → 归档放进「成片库」**即任务完成，**不执行整片 MP4 渲染，也不替用户打开工作台面板**；由用户自行在工作台「成片库」导入审核、点「保存定稿」并在「导出库」触发渲染（除非用户当次明确要求渲染 MP4 或打开面板）。
 
-验收通过后执行归档命令（带 `--no-open` 不弹出浏览器）：
+验收通过前，依次完成：
+1. 生成 8 平台交付包并跑硬校验：`node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（覆盖抖音/小红书/视频号/B站/公众号/今日头条/知乎/YouTube，含标题字数硬上限、B站/YouTube `00:00` 章节时间戳、`公众号/文章.md` 及 `YouTube/subtitles.srt` 同步）；
+2. 运行交付前前置 QA：`node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`（校验字幕/音频清单/交付包并生成素材拼接审查图 `文案/review/clip-sheet.jpg`）；
+3. 独立终检通过后，执行归档命令（带 `--no-open` 不弹出浏览器）：
 
 ```bash
 node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-open --title "选题名称"
 ```
 
-告知用户地址 http://localhost:5198。在「成片库」按选题点击「导入正片」可按镜头 / 转场 / 字幕 / 音效拆成
-多轨，字卡文案、颜色、字号、位置、变速逐项可视化调。改完点「保存定稿」，在「导出库」选择一部或多部并按勾选顺序渲染，各自输出到选题的 `成片/`。该选题也可直接「导出工程」。要拆解导入，
+告知用户地址 http://localhost:5198。在「成片库」按选题点击「导入正片」可按镜头 / 转场 / 字幕 / 音效拆成多轨，改完点「保存定稿」（自动重同步 `subtitles.srt`），在「导出库」渲染（渲染完成后自动触发 `tools/qa/post-render-qa.mjs` 输出 `*.qa.json` 与 `*.contact.jpg`），并可在顶栏「封面与发布包」可视化精修 8 平台封面、文案与公众号长文。
 工程须有 `src/workbench.ts` 清单——制作阶段按 `references/workbench.md` §2–3 写好
 （模板路线已自带）。
 
@@ -236,7 +240,12 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-op
 | 分镜设计 | sequences/ 桥段模板（全片骨架先填空）；shots/ 全部 frontmatter；选中的卡读全文 |
 | 逐镜头实现 | 该镜头卡全文 + 按“参考实现”定位的准确 demo 源码全文 + assets/lib/ 对应组件 |
 | 声音设计 | sound-design.md + sfx-sourcing.md（Freesound 选材、下载、许可与来源记录） |
-| 豆包口播与旁白字幕 | `tools/doubao-tts/README.md`（热词审音 + 批量配音）+ `tools/narration/README.md`（`prepare.mjs` 旁白轨道与字幕接入） |
+| 论文与一手数据调研 | `tools/paper-research/README.md`（OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN，输出 `F01..Fnn` 可溯源档案） |
+| 全时长叙事与视觉映射 | `references/narrative-architectures.md`（T1–T4 时长档位矩阵 + 故事→视觉表现形式→150 动效卡映射） |
+| 信源合规与防遮挡角标 | `references/compliance.md` + `assets/lib/SourceCredit.tsx`（左上角默认安全位，防字幕/动效冲突） |
+| 豆包口播与旁白字幕 | `tools/doubao-tts/README.md`（热词审音 + 批量配音）+ `tools/narration/README.md`（`prepare.mjs` 旁白轨道、字幕与 `subtitles.srt` 自动导出） |
+| 8 平台发布包与封面 | `workbench/scripts/cover-package.mjs`（8 平台硬校验 + `公众号/文章.md` + `YouTube/subtitles.srt`）+ 工作台顶栏「封面与发布包」 |
+| 前置与渲染后双阶段 QA | `tools/qa/pre-deliver-qa.mjs`（归档前素材/字幕/交付包质检）+ `tools/qa/post-render-qa.mjs`（导出库渲染后音画异常与 3×4 抽帧质检） |
 | 验收 | final-review.md + aesthetic-rules.md 全文过 checklist（独立 subagent 执行） |
 | 逐镜头实现时写 `src/workbench.ts` 清单 / 镜头 props+schema | workbench.md §2–3（范例 `template/src/workbench.ts`） |
 | 成片交付后（打开动效工作台） | workbench.md（`node workbench/scripts/open.mjs <工程> --deliver`；工作台自身文档 `workbench/README.md`） |

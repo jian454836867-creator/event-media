@@ -49,7 +49,7 @@ export const VerticalWordRollBlurCycle: React.FC = () => {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <DesignStage bg="#F4F4F2">
+    <DesignStage bg="#F4F4F2" raster="zoom">
       <Backdrop tone="light" light={{ x: 0.5, y: 0.3 }} accent={ACCENT} vignette={0.12} grain={0} />
       <div
         style={{

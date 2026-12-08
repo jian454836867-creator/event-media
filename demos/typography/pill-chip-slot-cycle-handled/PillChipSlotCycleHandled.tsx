@@ -67,7 +67,7 @@ export const PillChipSlotCycleHandled: React.FC = () => {
   });
 
   return (
-    <DesignStage bg="#fbfbfd">
+    <DesignStage bg="#fbfbfd" raster="zoom">
       <div
         style={{
           position: 'absolute',

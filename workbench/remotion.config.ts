@@ -22,8 +22,8 @@ Config.overrideWebpackConfig((c) => ({
   },
 }));
 
-// 与 template/remotion.config.ts 同口径：jpeg 帧、ANGLE GL（three/WebGL 镜头要它）、并发 4
-Config.setVideoImageFormat("jpeg");
+// 与 template/remotion.config.ts 同口径：png 无损中间帧、ANGLE GL（three/WebGL 镜头要它）、并发 4
+Config.setVideoImageFormat("png");
 Config.setOverwriteOutput(true);
 Config.setChromiumOpenGlRenderer("angle");
 Config.setConcurrency(4);

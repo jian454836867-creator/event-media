@@ -3,7 +3,7 @@ import { Audio, Composition, Sequence, staticFile } from "remotion";
 import { CARD_LIST } from "../cards/registry";
 import { cardFps, cardSize, defaultsOf } from "../cards/types";
 import { zodFromCard } from "./zodFromCard";
-import { MainComposition } from "../preview/Composition";
+import { MainComposition, TimeRemap } from "../preview/Composition";
 import { demoProject } from "../demoProject";
 import { projectDuration, projectEndFrame } from "../types";
 import type { ProjectData } from "../types";
@@ -88,14 +88,26 @@ export const RemotionRoot: React.FC = () => {
       })()}
       {CARD_LIST.filter((c) => c.kind !== "audio").map((card) => {
         const { width, height } = cardSize(card);
+        const srcFps = cardFps(card);
+        const targetFps = Math.max(60, srcFps);
+        const ratio = targetFps / srcFps;
+        const Comp = card.component as React.ComponentType<Record<string, unknown>>;
+        const Wrapped: React.FC<Record<string, unknown>> = (props) =>
+          card.kind === "video" ? (
+            <Comp {...props} />
+          ) : (
+            <TimeRemap inOffset={0} speed={1 / ratio} baseDuration={card.durationInFrames}>
+              <Comp {...props} />
+            </TimeRemap>
+          );
         return (
           <Composition
             key={card.id}
             id={card.id.replace(/[^a-zA-Z0-9-]/g, "-")}
             // 动态注册：schema/defaultProps 无法静态对齐类型，交给运行时（zod 会校验）
-            component={card.component as React.ComponentType<Record<string, unknown>>}
-            durationInFrames={Math.max(2, card.durationInFrames)}
-            fps={cardFps(card)}
+            component={Wrapped}
+            durationInFrames={Math.max(2, Math.round(card.durationInFrames * ratio))}
+            fps={targetFps}
             width={width}
             height={height}
             schema={zodFromCard(card) as never}

@@ -58,7 +58,7 @@ export function createTopic(wb, title, when = new Date()) {
     try { mkdirSync(dir); }
     catch (error) { if (error.code === "EEXIST") continue; throw error; }
     try {
-      for (const folder of ["文案", "工程", "素材", "成片"]) mkdirSync(join(dir, folder));
+      for (const folder of ["文案", "工程", "素材", "成片", "交付包"]) mkdirSync(join(dir, folder));
       writeJson(join(dir, "选题.json"), { id, title: name, createdAt: when.toISOString() });
     } catch (error) {
       rmSync(dir, { recursive: true, force: true });

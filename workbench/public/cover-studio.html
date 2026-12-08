@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>8 平台封面与发布包工作室 · event-media-v3</title>
+<style>
+  :root {
+    --bg: #0c0e13;
+    --panel: #141720;
+    --panel2: #1b202d;
+    --border: #2a3142;
+    --text: #eef1f7;
+    --muted: #8b95ad;
+    --accent: #4c8dff;
+    --accent-hover: #3b7cf0;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+  }
+  button, input, select, textarea {
+    font-family: inherit; font-size: 13px; color: var(--text);
+  }
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--panel2);
+    border-radius: 7px; padding: 6px 11px; transition: all .15s;
+  }
+  button:hover { border-color: #4b556e; background: #232a3b; }
+  button.primary {
+    background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  button.sm { padding: 4px 8px; font-size: 12px; }
+
+  input[type="text"], input[type="number"], select, textarea {
+    background: #0f121a; border: 1px solid var(--border); border-radius: 7px;
+    padding: 7px 9px; width: 100%; outline: none;
+  }
+  input[type="text"]:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; line-height: 1.55; }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Topbar */
+  .topbar {
+    height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 10px;
+    background: var(--panel); border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .brand { font-weight: 700; font-size: 14px; letter-spacing: .2px; white-space: nowrap; }
+  .brand span { color: var(--accent); }
+  .topic-select { max-width: 320px; }
+  .spacer { flex: 1; }
+  .status-pill {
+    font-size: 12px; padding: 4px 9px; border-radius: 999px;
+    background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .status-pill.ok { border-color: rgba(34,197,94,.45); color: #86efac; }
+  .status-pill.err { border-color: rgba(239,68,68,.5); color: #fca5a5; }
+
+  /* Main 3-column layout */
+  .main {
+    flex: 1; min-height: 0; display: grid;
+    grid-template-columns: 224px 1fr 316px;
+  }
+
+  /* Left: Platform list */
+  .left {
+    background: var(--panel); border-right: 1px solid var(--border);
+    padding: 12px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  }
+  .section-title {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .6px;
+    color: var(--muted); margin: 2px 4px 4px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .plat-card {
+    padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel2); cursor: pointer; transition: all .15s;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .plat-card:hover { border-color: #4c5875; }
+  .plat-card.active {
+    border-color: var(--accent); background: rgba(76, 141, 255, 0.12);
+    box-shadow: 0 0 0 1px rgba(76, 141, 255, 0.3);
+  }
+  .plat-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .plat-name { font-weight: 600; font-size: 13px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(255,255,255,.06); color: var(--muted); border: 1px solid rgba(255,255,255,.08);
+  }
+  .badge.saved { background: rgba(34,197,94,.16); color: #86efac; border-color: rgba(34,197,94,.35); }
+  .badge.special { background: rgba(76,141,255,.16); color: #93c5fd; border-color: rgba(76,141,255,.35); }
+  .badge.warn { background: rgba(245,158,11,.16); color: #fcd34d; border-color: rgba(245,158,11,.35); }
+
+  /* Center */
+  .center {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  }
+  .tabs {
+    display: flex; align-items: center; gap: 6px; padding: 8px 14px;
+    border-bottom: 1px solid var(--border); background: #10131b; flex-shrink: 0;
+  }
+  .tab-btn {
+    padding: 6px 14px; border-radius: 8px; background: transparent; border: 1px solid transparent;
+    color: var(--muted); font-weight: 600;
+  }
+  .tab-btn.active {
+    background: var(--panel2); border-color: var(--border); color: var(--text);
+  }
+  .tab-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; }
+  .hidden { display: none !important; }
+
+  /* Canvas Workspace */
+  .canvas-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px;
+  }
+  .ratio-group { display: inline-flex; gap: 4px; background: var(--panel); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+  .ratio-btn { border: none; background: transparent; padding: 4px 9px; border-radius: 6px; color: var(--muted); }
+  .ratio-btn.active { background: var(--accent); color: #fff; }
+  .export-checks {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px;
+    border-radius: 8px; background: var(--panel); border: 1px solid var(--border); font-size: 12px;
+  }
+  .export-checks label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .canvas-stage {
+    position: relative; background: #090b10; border: 1px dashed #343d52; border-radius: 12px;
+    min-height: 440px; display: flex; align-items: center; justify-content: center;
+    padding: 16px; overflow: hidden; user-select: none;
+  }
+  .canvas-stage.dragover { border-color: var(--accent); background: rgba(76,141,255,.08); }
+  #coverCanvas {
+    max-width: 100%; max-height: 58vh; width: auto; height: auto;
+    border-radius: 8px; box-shadow: 0 18px 50px rgba(0,0,0,.6); cursor: grab;
+  }
+  #coverCanvas:active { cursor: grabbing; }
+  .canvas-hint {
+    margin-top: 8px; font-size: 12px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  .img-controls {
+    margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(4, minmax(110px, 1fr)); gap: 10px;
+  }
+  .slider-box label { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .slider-box input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+  /* Copy Editor */
+  .copy-grid { display: flex; flex-direction: column; gap: 12px; max-width: 820px; }
+  .field {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  }
+  .field-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+  }
+  .field-label { font-weight: 600; font-size: 12px; color: #d4dceb; }
+  .counter { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .counter.over { color: var(--err); font-weight: 700; }
+  .srt-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 10px;
+    background: rgba(34,197,94,.1); border: 1px solid rgba(34,197,94,.35);
+  }
+  .srt-banner a { color: #86efac; text-decoration: none; font-weight: 600; }
+  .srt-banner a:hover { text-decoration: underline; }
+
+  /* Right panel */
+  .right {
+    background: var(--panel); border-left: 1px solid var(--border);
+    padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .line-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: #121621;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .line-item.selected { border-color: var(--accent); }
+  .line-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .line-controls { display: grid; grid-template-columns: 1fr 44px 56px 56px; gap: 5px; align-items: center; }
+  .line-controls input[type="color"] { width: 100%; height: 28px; border: 1px solid var(--border); border-radius: 6px; background: transparent; padding: 1px; cursor: pointer; }
+  .prompt-box {
+    background: #10131c; border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+    font-size: 12px; color: #c7d1e4; line-height: 1.5; white-space: pre-wrap;
+  }
+  .preset-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .preset-chip { font-size: 12px; padding: 6px 8px; text-align: left; }
+  .preset-chip.active { border-color: var(--accent); background: rgba(76,141,255,.18); }
+
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; z-index: 999;
+    padding: 10px 14px; border-radius: 9px; background: #1e2433; border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 13px; opacity: 0; transform: translateY(8px);
+    transition: all .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.ok { border-color: rgba(34,197,94,.6); color: #bbf7d0; }
+  .toast.err { border-color: rgba(239,68,68,.7); color: #fecaca; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">封面与发布包 <span>8 平台工作室</span></div>
+    <select id="topicSelect" class="topic-select" title="选择选题"></select>
+    <span id="topicBadge" class="status-pill">加载中…</span>
+    <div class="spacer"></div>
+    <input type="file" id="importJsonInput" accept=".json" class="hidden" />
+    <button id="btnImportJson" title="导入 package.json 到当前选题交付包">导入 JSON</button>
+    <button id="btnReveal" title="在访达/文件管理器打开当前平台交付包目录">打开交付包目录</button>
+    <button id="btnSavePlatform" class="primary">保存到交付包</button>
+  </header>
+
+  <div class="main">
+    <!-- Left Sidebar -->
+    <aside class="left">
+      <div class="section-title">
+        <span>8 大目标平台</span>
+        <span id="savedCount">0/8</span>
+      </div>
+      <div id="platformList"></div>
+      <div class="card" style="margin-top:6px;">
+        <div class="section-title" style="margin:0;">底图复用</div>
+        <select id="reuseSourceSelect"></select>
+        <button id="btnReuseBase" class="sm">复用该平台底图到当前平台</button>
+      </div>
+    </aside>
+
+    <!-- Center Workspace -->
+    <section class="center">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="canvas">封面画布与导出</button>
+        <button class="tab-btn" data-tab="copy">发布文案 / 公众号文章 / 章节</button>
+        <div class="spacer"></div>
+        <span id="activePlatHint" style="color:var(--muted);font-size:12px;"></span>
+      </div>
+
+      <!-- Tab 1: Canvas -->
+      <div id="tabCanvas" class="tab-body">
+        <div class="canvas-toolbar">
+          <div class="ratio-group" id="ratioGroup">
+            <button class="ratio-btn" data-ratio="3:4">3:4 竖版</button>
+            <button class="ratio-btn" data-ratio="9:16">9:16 竖屏</button>
+            <button class="ratio-btn" data-ratio="16:9">16:9 横屏</button>
+          </div>
+          <div class="export-checks" title="点击「保存到交付包」时同时渲染并落盘的封面比例">
+            <span style="color:var(--muted);">落盘比例:</span>
+            <label><input type="checkbox" class="exp-ratio" value="3:4" /> 3:4</label>
+            <label><input type="checkbox" class="exp-ratio" value="9:16" /> 9:16</label>
+            <label><input type="checkbox" class="exp-ratio" value="16:9" /> 16:9</label>
+          </div>
+          <input type="file" id="baseImgInput" accept="image/*" class="hidden" />
+          <button id="btnUploadImg" class="sm">上传底图</button>
+          <button id="btnClearImg" class="sm">清除底图</button>
+          <button id="btnToggleSafe" class="sm">安全框: 关</button>
+          <button id="btnDownloadPng" class="sm">本地下载 PNG</button>
+        </div>
+
+        <div id="canvasStage" class="canvas-stage">
+          <canvas id="coverCanvas"></canvas>
+        </div>
+
+        <div class="canvas-hint">
+          <span>提示：支持拖拽图片到画布或 <b>Cmd/Ctrl+V</b> 粘贴剪贴板底图；直接拖动画布上的文字即可调整位置。</span>
+          <span id="canvasResLabel">1920 × 1080</span>
+        </div>
+
+        <div class="img-controls">
+          <div class="slider-box">
+            <label><span>底图缩放</span><span id="valZoom">100%</span></label>
+            <input type="range" id="imgZoom" min="0.5" max="2.5" step="0.02" value="1" />
+          </div>
+          <div class="slider-box">
+            <label><span>水平偏移</span><span id="valPanX">0</span></label>
+            <input type="range" id="imgPanX" min="-500" max="500" step="5" value="0" />
+          </div>
+          <div class="slider-box">
+            <label><span>垂直偏移</span><span id="valPanY">0</span></label>
+            <input type="range" id="imgPanY" min="-500" max="500" step="5" value="0" />
+          </div>
+          <div class="slider-box">
+            <label><span>暗角遮罩</span><span id="valDim">48%</span></label>
+            <input type="range" id="imgDim" min="0" max="0.9" step="0.02" value="0.48" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Copy & Article -->
+      <div id="tabCopy" class="tab-body hidden">
+        <div class="copy-grid">
+          <div id="ytSrtBanner" class="srt-banner hidden">
+            <div>
+              <b>YouTube 字幕已就绪</b>
+              <div style="font-size:12px;color:#bbf7d0;margin-top:2px;">保存平台时会自动同步最新 <code>subtitles.srt</code> 到 <code>交付包/YouTube/subtitles.srt</code></div>
+            </div>
+            <a id="ytSrtLink" href="#" download="subtitles.srt">下载 subtitles.srt</a>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">主推标题（硬校验上限）</span>
+              <div>
+                <span id="titleCounter" class="counter">0 / 30</span>
+                <button class="sm" data-copy="fieldTitle">复制</button>
+              </div>
+            </div>
+            <input type="text" id="fieldTitle" placeholder="输入该平台主推标题…" />
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">备选标题（每行一条）</span>
+              <button class="sm" data-copy="fieldAltTitles">复制</button>
+            </div>
+            <textarea id="fieldAltTitles" rows="3" placeholder="每行一条备选标题…"></textarea>
+          </div>
+
+          <div id="wechatSummaryField" class="field hidden">
+            <div class="field-head">
+              <span class="field-label">公众号摘要（建议 ≤ 120 字）</span>
+              <div>
+                <span id="summaryCounter" class="counter">0 / 120</span>
+                <button class="sm" data-copy="fieldSummary">复制</button>
+              </div>
+            </div>
+            <textarea id="fieldSummary" rows="2" placeholder="输入公众号图文摘要…"></textarea>
+          </div>
+
+          <div id="wechatArticleField" class="field hidden">
+            <div class="field-head">
+              <span class="field-label">公众号完整图文文章（Markdown，落盘为 交付包/公众号/文章.md）</span>
+              <div>
+                <span id="articleCounter" class="counter">0 字</span>
+                <button class="sm" data-copy="fieldArticle">复制全文</button>
+              </div>
+            </div>
+            <textarea id="fieldArticle" rows="12" placeholder="输入或微调公众号长文正文（Markdown 格式）…"></textarea>
+          </div>
+
+          <div id="captionField" class="field">
+            <div class="field-head">
+              <span class="field-label">发布正文 / 简介（caption）</span>
+              <button class="sm" data-copy="fieldCaption">复制</button>
+            </div>
+            <textarea id="fieldCaption" rows="5" placeholder="输入该平台发布正文…"></textarea>
+          </div>
+
+          <div id="chaptersField" class="field hidden">
+            <div class="field-head">
+              <span class="field-label">章节时间戳（首段须为 00:00，每行格式：00:00 章节标题）</span>
+              <button class="sm" data-copy="fieldChapters">复制章节</button>
+            </div>
+            <textarea id="fieldChapters" rows="5" placeholder="00:00 开场钩子&#10;00:15 核心架构拆解"></textarea>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">话题标签（空格或逗号分隔，自动补 #）</span>
+              <button class="sm" data-copy="fieldHashtags">复制</button>
+            </div>
+            <input type="text" id="fieldHashtags" placeholder="#AI工具 #自动化运营 #技术解析" />
+          </div>
+
+          <div id="firstCommentField" class="field">
+            <div class="field-head">
+              <span class="field-label">置顶第一条评论（firstComment）</span>
+              <button class="sm" data-copy="fieldFirstComment">复制</button>
+            </div>
+            <textarea id="fieldFirstComment" rows="2" placeholder="输入置顶首评，用于互动引导或资料索引…"></textarea>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">顶部共用免责段（disclaimer）</span>
+              <button class="sm" id="btnCopyAll">一键复制本平台全部文案</button>
+            </div>
+            <textarea id="fieldDisclaimer" rows="2"></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Visual Presets + 5-Line Text + AI Prompts -->
+    <aside class="right">
+      <div class="card">
+        <div class="section-title" style="margin:0;">视觉预设风格</div>
+        <div id="presetRow" class="preset-row"></div>
+        <div class="slider-box" style="margin-top:4px;">
+          <label><span>全局字号缩放</span><span id="valTextScale">100%</span></label>
+          <input type="range" id="textScale" min="0.6" max="1.6" step="0.02" value="1" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin:0;">
+          <span>5 行封面文字精细排版</span>
+          <button id="btnResetLayout" class="sm">重置位置</button>
+        </div>
+        <div id="linesEditor"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin:0;">
+          <span>AI 底图提示词（3 风格）</span>
+          <select id="promptLang" style="width:auto;padding:2px 6px;font-size:11px;">
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <div id="promptsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  const RATIOS = {
+    '3:4':  { w: 1080, h: 1440, key: '3x4' },
+    '9:16': { w: 1080, h: 1920, key: '9x16' },
+    '16:9': { w: 1920, h: 1080, key: '16x9' },
+  };
+
+  const PRESETS = [
+    { id: 'neon',    name: '霓虹驾驶舱', bg1: '#07111f', bg2: '#0f2744', accent: '#38bdf8', badgeBg: '#0ea5e9', badgeFg: '#04121f', num: '#facc15', title: '#ffffff', sub: '#cbd5e1', stroke: 'rgba(0,0,0,0.85)' },
+    { id: 'gold',    name: '纪录金字',   bg1: '#14110c', bg2: '#2b2113', accent: '#f59e0b', badgeBg: '#f59e0b', badgeFg: '#140f08', num: '#fde047', title: '#fffbeb', sub: '#e7e5e4', stroke: 'rgba(0,0,0,0.9)' },
+    { id: 'ink',     name: '报刊油墨',   bg1: '#18181b', bg2: '#27272a', accent: '#ef4444', badgeBg: '#ef4444', badgeFg: '#ffffff', num: '#ffffff', title: '#fafafa', sub: '#d4d4d8', stroke: 'rgba(0,0,0,0.88)' },
+    { id: 'cinema',  name: '暗影电影',   bg1: '#09090b', bg2: '#1e1b4b', accent: '#a78bfa', badgeBg: '#7c3aed', badgeFg: '#ffffff', num: '#c4b5fd', title: '#f8fafc', sub: '#cbd5e1', stroke: 'rgba(0,0,0,0.9)' },
+    { id: 'minimal', name: '极简白底',   bg1: '#f8fafc', bg2: '#e2e8f0', accent: '#2563eb', badgeBg: '#1d4ed8', badgeFg: '#ffffff', num: '#0f172a', title: '#0f172a', sub: '#334155', stroke: 'rgba(255,255,255,0.65)' },
+  ];
+
+  const LINE_DEFS = [
+    { key: 'kicker',   label: '顶部标签 (kicker)',  defaultY: 0.14, size: 42, weight: 700, pill: true },
+    { key: 'bigNum',   label: '视觉大数字 (bigNum)', defaultY: 0.34, size: 150, weight: 900 },
+    { key: 'line1',    label: '主标题 1 (line1)',    defaultY: 0.56, size: 96, weight: 900 },
+    { key: 'line2',    label: '主标题 2 (line2)',    defaultY: 0.69, size: 86, weight: 800 },
+    { key: 'subTitle', label: '底部副标 (subTitle)', defaultY: 0.84, size: 44, weight: 600 },
+  ];
+
+  let topics = [];
+  let platforms = [];
+  let activeTopicId = '';
+  let activePlatformId = 'douyin';
+  let pkgData = null;
+  let showSafeArea = false;
+  let selectedLineKey = 'line1';
+  let dragState = null;
+
+  // Per-platform runtime state
+  const runtime = {}; // { [platId]: { ratio, exportRatios, presetId, textScale, img: { zoom, panX, panY, dim }, baseImages: { '3:4': { dataUrl, imgObj } }, lines: { kicker: {...} } } }
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('coverCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function toast(msg, type = 'ok') {
+    const el = $('toast');
+    el.textContent = msg;
+    el.className = `toast show ${type}`;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function getSpec(id) {
+    return platforms.find((p) => p.id === id) || platforms[0];
+  }
+
+  function defaultLinesFor(platData, presetId) {
+    const preset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
+    const ct = platData?.coverText || {};
+    const title = String(platData?.title || pkgData?.topicTitle || '');
+    const half = Math.ceil(title.length / 2);
+    return {
+      kicker:   { text: ct.kicker   ?? '深度解析', size: 42, color: preset.badgeFg, x: 0.5, y: 0.14 },
+      bigNum:   { text: ct.bigNum   ?? '',         size: 150, color: preset.num,     x: 0.5, y: 0.34 },
+      line1:    { text: ct.line1    ?? title.slice(0, Math.min(10, half || 8)), size: 96, color: preset.title, x: 0.5, y: 0.56 },
+      line2:    { text: ct.line2    ?? title.slice(Math.min(10, half || 8), 20), size: 86, color: preset.accent, x: 0.5, y: 0.69 },
+      subTitle: { text: ct.subTitle ?? (platData?.name || ''), size: 44, color: preset.sub, x: 0.5, y: 0.84 },
+    };
+  }
+
+  function ensureRuntime(platId) {
+    if (runtime[platId]) return runtime[platId];
+    const spec = getSpec(platId);
+    const pData = pkgData?.platforms?.[platId] || {};
+    const saved = pData._state || null;
+    const presetId = saved?.presetId || (platId === 'xiaohongshu' ? 'minimal' : platId === 'gongzhonghao' ? 'gold' : 'neon');
+    const st = {
+      ratio: saved?.ratio || spec.defaultRatios[0] || '16:9',
+      exportRatios: Array.isArray(saved?.exportRatios) && saved.exportRatios.length ? [...saved.exportRatios] : [...spec.defaultRatios],
+      presetId,
+      textScale: saved?.textScale ?? 1,
+      img: { zoom: 1, panX: 0, panY: 0, dim: 0.48, ...(saved?.img || {}) },
+      baseImages: {},
+      lines: saved?.lines ? JSON.parse(JSON.stringify(saved.lines)) : defaultLinesFor(pData, presetId),
+    };
+    runtime[platId] = st;
+
+    // Load saved base images if present
+    const savedAssets = pData._savedAssets || {};
+    for (const [ratioKey, url] of Object.entries(savedAssets)) {
+      const ratio = ratioKey.replace('x', ':');
+      loadImageFromUrl(url).then((imgObj) => {
+        st.baseImages[ratio] = { url, imgObj };
+        if (platId === activePlatformId && st.ratio === ratio) renderCanvas();
+      }).catch(() => {});
+    }
+    return st;
+  }
+
+  function loadImageFromUrl(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  async function fetchTopics() {
+    const res = await fetch('/api/cover-studio/topics');
+    const data = await res.json();
+    topics = data.topics || [];
+    platforms = data.platforms || [];
+    const params = new URLSearchParams(location.search);
+    const queryTopic = params.get('topicId');
+    activeTopicId = (queryTopic && topics.some((t) => t.id === queryTopic))
+      ? queryTopic
+      : (data.activeTopicId || topics[0]?.id || '');
+
+    const sel = $('topicSelect');
+    sel.innerHTML = topics.map((t) =>
+      `<option value="${t.id}" ${t.id === activeTopicId ? 'selected' : ''}>${t.id} · ${t.title}</option>`
+    ).join('');
+
+    if (activeTopicId) await loadTopic(activeTopicId);
+  }
+
+  async function loadTopic(topicId) {
+    activeTopicId = topicId;
+    Object.keys(runtime).forEach((k) => delete runtime[k]);
+    const res = await fetch(`/api/cover-studio/package?topicId=${encodeURIComponent(topicId)}`);
+    const data = await res.json();
+    if (!res.ok) { toast(data.error || '加载选题失败', 'err'); return; }
+    pkgData = data.package;
+    platforms = data.platforms || platforms;
+    if (!platforms.some((p) => p.id === activePlatformId)) activePlatformId = platforms[0].id;
+
+    const badge = $('topicBadge');
+    badge.textContent = data.topic.hasSrt ? 'SRT 已就绪' : '无 SRT 字幕';
+    badge.className = `status-pill ${data.topic.hasSrt ? 'ok' : ''}`;
+
+    renderPlatformList();
+    selectPlatform(activePlatformId);
+  }
+
+  function renderPlatformList() {
+    const list = $('platformList');
+    let savedCnt = 0;
+    list.innerHTML = platforms.map((spec) => {
+      const p = pkgData?.platforms?.[spec.id] || {};
+      if (p._saved) savedCnt++;
+      const badges = [
+        `<span class="badge">${spec.defaultRatios.join(' / ')}</span>`,
+        `<span class="badge">≤${spec.titleMax}字</span>`,
+      ];
+      if (p._saved) badges.push('<span class="badge saved">已落盘</span>');
+      if (spec.needArticle) badges.push('<span class="badge special">含长文</span>');
+      if (spec.id === 'youtube' && p.subtitleUrl) badges.push('<span class="badge saved">含 SRT</span>');
+      if (spec.needChapters) badges.push('<span class="badge special">含章节</span>');
+      return `
+        <div class="plat-card ${spec.id === activePlatformId ? 'active' : ''}" data-plat="${spec.id}">
+          <div class="plat-row">
+            <span class="plat-name">${spec.name}</span>
+          </div>
+          <div class="badges">${badges.join('')}</div>
+        </div>
+      `;
+    }).join('');
+    $('savedCount').textContent = `${savedCnt}/${platforms.length}`;
+
+    list.querySelectorAll('.plat-card').forEach((el) => {
+      el.addEventListener('click', () => selectPlatform(el.dataset.plat));
+    });
+
+    const reuseSel = $('reuseSourceSelect');
+    reuseSel.innerHTML = platforms
+      .filter((p) => p.id !== activePlatformId)
+      .map((p) => `<option value="${p.id}">${p.name}</option>`)
+      .join('');
+  }
+
+  function selectPlatform(platId) {
+    activePlatformId = platId;
+    const spec = getSpec(platId);
+    const st = ensureRuntime(platId);
+    const pData = pkgData?.platforms?.[platId] || {};
+
+    $('activePlatHint').textContent = `${spec.name} · 默认 ${spec.defaultRatios.join(' + ')} · 标题硬上限 ${spec.titleMax} 字`;
+    renderPlatformList();
+    syncCanvasControls(st);
+    syncCopyForm(spec, pData);
+    renderPresets(st);
+    renderLinesEditor(st);
+    renderPrompts(pData, spec);
+    renderCanvas();
+  }
+
+  function syncCanvasControls(st) {
+    document.querySelectorAll('.ratio-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.ratio === st.ratio);
+    });
+    document.querySelectorAll('.exp-ratio').forEach((cb) => {
+      cb.checked = st.exportRatios.includes(cb.value);
+    });
+    $('imgZoom').value = st.img.zoom;
+    $('valZoom').textContent = `${Math.round(st.img.zoom * 100)}%`;
+    $('imgPanX').value = st.img.panX;
+    $('valPanX').textContent = st.img.panX;
+    $('imgPanY').value = st.img.panY;
+    $('valPanY').textContent = st.img.panY;
+    $('imgDim').value = st.img.dim;
+    $('valDim').textContent = `${Math.round(st.img.dim * 100)}%`;
+    $('textScale').value = st.textScale;
+    $('valTextScale').textContent = `${Math.round(st.textScale * 100)}%`;
+  }
+
+  function syncCopyForm(spec, p) {
+    $('fieldTitle').value = p.title || '';
+    $('fieldAltTitles').value = Array.isArray(p.altTitles) ? p.altTitles.join('\n') : '';
+    $('fieldCaption').value = p.caption || '';
+    $('fieldHashtags').value = Array.isArray(p.hashtags)
+      ? p.hashtags.map((t) => (String(t).startsWith('#') ? t : `#${t}`)).join(' ')
+      : '';
+    $('fieldFirstComment').value = p.firstComment || '';
+    $('fieldDisclaimer').value = pkgData?.disclaimer || '';
+
+    $('wechatSummaryField').classList.toggle('hidden', !spec.needArticle);
+    $('wechatArticleField').classList.toggle('hidden', !spec.needArticle);
+    $('captionField').classList.toggle('hidden', spec.needArticle);
+    $('firstCommentField').classList.toggle('hidden', !spec.needFirstComment);
+    $('chaptersField').classList.toggle('hidden', !spec.needChapters);
+
+    if (spec.needArticle) {
+      $('fieldSummary').value = p.summary || '';
+      $('fieldArticle').value = p.article || '';
+    }
+    if (spec.needChapters) {
+      const chs = Array.isArray(p.chapters) ? p.chapters : [];
+      $('fieldChapters').value = chs.map((c) => `${c.time} ${c.title}`).join('\n');
+    }
+
+    const ytBanner = $('ytSrtBanner');
+    if (spec.id === 'youtube' && p.subtitleUrl) {
+      ytBanner.classList.remove('hidden');
+      $('ytSrtLink').href = p.subtitleUrl;
+    } else {
+      ytBanner.classList.add('hidden');
+    }
+
+    updateCounters();
+  }
+
+  function updateCounters() {
+    const spec = getSpec(activePlatformId);
+    const titleLen = $('fieldTitle').value.trim().length;
+    const tc = $('titleCounter');
+    tc.textContent = `${titleLen} / ${spec.titleMax}`;
+    tc.classList.toggle('over', titleLen > spec.titleMax);
+    $('btnSavePlatform').disabled = titleLen > spec.titleMax;
+
+    if (spec.needArticle) {
+      const sumLen = $('fieldSummary').value.trim().length;
+      const sc = $('summaryCounter');
+      sc.textContent = `${sumLen} / 120`;
+      sc.classList.toggle('over', sumLen > 120);
+      const artLen = $('fieldArticle').value.trim().length;
+      const ac = $('articleCounter');
+      ac.textContent = `${artLen} 字${artLen < 120 ? '（需 ≥120）' : ''}`;
+      ac.classList.toggle('over', artLen < 120);
+    }
+  }
+
+  function renderPresets(st) {
+    const box = $('presetRow');
+    box.innerHTML = PRESETS.map((pr) => `
+      <button class="preset-chip ${pr.id === st.presetId ? 'active' : ''}" data-preset="${pr.id}">
+        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${pr.accent};margin-right:6px;"></span>${pr.name}
+      </button>
+    `).join('');
+    box.querySelectorAll('.preset-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pr = PRESETS.find((x) => x.id === btn.dataset.preset);
+        st.presetId = pr.id;
+        st.lines.kicker.color = pr.badgeFg;
+        st.lines.bigNum.color = pr.num;
+        st.lines.line1.color = pr.title;
+        st.lines.line2.color = pr.accent;
+        st.lines.subTitle.color = pr.sub;
+        renderPresets(st);
+        renderLinesEditor(st);
+        renderCanvas();
+      });
+    });
+  }
+
+  function renderLinesEditor(st) {
+    const container = $('linesEditor');
+    container.innerHTML = LINE_DEFS.map((def) => {
+      const ln = st.lines[def.key];
+      return `
+        <div class="line-item ${selectedLineKey === def.key ? 'selected' : ''}" data-line="${def.key}">
+          <div class="line-meta">
+            <span>${def.label}</span>
+            <span>Y: ${Math.round(ln.y * 100)}%</span>
+          </div>
+          <input type="text" class="ln-text" data-key="${def.key}" value="${escapeHtml(ln.text)}" placeholder="留空则隐藏该行" />
+          <div class="line-controls">
+            <input type="range" class="ln-size" data-key="${def.key}" min="24" max="220" step="2" value="${ln.size}" title="字号" />
+            <input type="color" class="ln-color" data-key="${def.key}" value="${toHex(ln.color)}" title="颜色" />
+            <input type="number" class="ln-x" data-key="${def.key}" value="${Math.round(ln.x * 100)}" min="5" max="95" title="水平位置 %" />
+            <input type="number" class="ln-y" data-key="${def.key}" value="${Math.round(ln.y * 100)}" min="5" max="95" title="垂直位置 %" />
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('.line-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        selectedLineKey = el.dataset.line;
+        container.querySelectorAll('.line-item').forEach((x) => x.classList.toggle('selected', x === el));
+      });
+    });
+    container.querySelectorAll('.ln-text').forEach((inp) => {
+      inp.addEventListener('input', () => { st.lines[inp.dataset.key].text = inp.value; renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-size').forEach((inp) => {
+      inp.addEventListener('input', () => { st.lines[inp.dataset.key].size = Number(inp.value); renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-color').forEach((inp) => {
+      inp.addEventListener('input', () => { st.lines[inp.dataset.key].color = inp.value; renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-x').forEach((inp) => {
+      inp.addEventListener('input', () => { st.lines[inp.dataset.key].x = Math.max(0.05, Math.min(0.95, Number(inp.value) / 100)); renderCanvas(); });
+    });
+    container.querySelectorAll('.ln-y').forEach((inp) => {
+      inp.addEventListener('input', () => { st.lines[inp.dataset.key].y = Math.max(0.05, Math.min(0.95, Number(inp.value) / 100)); renderCanvas(); });
+    });
+  }
+
+  function renderPrompts(pData, spec) {
+    const lang = $('promptLang').value;
+    const prompts = pData.prompts || {};
+    const topicTitle = pkgData?.topicTitle || '';
+    const styles = [
+      { key: 'cinema', name: '纪实电影感 (Cinema)', fallbackZh: `电影级纪实画面，主题「${topicTitle}」，暗调高对比光影，构图留出居中文字安全区，无任何文字与水印，8K 超清摄影`, fallbackEn: `Cinematic documentary photography for "${topicTitle}", moody high-contrast lighting, clean negative space for headline typography, no text, no watermark, 8k` },
+      { key: 'surreal', name: '超现实隐喻 (Surreal)', fallbackZh: `概念插画与超现实视觉隐喻，表现「${topicTitle}」核心冲突，戏剧化体积光，高饱和点缀色，无文字`, fallbackEn: `Surreal conceptual editorial artwork depicting "${topicTitle}", dramatic volumetric lighting, bold accent color, clean composition, no text` },
+      { key: 'macro', name: '科技微距 (Macro)', fallbackZh: `极简科技微距摄影，深色玻璃与金属质感，聚焦「${topicTitle}」核心象征物，浅景深霓虹轮廓光，无文字`, fallbackEn: `Minimalist tech macro photography, dark glass and brushed metal, symbolic object for "${topicTitle}", shallow depth of field, rim lighting, no text` },
+    ];
+    const box = $('promptsContainer');
+    box.innerHTML = styles.map((s) => {
+      const txt = (prompts[s.key] && prompts[s.key][lang]) || (lang === 'zh' ? s.fallbackZh : s.fallbackEn);
+      return `
+        <div>
+          <div class="field-head" style="margin-bottom:4px;">
+            <span style="font-size:11px;color:var(--muted);">${s.name}</span>
+            <button class="sm copy-prompt" data-text="${escapeHtml(txt)}">复制</button>
+          </div>
+          <div class="prompt-box">${escapeHtml(txt)}</div>
+        </div>
+      `;
+    }).join('');
+    box.querySelectorAll('.copy-prompt').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.dataset.text, '已复制提示词'));
+    });
+  }
+
+  function renderToContext(targetCtx, w, h, st, ratioStr, withGuides) {
+    const preset = PRESETS.find((p) => p.id === st.presetId) || PRESETS[0];
+
+    // Background gradient
+    const grad = targetCtx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, preset.bg1);
+    grad.addColorStop(1, preset.bg2);
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(0, 0, w, h);
+
+    // Subtle grid texture when no base image
+    const baseEntry = st.baseImages[ratioStr] || Object.values(st.baseImages)[0];
+    if (baseEntry?.imgObj) {
+      const img = baseEntry.imgObj;
+      const coverScale = Math.max(w / img.width, h / img.height) * st.img.zoom;
+      const dw = img.width * coverScale;
+      const dh = img.height * coverScale;
+      const dx = (w - dw) / 2 + st.img.panX;
+      const dy = (h - dh) / 2 + st.img.panY;
+      targetCtx.drawImage(img, dx, dy, dw, dh);
+
+      // Vignette / dim overlay
+      const vg = targetCtx.createLinearGradient(0, 0, 0, h);
+      vg.addColorStop(0, `rgba(0,0,0,${Math.min(0.95, st.img.dim * 0.7)})`);
+      vg.addColorStop(0.5, `rgba(0,0,0,${st.img.dim * 0.45})`);
+      vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.95, st.img.dim * 1.15)})`);
+      targetCtx.fillStyle = vg;
+      targetCtx.fillRect(0, 0, w, h);
+    } else {
+      targetCtx.strokeStyle = 'rgba(255,255,255,0.04)';
+      targetCtx.lineWidth = 1;
+      for (let x = 0; x < w; x += 64) { targetCtx.beginPath(); targetCtx.moveTo(x, 0); targetCtx.lineTo(x, h); targetCtx.stroke(); }
+      for (let y = 0; y < h; y += 64) { targetCtx.beginPath(); targetCtx.moveTo(0, y); targetCtx.lineTo(w, y); targetCtx.stroke(); }
+    }
+
+    // Accent corner bar
+    targetCtx.fillStyle = preset.accent;
+    targetCtx.fillRect(0, 0, w, 10);
+
+    // Text scale adapted by canvas width
+    const widthFactor = w / 1280;
+    const scale = st.textScale * widthFactor;
+
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+
+    for (const def of LINE_DEFS) {
+      const ln = st.lines[def.key];
+      const txt = String(ln?.text || '').trim();
+      if (!txt) continue;
+      const px = ln.x * w;
+      const py = ln.y * h;
+      const fontSize = Math.round(ln.size * scale);
+      targetCtx.font = `${def.weight} ${fontSize}px "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif`;
+
+      if (def.pill) {
+        const tw = targetCtx.measureText(txt).width;
+        const padX = fontSize * 0.7;
+        const padY = fontSize * 0.35;
+        const rx = px - tw / 2 - padX;
+        const ry = py - fontSize / 2 - padY;
+        const rw = tw + padX * 2;
+        const rh = fontSize + padY * 2;
+        targetCtx.fillStyle = preset.badgeBg;
+        roundRect(targetCtx, rx, ry, rw, rh, rh / 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = ln.color || preset.badgeFg;
+        targetCtx.fillText(txt, px, py + 2);
+      } else {
+        targetCtx.lineJoin = 'round';
+        targetCtx.lineWidth = Math.max(4, fontSize * 0.1);
+        targetCtx.strokeStyle = preset.stroke;
+        targetCtx.strokeText(txt, px, py);
+        targetCtx.fillStyle = ln.color;
+        targetCtx.fillText(txt, px, py);
+      }
+    }
+
+    if (withGuides) {
+      targetCtx.save();
+      targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+      targetCtx.lineWidth = 3;
+      targetCtx.setLineDash([14, 10]);
+      const mx = w * 0.08;
+      const my = h * 0.1;
+      targetCtx.strokeRect(mx, my, w - mx * 2, h - my * 2);
+      targetCtx.restore();
+    }
+  }
+
+  function renderCanvas() {
+    const st = ensureRuntime(activePlatformId);
+    const dim = RATIOS[st.ratio] || RATIOS['16:9'];
+    canvas.width = dim.w;
+    canvas.height = dim.h;
+    $('canvasResLabel').textContent = `${dim.w} × ${dim.h} (${st.ratio})`;
+    renderToContext(ctx, dim.w, dim.h, st, st.ratio, showSafeArea);
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function setBaseImageFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || '');
+      const imgObj = await loadImageFromUrl(dataUrl);
+      const st = ensureRuntime(activePlatformId);
+      st.baseImages[st.ratio] = { dataUrl, imgObj };
+      renderCanvas();
+      toast(`已载入 ${st.ratio} 底图`);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function collectPublishInfo() {
+    const spec = getSpec(activePlatformId);
+    const title = $('fieldTitle').value.trim();
+    const altTitles = $('fieldAltTitles').value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const hashtags = $('fieldHashtags').value
+      .split(/[\s,，]+/)
+      .map((s) => s.replace(/^#+/, '').trim())
+      .filter(Boolean);
+    const info = {
+      title,
+      altTitles,
+      hashtags,
+      coverText: Object.fromEntries(LINE_DEFS.map((d) => [d.key, runtime[activePlatformId].lines[d.key].text])),
+      prompts: pkgData?.platforms?.[activePlatformId]?.prompts || undefined,
+    };
+    if (spec.needArticle) {
+      info.summary = $('fieldSummary').value.trim();
+      info.article = $('fieldArticle').value.trim();
+    } else {
+      info.caption = $('fieldCaption').value.trim();
+    }
+    if (spec.needFirstComment) {
+      info.firstComment = $('fieldFirstComment').value.trim();
+    }
+    if (spec.needChapters) {
+      info.chapters = $('fieldChapters').value.split('\n').map((line) => {
+        const m = line.trim().match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+)$/);
+        return m ? { time: m[1], title: m[2].trim() } : null;
+      }).filter(Boolean);
+    }
+    return info;
+  }
+
+  async function saveCurrentPlatform() {
+    const spec = getSpec(activePlatformId);
+    const st = ensureRuntime(activePlatformId);
+    const info = collectPublishInfo();
+    if (info.title.length > spec.titleMax) {
+      toast(`${spec.name} 标题超过 ${spec.titleMax} 字硬上限`, 'err');
+      return;
+    }
+
+    const btn = $('btnSavePlatform');
+    btn.disabled = true;
+    btn.textContent = '落盘中…';
+    try {
+      const covers = [];
+      const ratiosToExport = st.exportRatios.length ? st.exportRatios : [st.ratio];
+      for (const r of ratiosToExport) {
+        const dim = RATIOS[r];
+        if (!dim) continue;
+        const off = document.createElement('canvas');
+        off.width = dim.w;
+        off.height = dim.h;
+        renderToContext(off.getContext('2d'), dim.w, dim.h, st, r, false);
+        covers.push({ ratio: r, dataUrl: off.toDataURL('image/png') });
+      }
+
+      const baseImages = {};
+      for (const [r, entry] of Object.entries(st.baseImages)) {
+        if (entry.dataUrl) baseImages[r] = entry.dataUrl;
+      }
+
+      const stateToSave = {
+        ratio: st.ratio,
+        exportRatios: st.exportRatios,
+        presetId: st.presetId,
+        textScale: st.textScale,
+        img: st.img,
+        lines: st.lines,
+      };
+
+      const res = await fetch('/api/cover-studio/save-platform', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topicId: activeTopicId,
+          platformId: activePlatformId,
+          publishInfo: info,
+          disclaimer: $('fieldDisclaimer').value.trim(),
+          covers,
+          baseImages,
+          state: stateToSave,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '保存失败');
+
+      // Update local cache
+      pkgData.disclaimer = $('fieldDisclaimer').value.trim();
+      pkgData.platforms[activePlatformId] = {
+        ...pkgData.platforms[activePlatformId],
+        ...info,
+        _saved: true,
+        _state: stateToSave,
+      };
+      renderPlatformList();
+      toast(`已保存 ${spec.name}（${data.writtenFiles.join('、')}）`);
+    } catch (err) {
+      toast(err.message || String(err), 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '保存到交付包';
+    }
+  }
+
+  function copyText(text, label = '已复制到剪贴板') {
+    navigator.clipboard.writeText(text).then(() => toast(label)).catch(() => toast('复制失败', 'err'));
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function toHex(color) {
+    if (/^#[0-9a-f]{6}$/i.test(color)) return color;
+    return '#ffffff';
+  }
+
+  // Event wiring
+  $('topicSelect').addEventListener('change', (e) => loadTopic(e.target.value));
+
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      $('tabCanvas').classList.toggle('hidden', btn.dataset.tab !== 'canvas');
+      $('tabCopy').classList.toggle('hidden', btn.dataset.tab !== 'copy');
+    });
+  });
+
+  document.querySelectorAll('.ratio-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = ensureRuntime(activePlatformId);
+      st.ratio = btn.dataset.ratio;
+      syncCanvasControls(st);
+      renderCanvas();
+    });
+  });
+
+  document.querySelectorAll('.exp-ratio').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const st = ensureRuntime(activePlatformId);
+      st.exportRatios = Array.from(document.querySelectorAll('.exp-ratio:checked')).map((x) => x.value);
+    });
+  });
+
+  $('btnUploadImg').addEventListener('click', () => $('baseImgInput').click());
+  $('baseImgInput').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (f) setBaseImageFile(f);
+    e.target.value = '';
+  });
+
+  $('btnClearImg').addEventListener('click', () => {
+    const st = ensureRuntime(activePlatformId);
+    delete st.baseImages[st.ratio];
+    renderCanvas();
+    toast('已清除当前比例底图');
+  });
+
+  $('btnToggleSafe').addEventListener('click', () => {
+    showSafeArea = !showSafeArea;
+    $('btnToggleSafe').textContent = `安全框: ${showSafeArea ? '开' : '关'}`;
+    renderCanvas();
+  });
+
+  $('btnDownloadPng').addEventListener('click', () => {
+    const st = ensureRuntime(activePlatformId);
+    const spec = getSpec(activePlatformId);
+    const prev = showSafeArea;
+    showSafeArea = false;
+    renderCanvas();
+    const a = document.createElement('a');
+    a.download = `${activeTopicId}_${spec.dir}_${st.ratio.replace(':', 'x')}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+    showSafeArea = prev;
+    renderCanvas();
+  });
+
+  // Drag & drop base image
+  const stage = $('canvasStage');
+  stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('dragover'); });
+  stage.addEventListener('dragleave', () => stage.classList.remove('dragover'));
+  stage.addEventListener('drop', (e) => {
+    e.preventDefault();
+    stage.classList.remove('dragover');
+    const f = e.dataTransfer?.files?.[0];
+    if (f) setBaseImageFile(f);
+  });
+
+  // Clipboard paste image
+  window.addEventListener('paste', (e) => {
+    const items = e.clipboardData?.items || [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        setBaseImageFile(item.getAsFile());
+        break;
+      }
+    }
+  });
+
+  // Canvas text dragging
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    const st = ensureRuntime(activePlatformId);
+    let bestKey = selectedLineKey;
+    let bestDist = Infinity;
+    for (const def of LINE_DEFS) {
+      const ln = st.lines[def.key];
+      if (!String(ln.text || '').trim()) continue;
+      const d = Math.hypot(ln.x - nx, ln.y - ny);
+      if (d < bestDist) { bestDist = d; bestKey = def.key; }
+    }
+    selectedLineKey = bestKey;
+    dragState = { key: bestKey };
+    canvas.setPointerCapture(e.pointerId);
+    renderLinesEditor(st);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragState) return;
+    const rect = canvas.getBoundingClientRect();
+    const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+    const st = ensureRuntime(activePlatformId);
+    st.lines[dragState.key].x = nx;
+    st.lines[dragState.key].y = ny;
+    renderCanvas();
+  });
+  canvas.addEventListener('pointerup', () => {
+    if (!dragState) return;
+    dragState = null;
+    renderLinesEditor(ensureRuntime(activePlatformId));
+  });
+
+  // Sliders
+  for (const [id, prop, valId, fmt] of [
+    ['imgZoom', 'zoom', 'valZoom', (v) => `${Math.round(v * 100)}%`],
+    ['imgPanX', 'panX', 'valPanX', (v) => `${Math.round(v)}`],
+    ['imgPanY', 'panY', 'valPanY', (v) => `${Math.round(v)}`],
+    ['imgDim',  'dim',  'valDim',  (v) => `${Math.round(v * 100)}%`],
+  ]) {
+    $(id).addEventListener('input', (e) => {
+      const st = ensureRuntime(activePlatformId);
+      const v = Number(e.target.value);
+      st.img[prop] = v;
+      $(valId).textContent = fmt(v);
+      renderCanvas();
+    });
+  }
+
+  $('textScale').addEventListener('input', (e) => {
+    const st = ensureRuntime(activePlatformId);
+    st.textScale = Number(e.target.value);
+    $('valTextScale').textContent = `${Math.round(st.textScale * 100)}%`;
+    renderCanvas();
+  });
+
+  $('btnResetLayout').addEventListener('click', () => {
+    const st = ensureRuntime(activePlatformId);
+    for (const def of LINE_DEFS) {
+      st.lines[def.key].x = 0.5;
+      st.lines[def.key].y = def.defaultY;
+      st.lines[def.key].size = def.size;
+    }
+    st.textScale = 1;
+    syncCanvasControls(st);
+    renderLinesEditor(st);
+    renderCanvas();
+  });
+
+  $('btnReuseBase').addEventListener('click', () => {
+    const srcId = $('reuseSourceSelect').value;
+    const src = ensureRuntime(srcId);
+    const dst = ensureRuntime(activePlatformId);
+    const entry = src.baseImages[dst.ratio] || Object.values(src.baseImages)[0];
+    if (!entry) { toast('源平台暂无可复用的底图', 'err'); return; }
+    dst.baseImages[dst.ratio] = { ...entry };
+    renderCanvas();
+    toast(`已复用 ${getSpec(srcId).name} 的底图`);
+  });
+
+  $('promptLang').addEventListener('change', () => {
+    renderPrompts(pkgData?.platforms?.[activePlatformId] || {}, getSpec(activePlatformId));
+  });
+
+  // Live counters
+  $('fieldTitle').addEventListener('input', updateCounters);
+  $('fieldSummary').addEventListener('input', updateCounters);
+  $('fieldArticle').addEventListener('input', updateCounters);
+
+  // Copy buttons
+  document.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', () => copyText($(btn.dataset.copy).value));
+  });
+
+  $('btnCopyAll').addEventListener('click', () => {
+    const spec = getSpec(activePlatformId);
+    const parts = [`【${spec.name} 标题】\n${$('fieldTitle').value.trim()}`];
+    if (spec.needArticle) {
+      parts.push(`【摘要】\n${$('fieldSummary').value.trim()}`);
+      parts.push(`【正文】\n${$('fieldArticle').value.trim()}`);
+    } else {
+      parts.push(`【正文】\n${$('fieldCaption').value.trim()}`);
+    }
+    if (spec.needChapters && $('fieldChapters').value.trim()) {
+      parts.push(`【章节】\n${$('fieldChapters').value.trim()}`);
+    }
+    if ($('fieldHashtags').value.trim()) parts.push(`【标签】\n${$('fieldHashtags').value.trim()}`);
+    if (spec.needFirstComment && $('fieldFirstComment').value.trim()) {
+      parts.push(`【置顶首评】\n${$('fieldFirstComment').value.trim()}`);
+    }
+    if ($('fieldDisclaimer').value.trim()) parts.push(`【免责声明】\n${$('fieldDisclaimer').value.trim()}`);
+    copyText(parts.join('\n\n'), `已复制 ${spec.name} 全部文案`);
+  });
+
+  // Import package.json
+  $('btnImportJson').addEventListener('click', () => $('importJsonInput').click());
+  $('importJsonInput').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      const res = await fetch('/api/cover-studio/package', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topicId: activeTopicId, package: parsed }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '导入校验失败');
+      toast('已导入并落盘 8 平台交付包');
+      await loadTopic(activeTopicId);
+    } catch (err) {
+      toast(err.message || String(err), 'err');
+    }
+  });
+
+  $('btnReveal').addEventListener('click', async () => {
+    await fetch('/api/cover-studio/reveal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topicId: activeTopicId, platformId: activePlatformId }),
+    });
+  });
+
+  $('btnSavePlatform').addEventListener('click', saveCurrentPlatform);
+
+  fetchTopics().catch((err) => toast(err.message || String(err), 'err'));
+})();
+</script>
+</body>
+</html>

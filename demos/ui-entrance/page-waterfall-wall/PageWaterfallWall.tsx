@@ -10,7 +10,8 @@
 // · 切片卡加发丝线与顶部受光沿，投影改两层（接触影 + 环境影）
 // 素材路径统一读 textures/live/（与工作台 / 模板 public 一致）。
 import React from 'react';
-import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import { useCardDuration } from '../../_fixtures/Motion';
 import { Backdrop, Grain } from '../../_fixtures/Polish';
 import { VerticalTicker, TickerColumn } from './VerticalTicker';
 
@@ -79,7 +80,7 @@ const Wall: React.FC<{ loops: [number, number, number]; zoom: number }> = ({ loo
 
 export const PageWaterfallWall: React.FC = () => {
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
+  const durationInFrames = useCardDuration();
   // 镜头缓推寄生在外层，墙自身循环、镜头单向（线性铺满全镜，配方定义）
   const push = interpolate(frame, [0, durationInFrames], [1, 1 + PUSH], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 

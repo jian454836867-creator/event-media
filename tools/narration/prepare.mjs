@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteJson, readJsonSafe, segmentId } from '../doubao-tts/pronunciation-files.mjs';
@@ -18,6 +18,43 @@ function copyImmutable(source, dest, checksum) {
     renameSync(temp, dest);
   } finally {
     rmSync(temp, { force: true });
+  }
+}
+
+export function formatSrtTime(seconds) {
+  const msTotal = Math.max(0, Math.round(seconds * 1000));
+  const ms = msTotal % 1000;
+  const sTotal = Math.floor(msTotal / 1000);
+  const s = sTotal % 60;
+  const mTotal = Math.floor(sTotal / 60);
+  const m = mTotal % 60;
+  const h = Math.floor(mTotal / 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
+}
+
+export function buildSrtFromCaptions(captions, fps = 30) {
+  const safeFps = Number(fps) > 0 ? Number(fps) : 30;
+  const blocks = [];
+  let idx = 1;
+  for (const cue of captions || []) {
+    const text = String(cue?.text || '').trim();
+    if (!text) continue;
+    const startSec = Number(cue.from ?? cue.start ?? 0) / safeFps;
+    const durFrames = Math.max(1, Number(cue.duration ?? 1));
+    const endSec = (Number(cue.from ?? cue.start ?? 0) + durFrames) / safeFps;
+    blocks.push(`${idx}\n${formatSrtTime(startSec)} --> ${formatSrtTime(endSec)}\n${text}`);
+    idx += 1;
+  }
+  return blocks.join('\n\n') + (blocks.length ? '\n' : '');
+}
+
+function atomicWriteText(target, text) {
+  const tmp = `${target}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, text, 'utf8');
+    renameSync(tmp, target);
+  } finally {
+    rmSync(tmp, { force: true });
   }
 }
 
@@ -120,6 +157,12 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
     estimated,
   };
   atomicWriteJson(path.join(srcDir, 'narration.generated.json'), plan);
+  const srt = buildSrtFromCaptions(captions, fps);
+  atomicWriteText(path.join(episodeDir, 'subtitles.srt'), srt);
+  const ytDir = path.join(path.dirname(episodeDir), '交付包', 'YouTube');
+  if (existsSync(ytDir)) {
+    atomicWriteText(path.join(ytDir, 'subtitles.srt'), srt);
+  }
   return plan;
 }
 

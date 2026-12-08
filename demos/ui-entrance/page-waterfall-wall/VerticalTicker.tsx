@@ -2,7 +2,7 @@
 //         (2026-07-13 扫描，2026-07-15 吸收；改动：items 泛化为 ReactNode、
 //          遮罩高度/透视角/scale/列宽/间距提为 props)
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame } from 'remotion';
 
 export interface TickerColumn {
   /** Column content — any ReactNode (screenshot-slice divs, <Img>, text cards…) */
@@ -101,9 +101,8 @@ const Column: React.FC<TickerColumn & { width: number; gap: number }> = ({
   gap,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
 
-  const loopFrames = durationInSeconds * fps;
+  const loopFrames = durationInSeconds * 30;
   const progress = (frame % loopFrames) / loopFrames;
   // up: 0 → -50%; down: -50% → 0（起点即偏移半程，首帧无空白）
   const translateY = direction === -1 ? progress * -50 : -50 + progress * 50;

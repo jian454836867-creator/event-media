@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Player, type PlayerRef } from "@remotion/player";
+import { Player } from "@remotion/player";
 import type { CardDef } from "../cards/types";
 import { cardFps, cardSize } from "../cards/types";
 import { themedProps } from '../theme';
@@ -26,21 +26,7 @@ type TabId = (typeof TABS)[number]["id"];
  *  （已有工程里的幕底 clip 仍由注册表渲染） */
 const NON_MOTION_CATS = new Set(["成片单元", "音频", "素材", "背景"]);
 
-/** 进入视口才挂载重内容（预览视频 / 实时 Player） */
-const useVisible = () => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(([en]) => setVisible(en.isIntersecting), {
-      rootMargin: "100px",
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  return { ref, visible };
-};
+
 
 /** 进入视口才加载并循环播放的预览视频 */
 const LazyLoopVideo: React.FC<{ src: string }> = ({ src }) => {
@@ -79,47 +65,40 @@ const LazyLoopVideo: React.FC<{ src: string }> = ({ src }) => {
   );
 };
 
-/** 没有预渲染视频的卡：可见时用实时 Player 当缩略图——**静止在 45% 处的定妆帧**，鼠标悬停才循环播放。
- *  曾经默认自动循环：十几个 1080p 场景同时跑、闪白转场卡每 0.3s 白一次、字卡每 1.8s 淡出重来，
- *  首屏像在闪光灯下；大图反复解码还刷出一串 EncodingError。 */
+/** 没有预渲染视频的卡：首屏默认仅渲染零开销静态占位缩略图，鼠标悬停停驻（120ms）才按需挂载实时 Player 预览，
+ *  移开后立即卸载释放 1080p DOM / WebGL 资源，彻底消除首屏同时挂载多路 1080p Player 的性能开销。 */
 const LazyCardLoop: React.FC<{ card: CardDef }> = ({ card }) => {
   const themeId = useStore(s => s.project.themeId);
   const themeColors = useStore(s => s.project.themeColors);
-  const { ref, visible } = useVisible();
+  const ref = useRef<HTMLDivElement>(null);
   const { width, height } = cardSize(card);
-  const player = useRef<PlayerRef>(null);
-  const [hover, setHover] = useState(false);
+  const [active, setActive] = useState(false);
   const total = Math.max(2, card.durationInFrames);
   const poster = Math.min(total - 1, Math.round(total * 0.45));
-  // .lib-thumb 本身 pointer-events:none（让拖拽落到 .lib-cell 上），悬停监听挂到所属 cell
   useEffect(() => {
     const cell = ref.current?.closest(".lib-cell");
     if (!cell) return;
-    const on = () => setHover(true);
-    const off = () => setHover(false);
+    let timer: number | undefined;
+    const on = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setActive(true), 120);
+    };
+    const off = () => {
+      window.clearTimeout(timer);
+      setActive(false);
+    };
     cell.addEventListener("pointerenter", on);
     cell.addEventListener("pointerleave", off);
     return () => {
+      window.clearTimeout(timer);
       cell.removeEventListener("pointerenter", on);
       cell.removeEventListener("pointerleave", off);
     };
-  }, [ref]);
-  useEffect(() => {
-    const p = player.current;
-    if (!p) return;
-    if (hover) {
-      p.seekTo(0);
-      p.play();
-    } else {
-      p.pause();
-      p.seekTo(poster);
-    }
-  }, [hover, poster, visible]);
+  }, []);
   return (
     <div ref={ref} className="lib-thumb" style={{ position: "relative" }}>
-      {visible && (
+      {active ? (
         <Player
-          ref={player}
           component={card.component}
           inputProps={themedProps(MANIFEST, card, themeId, {}, themeColors)}
           durationInFrames={total}
@@ -127,6 +106,7 @@ const LazyCardLoop: React.FC<{ card: CardDef }> = ({ card }) => {
           compositionHeight={height}
           fps={cardFps(card)}
           initialFrame={poster}
+          autoPlay
           loop
           controls={false}
           initiallyMuted
@@ -134,6 +114,12 @@ const LazyCardLoop: React.FC<{ card: CardDef }> = ({ card }) => {
           style={{ width: "100%", height: "100%", pointerEvents: "none" }}
           acknowledgeRemotionLicense
         />
+      ) : (
+        <div className="lib-thumb-idle">
+          <span className="lib-thumb-accent" style={{ background: card.accent ?? "#0a84ff" }} />
+          <span className="lib-thumb-play" aria-hidden="true">▶</span>
+          <span className="lib-thumb-hint">{width}×{height}</span>
+        </div>
       )}
     </div>
   );
@@ -302,8 +288,7 @@ export const LibraryPanel: React.FC = () => {
             )}
 
             {projectCards.length > 0 && (
-              <>
-                <div className="lib-cat">{t("lib.filmUnits")}</div>
+              <Group id="media:units" label={t("lib.filmUnits")} count={projectCards.length} defaultOpen>
                 <div className="lib-grid">
                   {projectCards.map((card) => (
                     <Cell
@@ -317,7 +302,7 @@ export const LibraryPanel: React.FC = () => {
                     </Cell>
                   ))}
                 </div>
-              </>
+              </Group>
             )}
 
             {projectVisual.length > 0 && <div className="lib-cat">{t("lib.mediaFiles")}</div>}
@@ -339,7 +324,7 @@ export const LibraryPanel: React.FC = () => {
                       {m.kind === "video" ? (
                         <LazyLoopVideo src={`/${m.file}`} />
                       ) : (
-                        <img className="lib-thumb" src={`/${m.file}`} />
+                        <img className="lib-thumb" src={`/${m.file}`} loading="lazy" decoding="async" />
                       )}
                     </Cell>
                   ))}

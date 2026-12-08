@@ -23,7 +23,7 @@
 //   60–76   副行（标志 + video-shotcraft + mono 代号）浮出
 //   76–150  hold：环持续匀速公转 + 整体极缓推近 2.5%；最后 2.5s 是一张完整海报
 import React from 'react';
-import { AbsoluteFill, Easing, Freeze, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, Freeze, interpolate, useCurrentFrame } from 'remotion';
 import { EASE, FONT, ramp } from '../../_fixtures/Polish';
 import { LOOKS, Stage, alpha, springAt } from '../../_fixtures/Look';
 import { BRAND, ShotcraftMark } from '../../_fixtures/Brand';
@@ -290,7 +290,7 @@ const charStyle = (frame: number, at: number, size: number, dur: number): React.
 // ── 主体 ───────────────────────────────────────────────────────────────────
 export const OrbitRingTitleOpen: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const fps = 30;
   const t = frame / fps;
 
   const ringIn = ramp(frame, 0, RING_IN, EASE.snappy);
