@@ -1,8 +1,18 @@
-# Freesound 音效选材
+# Freesound 音效选材（本机常驻 CC0 库优先 + 按需联网自动沉淀）
 
-新制作与换音直接从 [Freesound](https://freesound.org) 获取 SFX，不再使用共享本地音效库。
+新制作与换音优先从本机常驻库 `assets/audio/sfx-vault/` 检索复用（已预置常用 CC0 音效，0 联网等待、自带许可与峰值分析）；只有本机库缺少特定剧情拟音时，才从 [Freesound](https://freesound.org) 联网拉取，且 `get` 下载后会自动沉淀一份回 `assets/audio/sfx-vault/` 供后续永久秒用。
 用户指定的音源仍优先。BGM 沿用独立选曲流程，见 [sound-design.md](sound-design.md) §2。
 本模块负责选材、下载与来源记录；钉帧、混音、输出偏移补偿继续按 sound-design 执行。
+
+## 0. 本地优先检索（首选 · 0.05s 离线秒出）
+
+```bash
+python3 assets/scripts/sfx-source.py vault                   # 列出本机库全部 CC0 音效
+python3 assets/scripts/sfx-source.py vault "paper"           # 按关键词检索本机库
+python3 assets/scripts/sfx-source.py get fs:878248 fs:470189 --out-dir /path/to/video/public/audio/sfx
+```
+
+`get` 会自动优先命中 `assets/audio/sfx-vault/`（核对 SHA-256 与许可后直接秒拷进当前工程，零联网）；若传入本机库未收录的新 ID，则自动联网下载、校验并顺手存入本机库（传 `--no-vault` 可强制绕过缓存）。
 
 ## 1. 把画面写成声音需求
 

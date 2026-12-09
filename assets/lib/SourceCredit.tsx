@@ -18,7 +18,7 @@ const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 /**
  * 极克制来源角标组件（防画面冲突）：
- * - 默认停靠左上角安全区（top: 48, left: 76），bottom-left 锁定在 bottom: 148（严禁触碰底部字幕区）
+ * - 默认停靠左上角安全区（top: 48, left: 76），bottom-left 锁定在 bottom: 114（避开卡片与底部 46px 字幕）
  * - 仅 8f 淡入淡出，无发光无弹跳，不抢主画面动效
  */
 export const SourceCredit: React.FC<SourceCreditProps> = ({
@@ -41,7 +41,7 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
 
   const posStyle: React.CSSProperties =
     placement === 'bottom-left'
-      ? { left: 76, bottom: 148 }
+      ? { left: 76, bottom: 114 }
       : { left: 76, top: 48 };
 
   const label = [source.trim(), date?.trim()].filter(Boolean).join(' · ');
@@ -55,7 +55,7 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
         display: 'inline-flex',
         alignItems: 'center',
         gap: 10,
-        maxWidth: 520,
+        maxWidth: 780,
         padding: '7px 14px',
         borderRadius: 8,
         background: 'rgba(11, 13, 18, 0.72)',

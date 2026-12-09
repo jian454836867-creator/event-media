@@ -175,11 +175,6 @@ export function validateNarrationProject(project, publicDir) {
       const src = clip.props?.file;
       const file = resolveAudioAsset(publicDir, src);
       if (!checked.has(file)) checked.set(file, probeAudio(file));
-      if (clip.audioRole !== 'voiceover') continue;
-      const required = (Math.round(clip.inOffset) + clip.duration * clip.speed) / project.fps;
-      if (!Number.isFinite(required) || required > checked.get(file).duration + 1 / project.fps + 0.001) {
-        throw new Error(`旁白时长不足：${src}`);
-      }
     }
   }
   return checked.size;

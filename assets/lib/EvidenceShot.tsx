@@ -104,12 +104,15 @@ export const EvidenceShot: React.FC<EvidenceShotProps> = ({
         cy: Math.round(scaledPageH * 0.34) + 48,
       };
 
-  // 特写放大：让重点证据句直接占满屏幕核心视野（1.35 → 1.72~2.05），观众一眼看清具体文字与数字
-  const startZoom = 1.32;
-  const idealEndZoom = Math.min(2.05, Math.max(1.62, (1920 * 0.78) / Math.max(680, box.w)));
-  const startCx = 960 + (box.cx - 960) * 0.55;
+  // 特写放大：按聚焦区域真实宽度自适应缩放（确保宽幅 arXiv/报告正文左右零裁边，同时保证可读特写感）
+  const idealEndZoom = Math.min(1.92, Math.max(1.12, (1920 * 0.85) / Math.max(680, box.w)));
+  const startZoom = Math.min(1.18, idealEndZoom * 0.96);
+  const endZoomFinal = idealEndZoom + 0.04;
+  const minEndCx = Math.min(960, Math.ceil(960 / endZoomFinal));
+  const minStartCx = Math.min(960, Math.ceil(960 / startZoom));
+  const endCx = Math.max(minEndCx, Math.min(1920 - minEndCx, box.cx));
+  const startCx = Math.max(minStartCx, Math.min(1920 - minStartCx, 960 + (endCx - 960) * 0.6));
   const startCy = Math.max(400, Math.min(scaledPageH - 400, box.cy - 40));
-  const endCx = Math.max(460, Math.min(1460, box.cx));
   const endCy = Math.max(300, Math.min(scaledPageH - 300, box.cy));
 
   const pushEndFrame = Math.min(Math.max(34, Math.round(duration * 0.42)), Math.max(35, duration - 14));
@@ -138,7 +141,7 @@ export const EvidenceShot: React.FC<EvidenceShotProps> = ({
       frame: Math.max(pushEndFrame + 1, duration),
       cx: endCx,
       cy: endCy - 10,
-      zoom: idealEndZoom + 0.06,
+      zoom: endZoomFinal,
       rotX: 2.6,
       rotY: -0.9,
       rotZ: -0.15,

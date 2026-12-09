@@ -69,38 +69,130 @@ ROLE_PRESETS = {
         "instructions": ["开场直接切入现场动作与反直觉悬念，略微贴近话筒，重音压在核心冲突与代价数字上"],
     },
     "setup": {
-        "gap_before_s": 0.28,
+        "gap_before_s": 1.0,
         "instructions": ["平静清晰地交代背景与赌注，语速稳健，带出山雨欲来的暗流"],
     },
     "turn": {
-        "gap_before_s": 0.45,
+        "gap_before_s": 1.0,
         "instructions": ["转折处语气明显沉下来，在『但是』『直到』等反转点留出微顿挫，强化意外感"],
     },
     "tension": {
-        "gap_before_s": 0.40,
+        "gap_before_s": 1.0,
         "instructions": ["语气收紧克制，层层递进施压，在数据对撞与困境恶化处加重叙事张力"],
     },
     "causal_step": {
-        "gap_before_s": 0.30,
+        "gap_before_s": 1.0,
         "instructions": ["像拆解精密仪器一样条理分明、环环相扣，关键机制词稍放慢咬准"],
     },
     "explain": {
-        "gap_before_s": 0.30,
+        "gap_before_s": 1.0,
         "instructions": ["自然流畅地拆解核心原理，比喻处语气松弛生动，术语和数字清晰笃定"],
     },
     "climax": {
-        "gap_before_s": 0.50,
+        "gap_before_s": 1.0,
         "instructions": ["高潮揭晓处沉稳有力，语速略微放慢，情感饱满克制，句句砸实"],
     },
     "payoff": {
-        "gap_before_s": 0.48,
+        "gap_before_s": 1.0,
         "instructions": ["收束升维金句，呼应开场意象，语调沉静笃定，句尾留出思考余韵"],
     },
     "bookend": {
-        "gap_before_s": 0.48,
+        "gap_before_s": 1.0,
         "instructions": ["首尾呼应的终章定格，克制而有穿透力，句尾自然收束留白"],
     },
 }
+
+
+PRE_TTS_OPENING_BLACKLIST = [
+    ("OB01", "禁用「你付的 X 块到底买到了什么」", re.compile(r"那?你付的.{0,14}(?:到底|究竟)?买到了什么")),
+    ("OB02", "禁用「贵出来的钱去了哪」", re.compile(r"(?:贵出来|多花|多付)的钱(?:到底)?去了哪")),
+    ("OB03", "禁用「这笔账怎么算」", re.compile(r"这笔账(?:到底)?怎么算")),
+    ("OB04", "禁用「把公开资料摊开一笔一笔看」", re.compile(r"(?:我们)?把公开资料摊开.{0,10}(?:一笔一笔)?看")),
+    ("OB05", "禁用「先别急，这不能直接判给…」", re.compile(r"先别急(?:[，,]?\s*(?:这不能直接判给|别急着下结论))?")),
+    ("OB06", "禁用「我们要先看 X 再看 Y」路线预告", re.compile(r"(?:我们要?|要看清这件事[，,]?\s*)先看.{1,24}再看")),
+]
+
+PRE_TTS_MAX_CLAUSE_CHARS = 22
+_UNGROUPED_4DIGIT_RE = re.compile(r"(?<![0-9.,A-Za-z\-/:])\d{4,}(?![0-9.,])")
+
+
+def lint_script_before_tts(prepared_specs: list[dict], *, max_clause_chars: int = PRE_TTS_MAX_CLAUSE_CHARS) -> list[str]:
+    """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、未加逗号的 >=4 位数字与前 30 秒黑名单。"""
+    errors: list[str] = []
+    opening_acc = ""
+
+    for i, spec in enumerate(prepared_specs):
+        shot_id = str(spec.get("shot_id") or f"S{i + 1:02d}")
+        display_text = str(spec.get("display_text") or "").strip()
+        tts_text = str(spec.get("cleaned_tts") or display_text).strip()
+
+        if len(opening_acc) < 160 and i < 3:
+            opening_acc += (" " if opening_acc else "") + display_text
+
+        # 1) 单条未断句分句 <= 22 字硬检（防止字幕折两行或被迫配音后返工）
+        clauses = [c.strip() for c in re.split(r"[。！？!?；;，,、：\n]+", display_text) if c.strip()]
+        for clause in clauses:
+            visual_len = len(re.sub(r"[\s“”\"'‘’《》【】（）()]", "", clause))
+            if visual_len > max_clause_chars:
+                errors.append(
+                    f"[{shot_id}] 单句超长（{visual_len} 字 > {max_clause_chars} 字）：「{clause}」→ 请在约第 14–18 字处加逗号或句号断句"
+                )
+
+        # 2) >=4 位数量/统计数字漏千分位逗号检查（豁免年份如 2026年 与国标/编号如 GB 38031）
+        for m in _UNGROUPED_4DIGIT_RE.finditer(tts_text):
+            num_str = m.group(0)
+            after = tts_text[m.end() : m.end() + 4]
+            before = tts_text[max(0, m.start() - 8) : m.start()]
+            # 豁免年份（1900-2099 后接 年/./- 或 4 位年份区间）及国标/专利/型号编号
+            if len(num_str) == 4 and num_str.startswith(("19", "20")) and (
+                after.startswith(("年", " ", "-", "/", ".")) or after == ""
+            ):
+                continue
+            if re.search(r"(?:GB|ISO|IEC|arXiv|NBER|SSRN|DOI|第|号|款型|标准)\s*$", before, re.I):
+                continue
+            grouped = f"{int(num_str):,}"
+            errors.append(
+                f"[{shot_id}] ≥4 位数字缺少英文千分位逗号：「{num_str}」→ 请在 tts_text 改写为「{grouped}」（防止豆包逐位读数字）"
+            )
+
+    # 3) 前 30 秒 6 条开场黑名单拦截
+    for code, label, pat in PRE_TTS_OPENING_BLACKLIST:
+        m = pat.search(opening_acc)
+        if m:
+            errors.append(f"[开场 30s 黑名单 {code}] {label}（命中：「{m.group(0)}」）")
+
+    return errors
+
+
+def apply_natural_edge_envelope(
+    pcm_bytes: bytes,
+    *,
+    sr: int = DEFAULT_SR,
+    fade_in_ms: float = 15.0,
+    fade_out_ms: float = 55.0,
+    tail_pad_ms: float = 90.0,
+) -> bytes:
+    """Apply smooth half-cosine fade-in/fade-out and short tail cushion to prevent abrupt cutoff between shots."""
+    if not pcm_bytes or len(pcm_bytes) < 4:
+        return pcm_bytes
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes[: len(pcm_bytes) - (len(pcm_bytes) % 2)])
+    n = len(samples)
+    if n == 0:
+        return pcm_bytes
+    fi = min(n // 4, max(0, int(round(sr * fade_in_ms / 1000.0))))
+    fo = min(n // 2, max(0, int(round(sr * fade_out_ms / 1000.0))))
+    for i in range(fi):
+        gain = 0.5 - 0.5 * math.cos(math.pi * (i / float(fi)))
+        samples[i] = int(round(samples[i] * gain))
+    for i in range(fo):
+        idx = n - fo + i
+        gain = 0.5 + 0.5 * math.cos(math.pi * (i / float(fo)))
+        samples[idx] = int(round(samples[idx] * gain))
+    pad_samples = max(0, int(round(sr * tail_pad_ms / 1000.0)))
+    if pad_samples > 0:
+        samples.extend([0] * pad_samples)
+    return samples.tobytes()
 
 
 def load_env() -> dict[str, str]:
@@ -1552,6 +1644,15 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "ck": ck,
         })
 
+    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字与开场黑名单
+    if not getattr(args, "skip_script_lint", False):
+        lint_errors = lint_script_before_tts(prepared_specs)
+        if lint_errors:
+            detail = "\n  - ".join(lint_errors)
+            raise SystemExit(
+                f"配音前置 0 费用硬门禁拦截（未发起任何豆包 API 调用，0 扣费），请先修正 script.json：\n  - {detail}"
+            )
+
     # 阶段 2：并发执行 TTS 合成与 48kHz 成品级缓存命中/归一化（支持 8 路并发，缓存命中零 FFmpeg 子进程）
     def _process_one_segment(spec: dict) -> dict:
         shot_id = spec["shot_id"]
@@ -1611,6 +1712,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             )
 
         norm_pcm, before_lufs, after_lufs, after_tp = normalize_segment_pcm(pcm_raw, target_lufs=SEG_TARGET_LUFS, sr=DEFAULT_SR)
+        norm_pcm = apply_natural_edge_envelope(norm_pcm, sr=DEFAULT_SR, fade_in_ms=15.0, fade_out_ms=55.0, tail_pad_ms=90.0)
         seg_dur_s = len(norm_pcm) / 2.0 / float(DEFAULT_SR)
         write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
 

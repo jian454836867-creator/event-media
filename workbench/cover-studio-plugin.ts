@@ -79,9 +79,12 @@ export function coverStudioPlugin(root: string): Plugin {
             .map((t) => {
             const packDir = join(t.dir, "交付包");
             const savedPlatforms: Record<string, boolean> = {};
+            let allCoversCommitted = true;
             for (const spec of PLATFORMS) {
               const pDir = join(packDir, spec.dir);
-              savedPlatforms[spec.id] = existsSync(join(pDir, "state.json")) || existsSync(join(pDir, "发布信息.json"));
+              const hasCoverState = existsSync(join(pDir, "state.json"));
+              savedPlatforms[spec.id] = hasCoverState || existsSync(join(pDir, "发布信息.json"));
+              if (!hasCoverState) allCoversCommitted = false;
             }
             return {
               id: t.id,
@@ -89,8 +92,10 @@ export function coverStudioPlugin(root: string): Plugin {
               hasPackage: existsSync(join(packDir, "package.json")),
               hasSrt: existsSync(join(t.dir, "文案", "subtitles.srt")),
               savedPlatforms,
+              allCoversCommitted,
             };
-          });
+          })
+            .filter((t) => !t.allCoversCommitted);
           return sendJson(res, 200, { activeTopicId, topics, platforms: PLATFORMS });
         }
 

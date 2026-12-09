@@ -389,7 +389,7 @@ function buildScriptBeats(rawItem, track, narrativeType, cards, factClaims) {
   const numA = factClaims?.[0]?.anchors?.[0] || rawItem.numbers?.[0] || '关键数值';
   const numB = factClaims?.[1]?.anchors?.[0] || rawItem.numbers?.[1] || numA;
   const card1 = cards[0] || 'demo:ProductCardProgressiveAssemble';
-  const card2 = cards[1] || 'demo:BeforeAfterSliderScrub';
+  const card2 = cards[1] || 'demo:TextColumnConverge';
   const card3 = cards[2] || 'demo:TimelineTravel';
 
   return [

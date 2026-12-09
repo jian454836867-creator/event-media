@@ -14,15 +14,10 @@
  *   锁 2：URL / DOI / arXiv ID 精确去重 + 中文 Bigram Jaccard > 0.35 语义去重锁
  */
 import { extractArxivId, extractDoi, extractExactNumbersFromText } from '../paper-research/research.mjs';
+import { checkOpeningBlacklist, OPENING_BLACKLIST_PATTERNS } from '../shared/investigation-rules.mjs';
 import { getRecommendedCards, NARRATIVE_MODELS, PLATFORM_SPECS } from './tracks.mjs';
 
-export const OPENING_BLACKLIST_PATTERNS = [
-  /那你付的.*到底买到了什么/,
-  /贵出来的钱去了哪/,
-  /我们把公开资料摊开看/,
-  /先别急/,
-  /要看清这件事[，,]?\s*先看.*再看.*最后回到/,
-];
+export { OPENING_BLACKLIST_PATTERNS };
 
 export const EMOTIONAL_FILLER_WORDS = [
   '令人发指',
@@ -128,10 +123,9 @@ export function checkDehydrationAndBlacklist(candidate) {
     return { ok: false, reason: '开场反差句过短，缺乏具象事实对比' };
   }
 
-  for (const re of OPENING_BLACKLIST_PATTERNS) {
-    if (re.test(opening)) {
-      return { ok: false, reason: `开场 30 秒命中空话黑名单：${re.source}` };
-    }
+  const bl = checkOpeningBlacklist(opening);
+  if (!bl.ok) {
+    return { ok: false, reason: `开场 30 秒命中空话黑名单：${bl.hits[0].label}（${bl.hits[0].match}）` };
   }
 
   let dehydrated = opening;

@@ -1,10 +1,13 @@
 # sound-design — 声音设计
 
 声音是时间线级资产：集中管理 SFX 钉帧表，场景组件不内嵌音频。
-新制作与换音统一从 **Freesound** 搜索、下载，操作见 [sfx-sourcing.md](sfx-sourcing.md)。
-仓库不再维护共享 SFX 库；模板的历史音频只用于原样预览与回归验证。
+新制作与换音**优先从本机常驻 CC0 音效库 `assets/audio/sfx-vault/` 检索复用**（`python3 assets/scripts/sfx-source.py vault`），仅缺特殊剧情拟音时才联网 **Freesound** 下载并自动沉淀回本机库，操作见 [sfx-sourcing.md](sfx-sourcing.md)。
 
 ## 1. 方法
+
+> **双模式分流**：
+> - **`promo` 模式（T1 产品宣传片 / 短视觉展示）**：按本节完整 SFX 钉帧与 `riser → impact → sparkle` 句式执行。
+> - **`investigation` 模式（T3/T4 深度调查长片与 `topic-radar` 选题）**：声音极度克制——配乐由工作台 `ducking.ts` 侧链自动避让旁白；**默认禁用 `punch` / 逐字 `tick` / `impact` / 翻页（`page-turn`）音效**（已接入 `tools/qa/pre-deliver-qa.mjs` 机审拦截），仅在关键数据落点保留极少量低音量数据提示音（需在 `audio-manifest.json` 显式标记 `"allowInInvestigation": true`）。
 
 1. 分镜阶段记下动作、材质、时长和音色；画面时间线锁定后再精确钉 SFX。
    用户已指定 BGM 的卡点片仍先按 [music-beat-sync.md](music-beat-sync.md) 分析再分镜。

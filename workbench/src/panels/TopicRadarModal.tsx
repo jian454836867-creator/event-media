@@ -124,16 +124,44 @@ type Candidate = {
 
 type TopicMeta = {
   id: string;
+  dir?: string;
   title: string;
   createdAt: string;
+  startedAt?: string;
+  status?: "created" | "in_production" | "delivered" | "exported" | string;
   trackId: string;
+  trackName?: string;
   narrativeType: string;
   narrativeLabel: string;
   durationTier?: string;
   conversationId?: string;
   namedEntities: string[];
   outcome: "pending" | "win" | "flat" | "drop";
+  uniqueThesis?: string;
+  viewerTakeaway?: string;
+  openingContrast?: string;
+  platformTitles?: Record<string, string>;
+  factClaims?: FactClaim[];
+  academicBackbone?: AcademicBackboneItem[];
+  hotTrigger?: Candidate["hotTrigger"];
+  visualRecipe?: Candidate["visualRecipe"];
   hasComplianceLedger?: boolean;
+  artifacts?: {
+    hasBrief: boolean;
+    hasDossier: boolean;
+    hasScript: boolean;
+    hasCoverage: boolean;
+    hasSubtitles: boolean;
+    hasDeliverPackage: boolean;
+  };
+  qaSummary?: {
+    ok: boolean;
+    profile: string;
+    blockersCount: number;
+    warningsCount: number;
+    checkedAt: string;
+    realMotionRatio: number | null;
+  } | null;
 };
 
 type ApiPreset = {
@@ -206,6 +234,10 @@ const charLen = (s: string) => Array.from((s || "").trim()).length;
 
 export const TopicRadarModal: React.FC = () => {
   const [open, setOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"discover" | "history">("discover");
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string>("");
+  const [historyFilter, setHistoryFilter] = useState<"all" | "exported" | "delivered" | "in_production" | "win" | "flat" | "drop">("all");
+  const [historyQuery, setHistoryQuery] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     const saved = localStorage.getItem("wb-topic-radar-theme");
     return saved === "light" ? "light" : "dark";
@@ -257,12 +289,13 @@ export const TopicRadarModal: React.FC = () => {
       if (e.key === "Escape") {
         if (recheckModal) setRecheckModal(null);
         else if (showApiPanel) setShowApiPanel(false);
+        else if (viewMode === "history") setViewMode("discover");
         else setOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, loadState, recheckModal, showApiPanel]);
+  }, [open, loadState, recheckModal, showApiPanel, viewMode]);
 
   // 当有正在运行的 Antigravity Agent 会话时，每 3 秒自动轮询运行状态与最新写盘候选
   useEffect(() => {
@@ -314,6 +347,38 @@ export const TopicRadarModal: React.FC = () => {
   const selectedCandidate = useMemo(
     () => filteredCandidates.find((c) => c.id === selectedId) ?? filteredCandidates[0] ?? null,
     [filteredCandidates, selectedId],
+  );
+
+  const filteredHistoryTopics = useMemo(() => {
+    let list = state?.topics ?? [];
+    if (historyFilter === "exported" || historyFilter === "delivered" || historyFilter === "in_production") {
+      list = list.filter((t) => t.status === historyFilter);
+    } else if (historyFilter !== "all") {
+      list = list.filter((t) => t.outcome === historyFilter);
+    }
+    const q = historyQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((t) => {
+        const hay = `${t.id} ${t.title} ${t.trackName || ""} ${t.narrativeLabel || ""} ${t.viewerTakeaway || ""} ${(t.namedEntities || []).join(" ")}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    return list;
+  }, [state?.topics, historyFilter, historyQuery]);
+
+  useEffect(() => {
+    if (filteredHistoryTopics.length === 0) {
+      setSelectedHistoryId("");
+      return;
+    }
+    if (!filteredHistoryTopics.some((t) => t.id === selectedHistoryId)) {
+      setSelectedHistoryId(filteredHistoryTopics[0].id);
+    }
+  }, [filteredHistoryTopics, selectedHistoryId]);
+
+  const selectedHistoryTopic = useMemo(
+    () => filteredHistoryTopics.find((t) => t.id === selectedHistoryId) ?? filteredHistoryTopics[0] ?? null,
+    [filteredHistoryTopics, selectedHistoryId],
   );
 
   const runAction = async (label: string, fn: () => Promise<void>) => {
@@ -400,8 +465,12 @@ export const TopicRadarModal: React.FC = () => {
         setActiveAgentState("RUN_STATE_RUNNING");
       }
       window.dispatchEvent(new Event("wb-films-changed"));
+      setSelectedHistoryId(res.topic.id);
+      setHistoryFilter("all");
+      setHistoryQuery("");
+      setViewMode("history");
       setNotice(
-        `已按 ${durationTier} 立项 ${res.topic.id}「${res.topic.title}」${
+        `已按 ${durationTier} 立项 ${res.topic.id}「${res.topic.title}」并自动进入历史选题页${
           res.agentResumed?.ok
             ? ` · 已新开专属制作会话（${res.agentResumed.conversationId?.slice(0, 8)}）自动开始写稿/分镜/交付`
             : ""
@@ -431,8 +500,12 @@ export const TopicRadarModal: React.FC = () => {
         setActiveAgentState("RUN_STATE_RUNNING");
       }
       window.dispatchEvent(new Event("wb-films-changed"));
+      setSelectedHistoryId(res.topic.id);
+      setHistoryFilter("all");
+      setHistoryQuery("");
+      setViewMode("history");
       setNotice(
-        `已手动立项 ${res.topic.id}「${res.topic.title}」${
+        `已手动立项 ${res.topic.id}「${res.topic.title}」并自动进入历史选题页${
           res.conversationId ? ` · 已新建唯一会话（${res.conversationId.slice(0, 8)}）并启动阶段 0 取证` : ""
         }`,
       );
@@ -460,19 +533,6 @@ export const TopicRadarModal: React.FC = () => {
       setActiveTrack("all");
       if (res.state.candidates[0]) setSelectedId(res.state.candidates[0].id);
       setNotice(`已从 ${topicId} 裂变 ${res.count} 条异叙事模型相邻题并置顶候选流`);
-    });
-
-  const handleStartTopic = (topicId: string) =>
-    runAction(`正在为 ${topicId} 开启专属制作会话...`, async () => {
-      const res = await postApi<{ conversationId: string; state: RadarState }>("start-topic", { topicId });
-      setState(res.state);
-      if (res.conversationId) {
-        setActiveAgentConvId(res.conversationId);
-        setActiveAgentState("RUN_STATE_RUNNING");
-      }
-      setNotice(
-        `已为 ${topicId} 开启专属制作会话${res.conversationId ? `（${res.conversationId.slice(0, 8)}）` : ""}，Agent 已自动开始推进写稿与后续工序`,
-      );
     });
 
   const handleRecheck = (topicId: string) =>
@@ -689,9 +749,30 @@ export const TopicRadarModal: React.FC = () => {
               <span style={{ flex: 1 }} />
 
               <button
+                className="btn"
+                onClick={() => setViewMode((m) => (m === "history" ? "discover" : "history"))}
+                style={{
+                  height: 28,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  borderColor: viewMode === "history" ? palette.borderStrong : palette.border,
+                  background: viewMode === "history" ? palette.accentSoft : "transparent",
+                  color: viewMode === "history" ? palette.accent : palette.text,
+                }}
+                title="查看已启动制作与历史立项选题列表及完整溯源数据"
+              >
+                {viewMode === "history"
+                  ? "← 返回新建选题"
+                  : `历史选题 (${state?.topics?.length ?? 0})`}
+              </button>
+
+              <button
                 className="btn primary"
                 disabled={busy}
-                onClick={() => void handleDiscover()}
+                onClick={() => {
+                  setViewMode("discover");
+                  void handleDiscover();
+                }}
                 style={{ height: 28, fontSize: 12 }}
               >
                 {busy ? busyLabel || "处理中..." : "刷新找选题"}
@@ -831,7 +912,531 @@ export const TopicRadarModal: React.FC = () => {
               </div>
             )}
 
-            {/* 主体：极简横屏三栏（24% / 44% / 32%） */}
+            {/* 主体：历史选题追溯页 OR 极简横屏三栏（24% / 44% / 32%） */}
+            {viewMode === "history" ? (
+              <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}>
+                {/* 左栏（34%）：历史选题列表 + 筛选搜索 */}
+                <aside
+                  style={{
+                    width: "34%",
+                    minWidth: 320,
+                    borderRight: `1px solid ${palette.border}`,
+                    background: palette.panel,
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden",
+                  }}
+                >
+                  <div style={{ padding: 12, borderBottom: `1px solid ${palette.border}`, display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <strong style={{ fontSize: 13 }}>历史选题列表（{filteredHistoryTopics.length} / {state?.topics?.length ?? 0}）</strong>
+                      <button
+                        className="btn"
+                        onClick={() => void loadState()}
+                        style={{ height: 24, padding: "0 8px", fontSize: 11 }}
+                      >
+                        刷新状态
+                      </button>
+                    </div>
+                    <input
+                      value={historyQuery}
+                      onChange={(e) => setHistoryQuery(e.target.value)}
+                      placeholder="按编号、标题、赛道、品牌实体搜索历史选题..."
+                      style={{
+                        width: "100%",
+                        height: 30,
+                        padding: "0 10px",
+                        borderRadius: 6,
+                        border: `1px solid ${palette.border}`,
+                        background: palette.inputBg,
+                        color: palette.text,
+                        fontSize: 12,
+                        boxSizing: "border-box",
+                      }}
+                    />
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      {(
+                        [
+                          ["all", "全部"],
+                          ["exported", "已导出"],
+                          ["delivered", "待导出"],
+                          ["in_production", "制作中"],
+                          ["win", "🔥 爆了"],
+                          ["flat", "😐 一般"],
+                          ["drop", "❄️ 淘汰"],
+                        ] as const
+                      ).map(([val, label]) => {
+                        const active = historyFilter === val;
+                        return (
+                          <button
+                            key={val}
+                            onClick={() => setHistoryFilter(val)}
+                            style={{
+                              padding: "3px 9px",
+                              borderRadius: 999,
+                              fontSize: 11,
+                              cursor: "pointer",
+                              border: `1px solid ${active ? palette.borderStrong : palette.border}`,
+                              background: active ? palette.accentSoft : palette.card,
+                              color: active ? palette.accent : palette.text,
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                    {filteredHistoryTopics.length === 0 ? (
+                      <div style={{ padding: 24, textAlign: "center", color: palette.muted, fontSize: 12 }}>
+                        暂无匹配的历史选题记录
+                      </div>
+                    ) : (
+                      filteredHistoryTopics.map((tp) => {
+                        const active = selectedHistoryTopic?.id === tp.id;
+                        const art = tp.artifacts;
+                        const doneStages = art
+                          ? [art.hasBrief, art.hasDossier, art.hasScript, art.hasCoverage, art.hasSubtitles, art.hasDeliverPackage].filter(Boolean).length
+                          : 0;
+                        const statusMeta =
+                          tp.status === "exported"
+                            ? { label: "已导出", bg: palette.greenBg, color: palette.green }
+                            : tp.status === "delivered"
+                              ? { label: "待导出", bg: palette.amberBg, color: palette.amber }
+                              : tp.status === "in_production" || Boolean(tp.conversationId)
+                                ? { label: "制作中", bg: palette.accentSoft, color: palette.accent }
+                                : null;
+                        return (
+                          <div
+                            key={tp.id}
+                            onClick={() => setSelectedHistoryId(tp.id)}
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: 10,
+                              cursor: "pointer",
+                              background: active ? palette.cardActive : palette.card,
+                              border: `1.5px solid ${active ? palette.borderStrong : palette.border}`,
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: 11, fontFamily: "monospace", color: palette.muted }}>{tp.id}</span>
+                              {tp.durationTier && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    padding: "1px 6px",
+                                    borderRadius: 999,
+                                    background: palette.chipBg,
+                                    color: palette.text,
+                                  }}
+                                >
+                                  {tp.durationTier}
+                                </span>
+                              )}
+                              {statusMeta && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    padding: "1px 6px",
+                                    borderRadius: 999,
+                                    background: statusMeta.bg,
+                                    color: statusMeta.color,
+                                  }}
+                                >
+                                  {statusMeta.label}
+                                </span>
+                              )}
+                              {tp.outcome !== "pending" && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    padding: "1px 6px",
+                                    borderRadius: 999,
+                                    background: tp.outcome === "win" ? palette.greenBg : tp.outcome === "drop" ? palette.redBg : palette.amberBg,
+                                    color: tp.outcome === "win" ? palette.green : tp.outcome === "drop" ? palette.red : palette.amber,
+                                  }}
+                                >
+                                  {tp.outcome === "win" ? "🔥 爆了" : tp.outcome === "flat" ? "😐 一般" : "❄️ 淘汰"}
+                                </span>
+                              )}
+                              <span style={{ marginLeft: "auto", fontSize: 10.5, color: palette.muted }}>
+                                {doneStages}/6 工序
+                              </span>
+                            </div>
+                            <div style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.4, marginBottom: 4 }}>
+                              {tp.title}
+                            </div>
+                            <div style={{ fontSize: 11, color: palette.muted, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              {tp.trackName && <span>{tp.trackName}</span>}
+                              {tp.narrativeLabel && <span>· {tp.narrativeLabel}</span>}
+                              {(tp.startedAt || tp.createdAt) && (
+                                <span>· {String(tp.startedAt || tp.createdAt).slice(0, 16).replace("T", " ")}</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </aside>
+
+                {/* 右栏（66%）：完整历史选题数据追溯详情 */}
+                <section
+                  style={{
+                    flex: 1,
+                    overflowY: "auto",
+                    padding: 16,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 12,
+                  }}
+                >
+                  {!selectedHistoryTopic ? (
+                    <div style={{ padding: 40, textAlign: "center", color: palette.muted }}>
+                      请从左侧选择一条历史选题查看完整追溯数据
+                    </div>
+                  ) : (
+                    <>
+                      {/* 顶部基础档案与快捷操作 */}
+                      <div
+                        style={{
+                          padding: 14,
+                          borderRadius: 10,
+                          background: palette.card,
+                          border: `1px solid ${palette.border}`,
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                          <div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                              <span style={{ fontFamily: "monospace", fontSize: 12, color: palette.accent, fontWeight: 600 }}>
+                                {selectedHistoryTopic.id}
+                              </span>
+                              {selectedHistoryTopic.durationTier && (
+                                <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: palette.chipBg }}>
+                                  {selectedHistoryTopic.durationTier}
+                                </span>
+                              )}
+                              {selectedHistoryTopic.trackName && (
+                                <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: palette.chipBg }}>
+                                  {selectedHistoryTopic.trackName}
+                                </span>
+                              )}
+                              {selectedHistoryTopic.narrativeLabel && (
+                                <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: palette.amberBg, color: palette.amber }}>
+                                  {selectedHistoryTopic.narrativeLabel}
+                                </span>
+                              )}
+                            </div>
+                            <h3 style={{ margin: "0 0 6px", fontSize: 16, lineHeight: 1.4 }}>{selectedHistoryTopic.title}</h3>
+                            <div style={{ fontSize: 11.5, color: palette.muted, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                              {selectedHistoryTopic.createdAt && (
+                                <span>立项时间：{selectedHistoryTopic.createdAt.slice(0, 19).replace("T", " ")}</span>
+                              )}
+                              {selectedHistoryTopic.startedAt && (
+                                <span>启动制作：{selectedHistoryTopic.startedAt.slice(0, 19).replace("T", " ")}</span>
+                              )}
+                              {selectedHistoryTopic.conversationId && (
+                                <span
+                                  onClick={() => copyText(`conv:${selectedHistoryTopic.id}`, selectedHistoryTopic.conversationId || "")}
+                                  style={{ cursor: "pointer", color: palette.accent }}
+                                  title="点击复制完整会话 ID"
+                                >
+                                  会话 ID：{selectedHistoryTopic.conversationId.slice(0, 12)}…（
+                                  {copiedKey === `conv:${selectedHistoryTopic.id}` ? "已复制" : "复制"}）
+                                </span>
+                              )}
+                            </div>
+                            {selectedHistoryTopic.dir && (
+                              <div
+                                onClick={() => copyText(`dir:${selectedHistoryTopic.id}`, selectedHistoryTopic.dir || "")}
+                                style={{ marginTop: 4, fontSize: 11, color: palette.muted, fontFamily: "monospace", cursor: "pointer" }}
+                                title="点击复制工程目录路径"
+                              >
+                                目录：{selectedHistoryTopic.dir}（{copiedKey === `dir:${selectedHistoryTopic.id}` ? "已复制" : "复制"}）
+                              </div>
+                            )}
+                          </div>
+
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              <button
+                                className="btn"
+                                disabled={busy}
+                                onClick={() => void handleRecheck(selectedHistoryTopic.id)}
+                                style={{ height: 28, fontSize: 12 }}
+                              >
+                                🛡️ 发前复核
+                              </button>
+                              {selectedHistoryTopic.outcome === "win" && (
+                                <button
+                                  className="btn"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setViewMode("discover");
+                                    void handleAdjacent(selectedHistoryTopic.id);
+                                  }}
+                                  style={{ height: 28, fontSize: 12, color: palette.green, borderColor: palette.borderStrong }}
+                                >
+                                  ⚡ 追击相邻题
+                                </button>
+                              )}
+                            </div>
+                            <div style={{ display: "flex", gap: 5 }}>
+                              {(
+                                [
+                                  ["win", "🔥 爆了"],
+                                  ["flat", "😐 一般"],
+                                  ["drop", "❄️ 淘汰"],
+                                ] as const
+                              ).map(([val, label]) => {
+                                const selected = selectedHistoryTopic.outcome === val;
+                                return (
+                                  <button
+                                    key={val}
+                                    disabled={busy}
+                                    onClick={() => void handleFeedback(selectedHistoryTopic.id, val)}
+                                    style={{
+                                      padding: "3px 9px",
+                                      borderRadius: 6,
+                                      fontSize: 11.5,
+                                      cursor: "pointer",
+                                      border: `1px solid ${selected ? palette.borderStrong : palette.border}`,
+                                      background: selected ? palette.accentSoft : "transparent",
+                                      color: palette.text,
+                                    }}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 工序落盘进度 + QA 质检追溯 */}
+                        <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${palette.border}`, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                          <span style={{ fontSize: 11.5, color: palette.muted, marginRight: 4 }}>工序落盘：</span>
+                          {(
+                            [
+                              ["立项简报", selectedHistoryTopic.artifacts?.hasBrief],
+                              ["论文档案", selectedHistoryTopic.artifacts?.hasDossier],
+                              ["口播剧本", selectedHistoryTopic.artifacts?.hasScript],
+                              ["素材覆盖表", selectedHistoryTopic.artifacts?.hasCoverage],
+                              ["字幕 SRT", selectedHistoryTopic.artifacts?.hasSubtitles],
+                              ["8 平台交付包", selectedHistoryTopic.artifacts?.hasDeliverPackage],
+                            ] as const
+                          ).map(([label, ok]) => (
+                            <span
+                              key={label}
+                              style={{
+                                fontSize: 11,
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: ok ? palette.greenBg : palette.chipBg,
+                                color: ok ? palette.green : palette.muted,
+                              }}
+                            >
+                              {ok ? "✓" : "○"} {label}
+                            </span>
+                          ))}
+                          {selectedHistoryTopic.qaSummary && (
+                            <span
+                              style={{
+                                marginLeft: "auto",
+                                fontSize: 11,
+                                padding: "2px 9px",
+                                borderRadius: 999,
+                                background: selectedHistoryTopic.qaSummary.ok ? palette.greenBg : palette.redBg,
+                                color: selectedHistoryTopic.qaSummary.ok ? palette.green : palette.red,
+                              }}
+                            >
+                              QA {selectedHistoryTopic.qaSummary.ok ? "通过" : `阻塞 ${selectedHistoryTopic.qaSummary.blockersCount}`}
+                              {selectedHistoryTopic.qaSummary.warningsCount > 0 ? ` · 预警 ${selectedHistoryTopic.qaSummary.warningsCount}` : ""}
+                              {selectedHistoryTopic.qaSummary.realMotionRatio !== null
+                                ? ` · 真实动态 ${(selectedHistoryTopic.qaSummary.realMotionRatio * 100).toFixed(0)}%`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 核心论点与开场钩子追溯 */}
+                      {(selectedHistoryTopic.uniqueThesis || selectedHistoryTopic.viewerTakeaway || selectedHistoryTopic.openingContrast) && (
+                        <div
+                          style={{
+                            padding: 12,
+                            borderRadius: 10,
+                            background: palette.card,
+                            border: `1px solid ${palette.border}`,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 8,
+                          }}
+                        >
+                          <strong style={{ fontSize: 12.5 }}>核心观点与开场钩子追溯</strong>
+                          {selectedHistoryTopic.openingContrast && (
+                            <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                              <span style={{ color: palette.muted }}>开场反差：</span>
+                              {selectedHistoryTopic.openingContrast}
+                            </div>
+                          )}
+                          {selectedHistoryTopic.uniqueThesis && (
+                            <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                              <span style={{ color: palette.muted }}>独有观点：</span>
+                              {selectedHistoryTopic.uniqueThesis}
+                            </div>
+                          )}
+                          {selectedHistoryTopic.viewerTakeaway && (
+                            <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                              <span style={{ color: palette.muted }}>观众收获：</span>
+                              {selectedHistoryTopic.viewerTakeaway}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 一手证据链与原始信源追溯 */}
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: 10,
+                          background: palette.card,
+                          border: `1px solid ${palette.border}`,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                        }}
+                      >
+                        <strong style={{ fontSize: 12.5 }}>
+                          一手证据链与信源追溯（{selectedHistoryTopic.factClaims?.length ?? 0} 条硬数据
+                          {selectedHistoryTopic.academicBackbone?.length ? ` · ${selectedHistoryTopic.academicBackbone.length} 篇论文` : ""}）
+                        </strong>
+
+                        {selectedHistoryTopic.hotTrigger && (
+                          <div style={{ padding: 8, borderRadius: 8, background: palette.inputBg, border: `1px solid ${palette.border}`, fontSize: 12 }}>
+                            <span style={{ color: palette.amber, fontWeight: 600 }}>72h 热点触发：</span>
+                            <a href={selectedHistoryTopic.hotTrigger.url} target="_blank" rel="noreferrer" style={{ color: palette.accent }}>
+                              {selectedHistoryTopic.hotTrigger.title}
+                            </a>
+                            <span style={{ color: palette.muted }}>
+                              {" "}（{selectedHistoryTopic.hotTrigger.publisher} · {selectedHistoryTopic.hotTrigger.date}）
+                            </span>
+                          </div>
+                        )}
+
+                        {(selectedHistoryTopic.factClaims ?? []).length === 0 ? (
+                          <div style={{ fontSize: 12, color: palette.muted }}>暂无记录的一手证据锚点（手动新建选题可在阶段 1 调研后自动补齐）</div>
+                        ) : (
+                          (selectedHistoryTopic.factClaims ?? []).map((fc) => (
+                            <div
+                              key={fc.factId}
+                              style={{
+                                padding: "8px 10px",
+                                borderRadius: 8,
+                                background: palette.inputBg,
+                                border: `1px solid ${palette.border}`,
+                                fontSize: 12,
+                              }}
+                            >
+                              <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4, flexWrap: "wrap" }}>
+                                <span style={{ fontFamily: "monospace", fontWeight: 600, color: palette.accent }}>{fc.factId}</span>
+                                <span style={{ fontSize: 10.5, padding: "1px 6px", borderRadius: 999, background: palette.chipBg, color: palette.muted }}>
+                                  {fc.epistemicGrade}
+                                </span>
+                                {(fc.anchors ?? []).map((a, idx) => (
+                                  <span key={idx} style={{ fontSize: 10.5, padding: "1px 6px", borderRadius: 4, background: palette.greenBg, color: palette.green }}>
+                                    {a}
+                                  </span>
+                                ))}
+                              </div>
+                              <div style={{ lineHeight: 1.5, marginBottom: fc.sourceUrl ? 4 : 0 }}>{fc.claim}</div>
+                              {fc.sourceUrl && (
+                                <a href={fc.sourceUrl} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: palette.accent, wordBreak: "break-all" }}>
+                                  {fc.sourceUrl}
+                                </a>
+                              )}
+                            </div>
+                          ))
+                        )}
+
+                        {(selectedHistoryTopic.academicBackbone ?? []).length > 0 && (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+                            <div style={{ fontSize: 11.5, color: palette.muted, fontWeight: 600 }}>学术论文底座</div>
+                            {(selectedHistoryTopic.academicBackbone ?? []).map((p, idx) => (
+                              <div key={idx} style={{ padding: "6px 10px", borderRadius: 8, background: palette.inputBg, border: `1px solid ${palette.border}`, fontSize: 11.5 }}>
+                                <a href={p.url} target="_blank" rel="noreferrer" style={{ color: palette.accent, fontWeight: 600 }}>
+                                  {p.title}
+                                </a>
+                                <span style={{ color: palette.muted }}>
+                                  {" "}· {p.publisher} ({p.year}){p.citedBy ? ` · 引用 ${p.citedBy}` : ""}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 8 平台标题追溯 */}
+                      {selectedHistoryTopic.platformTitles && Object.keys(selectedHistoryTopic.platformTitles).length > 0 && (
+                        <div
+                          style={{
+                            padding: 12,
+                            borderRadius: 10,
+                            background: palette.card,
+                            border: `1px solid ${palette.border}`,
+                          }}
+                        >
+                          <strong style={{ fontSize: 12.5, display: "block", marginBottom: 8 }}>8 平台标题追溯</strong>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+                            {(state?.platforms ?? []).map((plat) => {
+                              const val = selectedHistoryTopic.platformTitles?.[plat.id];
+                              if (!val) return null;
+                              const key = `hist:${selectedHistoryTopic.id}:${plat.id}`;
+                              return (
+                                <div
+                                  key={plat.id}
+                                  style={{
+                                    padding: "8px 10px",
+                                    borderRadius: 8,
+                                    background: palette.inputBg,
+                                    border: `1px solid ${palette.border}`,
+                                  }}
+                                >
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 11 }}>
+                                    <strong>{plat.name}</strong>
+                                    <span style={{ marginLeft: "auto", color: palette.muted }}>
+                                      {charLen(val)}/{plat.maxChars}
+                                    </span>
+                                    <button
+                                      onClick={() => copyText(key, val)}
+                                      style={{
+                                        border: `1px solid ${palette.border}`,
+                                        background: "transparent",
+                                        color: palette.muted,
+                                        borderRadius: 4,
+                                        padding: "1px 6px",
+                                        fontSize: 10,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      {copiedKey === key ? "已复制" : "复制"}
+                                    </button>
+                                  </div>
+                                  <div style={{ fontSize: 12, lineHeight: 1.45 }}>{val}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              </div>
+            ) : (
             <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}>
               {/* 左栏（24%）：赛道轮盘 + 历史已立项回标 */}
               <aside
@@ -897,116 +1502,89 @@ export const TopicRadarModal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 下半部：已立项回标与爆款追击 */}
+                {/* 下半部：目标时长架构选择（T1–T4 对齐 narrative-architectures.md）+ 实时脚本分镜铺垫 */}
                 <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: palette.muted }}>
-                    已立项作品回标（{state?.topics?.length ?? 0}）
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {(state?.topics ?? []).map((tp) => (
+                  {(() => {
+                    const fallbackTiers: DurationTierSpec[] = [
+                      { id: "T1", shortLabel: "T1 · 30–60s", name: "T1 · 极速爆款档", targetDuration: "30–60 秒", wordBudget: "150–260 字", evidenceDepth: "1–3 条核心一手锚点", structureName: "4 拍结构" },
+                      { id: "T2", shortLabel: "T2 · 1.5–4m", name: "T2 · 深度科普档", targetDuration: "1.5–4 分钟", wordBudget: "450–1,200 字", evidenceDepth: "4–8 条论文/行业信源", structureName: "5 幕结构" },
+                      { id: "T3", shortLabel: "T3 · 5–10m", name: "T3 · 专题调查档", targetDuration: "5–10 分钟", wordBudget: "1,500–3,000 字", evidenceDepth: "8–15 条交叉证据链", structureName: "6 幕调查链" },
+                      { id: "T4", shortLabel: "T4 · 10m+", name: "T4 · 纪录片长片档", targetDuration: "10 分钟以上", wordBudget: "3,000+ 字", evidenceDepth: "15+ 条全量事实台账", structureName: "序幕+分章+终章" },
+                    ];
+                    const tiers = state?.durationTiers?.length ? state.durationTiers : fallbackTiers;
+                    const activeTierSpec = tiers.find((t) => t.id === durationTier);
+                    const activeBeats =
+                      selectedCandidate?.scriptBeatsByTier?.[durationTier] ??
+                      selectedCandidate?.scriptBeats ??
+                      [];
+                    return (
                       <div
-                        key={tp.id}
                         style={{
-                          padding: "8px 10px",
+                          padding: 10,
                           borderRadius: 8,
                           background: palette.card,
                           border: `1px solid ${palette.border}`,
+                          fontSize: 12,
                         }}
                       >
-                        <div style={{ fontWeight: 600, fontSize: 12, lineHeight: 1.35, marginBottom: 4 }}>
-                          {tp.title}
+                        <div style={{ fontWeight: 600, marginBottom: 8 }}>
+                          目标时长架构（对齐 T1–T4 叙事库）
                         </div>
-                        <div style={{ fontSize: 11, color: palette.muted, marginBottom: 6 }}>
-                          {tp.id}
-                          {tp.durationTier ? ` · ${tp.durationTier}` : ""}
-                          {tp.narrativeLabel ? ` · ${tp.narrativeLabel}` : ""}
-                          {tp.conversationId ? ` · 会话 ${tp.conversationId.slice(0, 8)}` : ""}
-                        </div>
-                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-                          {(
-                            [
-                              ["win", "🔥 爆了"],
-                              ["flat", "😐 一般"],
-                              ["drop", "❄️ 淘汰"],
-                            ] as const
-                          ).map(([val, label]) => {
-                            const selected = tp.outcome === val;
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginBottom: 8 }}>
+                          {tiers.map((t) => {
+                            const active = durationTier === t.id;
                             return (
                               <button
-                                key={val}
-                                disabled={busy}
-                                onClick={() => void handleFeedback(tp.id, val)}
+                                key={t.id}
+                                onClick={() => setDurationTier(t.id)}
                                 style={{
-                                  padding: "2px 7px",
+                                  padding: "6px 6px",
                                   borderRadius: 6,
-                                  fontSize: 11,
+                                  fontSize: 11.5,
+                                  fontWeight: active ? 600 : 400,
                                   cursor: "pointer",
-                                  border: `1px solid ${selected ? palette.borderStrong : palette.border}`,
-                                  background: selected ? palette.accentSoft : "transparent",
-                                  color: palette.text,
+                                  border: `1.5px solid ${active ? palette.borderStrong : palette.border}`,
+                                  background: active ? palette.accentSoft : palette.inputBg,
+                                  color: active ? palette.accent : palette.text,
                                 }}
+                                title={`${t.name} · ${t.wordBudget} · ${t.structureName}`}
                               >
-                                {label}
+                                {t.shortLabel}
                               </button>
                             );
                           })}
                         </div>
-                        <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                          <button
-                            disabled={busy}
-                            onClick={() => void handleStartTopic(tp.id)}
-                            style={{
-                              padding: "3px 8px",
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 600,
-                              cursor: "pointer",
-                              border: `1px solid ${palette.borderStrong}`,
-                              background: palette.accentSoft,
-                              color: palette.text,
-                            }}
-                            title="为该选题新开一个专属 Antigravity 会话并自动从写稿做到成片库"
-                          >
-                            ▶ 启动制作
-                          </button>
-                          {tp.outcome === "win" && (
-                            <button
-                              disabled={busy}
-                              onClick={() => void handleAdjacent(tp.id)}
-                              style={{
-                                padding: "3px 6px",
-                                borderRadius: 6,
-                                fontSize: 11,
-                                cursor: "pointer",
-                                border: `1px solid ${palette.borderStrong}`,
-                                background: palette.greenBg,
-                                color: palette.green,
-                              }}
-                            >
-                              ⚡ 追击相邻题
-                            </button>
-                          )}
-                          {(tp.outcome === "win" || tp.namedEntities.length > 0) && (
-                            <button
-                              disabled={busy}
-                              onClick={() => void handleRecheck(tp.id)}
-                              style={{
-                                padding: "3px 6px",
-                                borderRadius: 6,
-                                fontSize: 11,
-                                cursor: "pointer",
-                                border: `1px solid ${palette.border}`,
-                                background: "transparent",
-                                color: palette.muted,
-                              }}
-                            >
-                              🛡️ 发前复核
-                            </button>
-                          )}
-                        </div>
+                        {activeTierSpec && (
+                          <div style={{ fontSize: 11, color: palette.muted, marginBottom: 8, lineHeight: 1.45 }}>
+                            {activeTierSpec.name}（{activeTierSpec.structureName}）· 口播 {activeTierSpec.wordBudget} · 证据深度：{activeTierSpec.evidenceDepth}
+                          </div>
+                        )}
+                        {activeBeats.length > 0 && (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                            {activeBeats.map((beat, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  padding: "6px 8px",
+                                  borderRadius: 6,
+                                  background: palette.inputBg,
+                                  border: `1px solid ${palette.border}`,
+                                }}
+                              >
+                                <div style={{ fontWeight: 600, fontSize: 11.5, marginBottom: 3 }}>{beat.act}</div>
+                                <div style={{ fontSize: 11.5, color: palette.text, lineHeight: 1.45, marginBottom: 3 }}>
+                                  写什么：{beat.writablePoint}
+                                </div>
+                                <div style={{ fontSize: 11, color: palette.muted, lineHeight: 1.4 }}>
+                                  演什么：{beat.visualPlan}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })()}
                 </div>
               </aside>
 
@@ -1460,89 +2038,6 @@ export const TopicRadarModal: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* 目标时长架构选择（T1–T4 对齐 narrative-architectures.md）+ 实时脚本分镜铺垫 */}
-                    {(() => {
-                      const activeTierSpec = (state?.durationTiers ?? []).find((t) => t.id === durationTier);
-                      const activeBeats =
-                        selectedCandidate.scriptBeatsByTier?.[durationTier] ??
-                        selectedCandidate.scriptBeats ??
-                        [];
-                      return (
-                        <div
-                          style={{
-                            padding: 10,
-                            borderRadius: 8,
-                            background: palette.card,
-                            border: `1px solid ${palette.border}`,
-                            fontSize: 12,
-                          }}
-                        >
-                          <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                            目标时长架构（对齐 T1–T4 叙事库）
-                          </div>
-                          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 5, marginBottom: 8 }}>
-                            {(
-                              state?.durationTiers ?? [
-                                { id: "T1", shortLabel: "T1 · 30–60s", name: "T1 · 极速爆款档", targetDuration: "30–60 秒", wordBudget: "150–260 字", evidenceDepth: "1–3 条核心一手锚点", structureName: "4 拍结构" },
-                                { id: "T2", shortLabel: "T2 · 1.5–4m", name: "T2 · 深度科普档", targetDuration: "1.5–4 分钟", wordBudget: "450–1,200 字", evidenceDepth: "4–8 条论文/行业信源", structureName: "5 幕结构" },
-                                { id: "T3", shortLabel: "T3 · 5–10m", name: "T3 · 专题调查档", targetDuration: "5–10 分钟", wordBudget: "1,500–3,000 字", evidenceDepth: "8–15 条交叉证据链", structureName: "6 幕调查链" },
-                                { id: "T4", shortLabel: "T4 · 10m+", name: "T4 · 纪录片长片档", targetDuration: "10 分钟以上", wordBudget: "3,000+ 字", evidenceDepth: "15+ 条全量事实台账", structureName: "序幕+分章+终章" },
-                              ]
-                            ).map((t) => {
-                              const active = durationTier === t.id;
-                              return (
-                                <button
-                                  key={t.id}
-                                  onClick={() => setDurationTier(t.id)}
-                                  style={{
-                                    padding: "5px 4px",
-                                    borderRadius: 6,
-                                    fontSize: 11,
-                                    fontWeight: active ? 600 : 400,
-                                    cursor: "pointer",
-                                    border: `1.5px solid ${active ? palette.borderStrong : palette.border}`,
-                                    background: active ? palette.accentSoft : palette.inputBg,
-                                    color: active ? palette.accent : palette.text,
-                                  }}
-                                  title={`${t.name} · ${t.wordBudget} · ${t.structureName}`}
-                                >
-                                  {t.shortLabel}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {activeTierSpec && (
-                            <div style={{ fontSize: 11, color: palette.muted, marginBottom: 8, lineHeight: 1.45 }}>
-                              {activeTierSpec.name}（{activeTierSpec.structureName}）· 口播 {activeTierSpec.wordBudget} · 证据深度：{activeTierSpec.evidenceDepth}
-                            </div>
-                          )}
-                          {activeBeats.length > 0 && (
-                            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                              {activeBeats.map((beat, idx) => (
-                                <div
-                                  key={idx}
-                                  style={{
-                                    padding: "6px 8px",
-                                    borderRadius: 6,
-                                    background: palette.inputBg,
-                                    border: `1px solid ${palette.border}`,
-                                  }}
-                                >
-                                  <div style={{ fontWeight: 600, fontSize: 11.5, marginBottom: 3 }}>{beat.act}</div>
-                                  <div style={{ fontSize: 11.5, color: palette.text, lineHeight: 1.45, marginBottom: 3 }}>
-                                    写什么：{beat.writablePoint}
-                                  </div>
-                                  <div style={{ fontSize: 11, color: palette.muted, lineHeight: 1.4 }}>
-                                    演什么：{beat.visualPlan}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
                     {/* 底部紧凑视觉与风控速览 */}
                     <div
                       style={{
@@ -1586,6 +2081,7 @@ export const TopicRadarModal: React.FC = () => {
                 )}
               </aside>
             </div>
+            )}
           </div>
 
           {/* 发前 5 分钟复核结果弹窗 */}

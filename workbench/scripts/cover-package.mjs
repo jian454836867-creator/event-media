@@ -204,9 +204,33 @@ export function writePublishPackage(topicDir, rawPkg, { allowWarnings = true } =
   const hasSrt = fs.existsSync(srtSource);
   if (hasSrt) pkg.srtFile = '文案/subtitles.srt';
 
+  // 防止重复写交付包时冲掉立项阶段预生成的 3 套封面生图提示词（prompts / promptsByRatio）
+  const existingPkgPath = path.join(topicDir, '交付包', 'package.json');
+  let existingPkg = null;
+  if (fs.existsSync(existingPkgPath)) {
+    try { existingPkg = JSON.parse(fs.readFileSync(existingPkgPath, 'utf8')); } catch { /* ignore */ }
+  }
+  const briefPath = path.join(topicDir, '文案', 'topic-brief.json');
+  let briefCoverPrompts = null;
+  if (fs.existsSync(briefPath)) {
+    try {
+      const brief = JSON.parse(fs.readFileSync(briefPath, 'utf8'));
+      if (brief?.coverPrompts && typeof brief.coverPrompts === 'object') {
+        briefCoverPrompts = brief.coverPrompts;
+      }
+    } catch { /* ignore */ }
+  }
+
   for (const spec of PLATFORMS) {
     if (!pkg.platforms?.[spec.id]) continue;
     const p = pkg.platforms[spec.id];
+    const prevP = existingPkg?.platforms?.[spec.id];
+    if (!p.prompts && (prevP?.prompts || briefCoverPrompts?.prompts)) {
+      p.prompts = prevP?.prompts || briefCoverPrompts.prompts;
+    }
+    if (!p.promptsByRatio && (prevP?.promptsByRatio || briefCoverPrompts?.byRatio)) {
+      p.promptsByRatio = prevP?.promptsByRatio || briefCoverPrompts.byRatio;
+    }
     p.name = p.name || spec.name;
     p.defaultRatios = Array.isArray(p.defaultRatios) && p.defaultRatios.length > 0 ? p.defaultRatios : spec.defaultRatios;
     if (spec.needChapters && (!Array.isArray(p.chapters) || p.chapters.length === 0) && autoChapters.length >= 2) {

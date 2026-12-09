@@ -118,7 +118,7 @@ export const NARRATIVE_MODELS = {
     label: '对照型',
     skeleton: '同样条件下样本 A 为什么成、样本 B 为什么败',
     cards: [
-      'demo:BeforeAfterSliderScrub',
+      'demo:TextColumnConverge',
       'demo:VersusSlam',
       'demo:TextColumnConverge',
     ],
@@ -143,7 +143,7 @@ export const TRACKS = [
     name: '日常消费与商业账本',
     shortName: '消费账本',
     preferredNarratives: ['ledger', 'identity'],
-    cards: ['demo:ProductCardProgressiveAssemble', 'demo:ValueStaggerGradient', 'demo:BeforeAfterSliderScrub'],
+    cards: ['demo:ProductCardProgressiveAssemble', 'demo:ValueStaggerGradient', 'demo:TextColumnConverge'],
     sources: ['openalex', 'hn', 'rss'],
     queries: [
       { zh: '消费品定价与成本结构', en: 'consumer product pricing margin empirical study' },
@@ -173,7 +173,7 @@ export const TRACKS = [
     name: '健康睡眠与身体真相',
     shortName: '健康睡眠',
     preferredNarratives: ['contrast', 'identity'],
-    cards: ['demo:BeforeAfterSliderScrub', 'demo:ScanBracketSweep', 'demo:OscilloscopeStreamV2'],
+    cards: ['demo:TextColumnConverge', 'demo:ScanBracketSweep', 'demo:OscilloscopeStreamV2'],
     sources: ['openalex', 'rss'],
     queries: [
       { zh: '睡眠剥夺与昼夜节律实证', en: 'sleep deprivation circadian rhythm randomized trial' },
@@ -324,7 +324,7 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2') {
     ? cand.visualRecipe.recommendedCards
     : getRecommendedCards(cand?.trackId, cand?.narrativeType);
   const c1 = cards[0] || 'demo:ProductCardProgressiveAssemble';
-  const c2 = cards[1] || 'demo:BeforeAfterSliderScrub';
+  const c2 = cards[1] || 'demo:TextColumnConverge';
   const c3 = cards[2] || 'demo:TimelineTravel';
   const hotTitle = String(cand?.hotTrigger?.title || cand?.platformTitles?.shipinhao || cand?.trackName || '本期热点').slice(0, 26);
   const acad = Array.isArray(cand?.academicBackbone) && cand.academicBackbone[0] ? cand.academicBackbone[0] : null;

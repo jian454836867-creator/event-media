@@ -185,7 +185,7 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 镜头映射和分镜确认，再从流水线阶段 4 的最终素材采集继续，不得重复提问或重新设计。
 阶段 2–3 扫 `references/shots/` 各卡 frontmatter 按能量曲线选镜头；阶段 5–7 持续
 对照 `references/aesthetic-rules.md` 自检；阶段 6 读
-`references/sound-design.md` 与 `references/sfx-sourcing.md`，从 Freesound 按需下载 SFX；卡点片全程贴 `references/music-beat-sync.md`。
+`references/sound-design.md` 与 `references/sfx-sourcing.md`，**优先运行 `python3 assets/scripts/sfx-source.py vault` 从本机常驻 CC0 库 `assets/audio/sfx-vault/` 秒取复用**（`get` 自动本地优先命中、缺才联网 Freesound 下载并自动沉淀回本机库）；卡点片全程贴 `references/music-beat-sync.md`。
 
 ### 交付收尾（所有模式共用）
 
@@ -193,7 +193,7 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 
 验收通过前，依次完成：
 1. 生成 8 平台交付包并跑硬校验：`node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（覆盖抖音/小红书/视频号/B站/公众号/今日头条/知乎/YouTube，含标题字数硬上限、B站/YouTube `00:00` 章节时间戳、`公众号/文章.md` 及 `YouTube/subtitles.srt` 同步）；
-2. 运行交付前前置 QA：`node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`（校验字幕/音频清单/交付包并生成素材拼接审查图 `文案/review/clip-sheet.jpg`）；
+2. 运行交付前前置 QA：`node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`（自动识别 `promo` / `investigation` 双模式：校验字幕/音频许可、调查模式前 30 秒 6 条黑名单、开场必须真实视频与模板严禁连续 3 个挨着用、三源视频严格优先级（首选真实查证视频 → 次选大模型生成视频 → 备选免费素材库）及 `素材/asset-coverage.json` 真实搜索与来源留痕、纯阅读时间硬门槛、克制音效拦截，并生成素材拼接审查图 `文案/review/clip-sheet.jpg`）；
 3. 独立终检通过后，执行归档命令（带 `--no-open` 不弹出浏览器）：
 
 ```bash
@@ -260,9 +260,9 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-op
 ## 资产使用方式
 
 - `assets/lib/` 组件 **copy 进新项目**后自由修改（不 import 本库）。
-  清单：PageCam（2.5D 页面相机——一切"真实页面"镜头的地基）、ClipCard（把外部
+  清单：PageCam（2.5D 页面相机——一切"真实页面"镜头的地基）、ShotFrame（零绝对定位 Flex/Grid 正文安全区骨架：single / split-2col / grid-3card / tree-flow，锁死 bottom>=176px 防压字防压线）、CinematicHook（电影级真实视频开场——2–3 段实拍硬切+电影调色+2.35:1 宽银幕拉开+cue 反差大字，专治开场 PPT 感）、ClipCard（把外部
   视频素材 mp4 包成可被镜头卡运镜骨架驱动的"卡片主角"，含 OffthreadVideo
-  交叉淡化循环——素材短于镜头时无缝续播）、DigitRoll、
+  交叉淡化循环——素材短于镜头时无缝续播）、CollageStage（L1 虚化底+透视网格+明暗交替与 L4 暗角/品牌章）、CutoutHero（L2 4px 米白描边实拍抠图与 AI 概念合规标）、TornPaperCard（L3 17 顶点手撕纸边+微倾+胶带+SVG 下划线）、VerticalEmbed（竖屏原片去顶底条居中内嵌+同源模糊压暗打底）、DigitRoll、
   FlashCut、Caption、FlatPanel、VerticalTicker（3D 无限滚动墙）、
   helpers(rand/shake/camera/motion)。FlatPanel 与 helpers/camera 需要
   `three` + `@react-three/fiber` + `@remotion/three` 依赖，其余仅需 remotion。

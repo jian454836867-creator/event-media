@@ -11,7 +11,7 @@
  *   - 完整 CLI 入口：discover / state / feedback / adjacent / recheck
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -179,19 +179,57 @@ export function saveRadarState(state, stateFile = DEFAULT_STATE_FILE) {
   return next;
 }
 
-// 读取 项目输出/<topicId>/选题.json 历史列表（按 createdAt 倒序）
+function hasExportedMp4(topicDir) {
+  const filmDir = join(topicDir, '成片');
+  if (!existsSync(filmDir)) return false;
+  try {
+    return readdirSync(filmDir).some((name) => !name.startsWith('.') && /\.mp4$/i.test(name));
+  } catch {
+    return false;
+  }
+}
+
+function hasDeliveredProject(topicDir) {
+  const delivDir = join(topicDir, '交付');
+  if (!existsSync(delivDir)) return false;
+  try {
+    return readdirSync(delivDir).some((name) => !name.startsWith('.') && existsSync(join(delivDir, name, 'project')));
+  } catch {
+    return false;
+  }
+}
+
+// 读取 项目输出/<topicId>/选题.json 历史列表（按 startedAt / createdAt 倒序，含全链路可追溯数据）
 export function listTopicMetas(wbRoot = DEFAULT_WB_ROOT) {
   const topics = listTopics(wbRoot);
   return topics
     .map((t) => {
       const meta = readJson(join(t.dir, '选题.json')) || {};
       const brief = readJson(join(t.dir, '文案', 'topic-brief.json')) || null;
+      const qaReport = readJson(join(t.dir, '文案', 'review', 'pre-deliver-qa.json')) || null;
+      const trackId = meta.trackId || brief?.trackId || '';
+      const trackName = (trackId && TRACK_MAP[trackId]?.name) || brief?.trackName || '';
+      const conversationId = meta.conversationId || brief?.conversationId || '';
+      const startedAt = meta.startedAt || brief?.startedAt || (conversationId ? meta.createdAt || '' : '');
+      const exported = hasExportedMp4(t.dir);
+      const delivered = !exported && hasDeliveredProject(t.dir);
+      const status = exported
+        ? 'exported'
+        : delivered
+          ? 'delivered'
+          : meta.status === 'in_production' || conversationId
+            ? 'in_production'
+            : 'created';
+
       return {
         id: t.id,
         dir: t.dir,
         title: meta.title || t.title,
         createdAt: meta.createdAt || '',
-        trackId: meta.trackId || brief?.trackId || '',
+        startedAt,
+        status,
+        trackId,
+        trackName,
         narrativeType: meta.narrativeType || brief?.narrativeType || '',
         narrativeLabel: meta.narrativeType && NARRATIVE_MODELS[meta.narrativeType]
           ? NARRATIVE_MODELS[meta.narrativeType].label
@@ -204,12 +242,44 @@ export function listTopicMetas(wbRoot = DEFAULT_WB_ROOT) {
             : [],
         outcome: meta.outcome || 'pending',
         durationTier: meta.durationTier || brief?.durationTier || '',
-        conversationId: meta.conversationId || brief?.conversationId || '',
+        conversationId,
+        uniqueThesis: brief?.uniqueThesis || '',
         viewerTakeaway: brief?.viewerTakeaway || '',
+        openingContrast: brief?.openingContrast || '',
+        platformTitles: brief?.platformTitles && typeof brief.platformTitles === 'object' ? brief.platformTitles : {},
+        factClaims: Array.isArray(brief?.factClaims) ? brief.factClaims : [],
+        academicBackbone: Array.isArray(brief?.academicBackbone) ? brief.academicBackbone : [],
+        hotTrigger: brief?.hotTrigger || null,
+        visualRecipe: brief?.visualRecipe || null,
         hasComplianceLedger: existsSync(join(t.dir, '文案', 'compliance-ledger.md')),
+        artifacts: {
+          hasBrief: Boolean(brief),
+          hasDossier: existsSync(join(t.dir, '文案', 'research-dossier.json')),
+          hasScript: existsSync(join(t.dir, '文案', 'script.json')),
+          hasCoverage: existsSync(join(t.dir, '素材', 'asset-coverage.json')),
+          hasSubtitles: existsSync(join(t.dir, '文案', 'subtitles.srt')),
+          hasDeliverPackage: existsSync(join(t.dir, '交付包', 'package.json')),
+        },
+        qaSummary: qaReport
+          ? {
+              ok: Boolean(qaReport.ok),
+              profile: qaReport.profile || '',
+              blockersCount: Array.isArray(qaReport.blockers) ? qaReport.blockers.length : 0,
+              warningsCount: Array.isArray(qaReport.warnings) ? qaReport.warnings.length : 0,
+              checkedAt: qaReport.checkedAt || '',
+              realMotionRatio:
+                typeof qaReport.checks?.assetCoverage?.realMotionRatio === 'number'
+                  ? qaReport.checks.assetCoverage.realMotionRatio
+                  : null,
+            }
+          : null,
       };
     })
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+    .sort(
+      (a, b) =>
+        String(b.startedAt || b.createdAt).localeCompare(String(a.startedAt || a.createdAt)) ||
+        b.id.localeCompare(a.id),
+    );
 }
 
 export function getRecentNarrativeTypes(wbRoot = DEFAULT_WB_ROOT, limit = 2) {

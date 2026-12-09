@@ -1,6 +1,14 @@
 import { join, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+function safeRealPath(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
 import { getTopic, readJson, writeJson } from '../../workbench/scripts/topics.mjs';
 import {
   discoverByKeyword,
@@ -106,12 +114,13 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
     });
 
     // 每个立项选题都单独新开一个专属桌面端会话，从写稿一路做到交付成片库
+    // 对软链 项目输出/ 做 realpathSync 还原，确保新会话拿到的路径落在 Antigravity 工作区内，不触发沙盒外路径受限
     const productionPrompt = buildPromoteResumePrompt({
       topicId: result.topic.id,
       title: result.topic.title,
-      topicDir: result.topic.dir,
+      topicDir: safeRealPath(result.topic.dir),
       durationTier,
-      briefPath: result.files.briefPath,
+      briefPath: safeRealPath(result.files.briefPath),
     });
 
     let agentResumed = { ok: false, conversationId: '', via: 'dedicated-topic-session', reason: undefined };
@@ -130,11 +139,16 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
         });
         const metaPath = join(result.topic.dir, '选题.json');
         const meta = readJson(metaPath) || {};
-        writeJson(metaPath, { ...meta, conversationId: created.conversationId });
+        const startedAt = new Date().toISOString();
+        writeJson(metaPath, { ...meta, conversationId: created.conversationId, status: 'in_production', startedAt });
         const brief = readJson(result.files.briefPath);
         if (brief) {
-          writeJson(result.files.briefPath, { ...brief, conversationId: created.conversationId });
+          writeJson(result.files.briefPath, { ...brief, conversationId: created.conversationId, status: 'in_production', startedAt });
         }
+      } else {
+        const metaPath = join(result.topic.dir, '选题.json');
+        const meta = readJson(metaPath) || {};
+        writeJson(metaPath, { ...meta, status: 'in_production', startedAt: new Date().toISOString() });
       }
       agentResumed = {
         ok: created.ok,
@@ -162,7 +176,7 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
       const prompt = buildManualTopicAgentPrompt({
         topicId: result.topic.id,
         title: result.topic.title,
-        topicDir: result.topic.dir,
+        topicDir: safeRealPath(result.topic.dir),
         durationTier,
       });
       const conv = await createAgentConversation({
@@ -175,7 +189,7 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
       if (conversationId) {
         const metaPath = join(result.topic.dir, '选题.json');
         const meta = readJson(metaPath) || {};
-        writeJson(metaPath, { ...meta, conversationId });
+        writeJson(metaPath, { ...meta, conversationId, status: 'in_production', startedAt: new Date().toISOString() });
       }
     } catch {
       // 桥接未连时仍保留建目录成功
@@ -207,18 +221,20 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
     const meta = readJson(metaPath) || {};
     const briefPath = join(topic.dir, '文案', 'topic-brief.json');
     const durationTier = meta.durationTier || 'T2';
+    const realTopicDir = safeRealPath(topic.dir);
+    const realBriefPath = safeRealPath(briefPath);
     const prompt = existsSync(briefPath)
       ? buildPromoteResumePrompt({
           topicId: topic.id,
           title: topic.title,
-          topicDir: topic.dir,
+          topicDir: realTopicDir,
           durationTier,
-          briefPath,
+          briefPath: realBriefPath,
         })
       : buildManualTopicAgentPrompt({
           topicId: topic.id,
           title: topic.title,
-          topicDir: topic.dir,
+          topicDir: realTopicDir,
           durationTier,
         });
 
@@ -228,15 +244,18 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
       tags: ['topic-radar', topic.id, durationTier],
       model: 'pro',
     });
+    const startedAt = new Date().toISOString();
     if (created.conversationId) {
       await renameAgentConversation(created.conversationId, {
         title: `${topic.id} · ${topic.title}`,
         tags: ['topic-radar', topic.id, durationTier],
         pinned: true,
       });
-      writeJson(metaPath, { ...meta, conversationId: created.conversationId });
+      writeJson(metaPath, { ...meta, conversationId: created.conversationId, status: 'in_production', startedAt });
       const brief = readJson(briefPath);
-      if (brief) writeJson(briefPath, { ...brief, conversationId: created.conversationId });
+      if (brief) writeJson(briefPath, { ...brief, conversationId: created.conversationId, status: 'in_production', startedAt });
+    } else {
+      writeJson(metaPath, { ...meta, status: 'in_production', startedAt });
     }
     return {
       ok: created.ok,

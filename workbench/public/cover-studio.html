@@ -192,8 +192,11 @@
   }
   .line-item.selected { border-color: var(--accent); }
   .line-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); }
-  .line-controls { display: grid; grid-template-columns: 1fr 44px 56px 56px; gap: 5px; align-items: center; }
-  .line-controls input[type="color"] { width: 100%; height: 28px; border: 1px solid var(--border); border-radius: 6px; background: transparent; padding: 1px; cursor: pointer; }
+  .line-controls { display: grid; grid-template-columns: minmax(0, 1fr) 30px 46px 46px; gap: 4px; align-items: center; }
+  .line-controls > * { min-width: 0; box-sizing: border-box; }
+  .line-controls input[type="range"] { width: 100%; min-width: 0; margin: 0; }
+  .line-controls input[type="color"] { width: 30px; height: 26px; border: 1px solid var(--border); border-radius: 5px; background: transparent; padding: 1px; cursor: pointer; }
+  .line-controls input[type="number"] { width: 100%; min-width: 0; padding: 3px 4px; font-size: 11px; text-align: center; }
   .prompt-box {
     background: #10131c; border: 1px solid var(--border); border-radius: 8px; padding: 8px;
     font-size: 12px; color: #c7d1e4; line-height: 1.5; white-space: pre-wrap;
@@ -223,7 +226,7 @@
     <input type="file" id="importJsonInput" accept=".json" class="hidden" />
     <button id="btnImportJson" title="导入 package.json 到当前选题交付包">导入 JSON</button>
     <button id="btnReveal" title="在访达/文件管理器打开当前平台交付包目录">打开交付包目录</button>
-    <button id="btnSavePlatform" class="primary">保存到交付包</button>
+    <button id="btnSavePlatform" class="primary" disabled title="请先依次完成全部 8 个平台的封面「保存」后解锁">保存到交付包 (0/8)</button>
   </header>
 
   <div class="main">
@@ -234,10 +237,17 @@
         <span id="savedCount">0/8</span>
       </div>
       <div id="platformList"></div>
-      <div class="card" style="margin-top:6px;">
-        <div class="section-title" style="margin:0;">底图复用</div>
-        <select id="reuseSourceSelect"></select>
-        <button id="btnReuseBase" class="sm">复用该平台底图到当前平台</button>
+      <div class="card" style="margin-top:8px;">
+        <div class="section-title" style="margin:0;">
+          <span>视觉预设风格</span>
+          <button id="btnSaveCustomPreset" class="sm" title="将当前画幅的 5 行排版位置、字体、字号、颜色与装饰存为可复用预设">+ 保存当前板式预设</button>
+        </div>
+        <div id="presetRow" class="preset-row"></div>
+        <div id="customPresetsBox" style="margin-top:6px;"></div>
+        <div class="slider-box" style="margin-top:4px;">
+          <label><span>全局字号缩放</span><span id="valTextScale">100%</span></label>
+          <input type="range" id="textScale" min="0.6" max="1.6" step="0.02" value="1" />
+        </div>
       </div>
     </aside>
 
@@ -246,8 +256,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="canvas">封面画布与导出</button>
         <button class="tab-btn" data-tab="copy">发布文案 / 公众号文章 / 章节</button>
-        <div class="spacer"></div>
-        <span id="activePlatHint" style="color:var(--muted);font-size:12px;"></span>
+        <button class="tab-btn" data-tab="prompts">生图提示词</button>
       </div>
 
       <!-- Tab 1: Canvas -->
@@ -258,17 +267,11 @@
             <button class="ratio-btn" data-ratio="9:16">9:16 竖屏</button>
             <button class="ratio-btn" data-ratio="16:9">16:9 横屏</button>
           </div>
-          <div class="export-checks" title="点击「保存到交付包」时同时渲染并落盘的封面比例">
-            <span style="color:var(--muted);">落盘比例:</span>
-            <label><input type="checkbox" class="exp-ratio" value="3:4" /> 3:4</label>
-            <label><input type="checkbox" class="exp-ratio" value="9:16" /> 9:16</label>
-            <label><input type="checkbox" class="exp-ratio" value="16:9" /> 16:9</label>
-          </div>
           <input type="file" id="baseImgInput" accept="image/*" class="hidden" />
           <button id="btnUploadImg" class="sm">上传底图</button>
           <button id="btnClearImg" class="sm">清除底图</button>
           <button id="btnToggleSafe" class="sm">安全框: 关</button>
-          <button id="btnDownloadPng" class="sm">本地下载 PNG</button>
+          <button id="btnStagePlatform" class="sm primary" title="将当前平台封面与文案关联到该平台交付包（全部 8 平台保存后解锁右上角「保存到交付包」）">保存</button>
         </div>
 
         <div id="canvasStage" class="canvas-stage">
@@ -393,37 +396,26 @@
           </div>
         </div>
       </div>
-    </section>
-
-    <!-- Right Panel: Visual Presets + 5-Line Text + AI Prompts -->
-    <aside class="right">
-      <div class="card">
-        <div class="section-title" style="margin:0;">
-          <span>视觉预设风格</span>
-          <button id="btnSaveCustomPreset" class="sm" title="将当前画幅的 5 行排版位置、字体、字号、颜色与装饰存为可复用预设">+ 保存当前板式预设</button>
-        </div>
-        <div id="presetRow" class="preset-row"></div>
-        <div id="customPresetsBox" style="margin-top:6px;"></div>
-        <div class="slider-box" style="margin-top:4px;">
-          <label><span>全局字号缩放</span><span id="valTextScale">100%</span></label>
-          <input type="range" id="textScale" min="0.6" max="1.6" step="0.02" value="1" />
+      <!-- Tab 3: AI Image Prompts -->
+      <div id="tabPrompts" class="tab-body hidden" style="overflow-y:auto;">
+        <div class="card">
+          <div class="section-title" style="margin:0;">
+            <span>AI 底图提示词（3 风格 × 3 板式）</span>
+          </div>
+          <div id="promptStyleRow" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0;"></div>
+          <div id="promptsContainer" style="display:flex;flex-direction:column;gap:10px;"></div>
         </div>
       </div>
+    </section>
 
+    <!-- Right Panel: 5-Line Text -->
+    <aside class="right">
       <div class="card">
         <div class="section-title" style="margin:0;">
           <span>5 行封面文字精细排版</span>
           <button id="btnResetLayout" class="sm">重置位置</button>
         </div>
         <div id="linesEditor"></div>
-      </div>
-
-      <div class="card">
-        <div class="section-title" style="margin:0;">
-          <span>AI 底图提示词（3 风格 × 3 板式）</span>
-        </div>
-        <div id="promptStyleRow" style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:8px 0;"></div>
-        <div id="promptsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
     </aside>
   </div>
@@ -546,6 +538,8 @@
   let activePromptStyle = 'cinema';
   let dragState = null;
   let lastHitBoxes = {};
+  let stagedPlatforms = {};
+  let committingAll = false;
 
   const RATIO_KEYS = ['3:4', '9:16', '16:9'];
   const CUSTOM_PRESETS_KEY = 'wb-cover-custom-presets-v1';
@@ -702,6 +696,22 @@
     });
   }
 
+  function renderTopicSelect() {
+    const sel = $('topicSelect');
+    if (topics.length === 0) {
+      sel.innerHTML = '<option value="">全部选题已完成封面落盘</option>';
+      sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    sel.innerHTML = topics
+      .map((t) => `<option value="${t.id}" ${t.id === activeTopicId ? 'selected' : ''}>${t.id} · ${escapeHtml(t.title)}</option>`)
+      .join('');
+    if (activeTopicId && topics.some((t) => t.id === activeTopicId)) {
+      sel.value = activeTopicId;
+    }
+  }
+
   async function fetchTopics() {
     const res = await fetch('/api/cover-studio/topics');
     const data = await res.json();
@@ -711,19 +721,26 @@
     const queryTopic = params.get('topicId');
     activeTopicId = (queryTopic && topics.some((t) => t.id === queryTopic))
       ? queryTopic
-      : (data.activeTopicId || topics[0]?.id || '');
+      : (data.activeTopicId && topics.some((t) => t.id === data.activeTopicId))
+        ? data.activeTopicId
+        : (topics[0]?.id || '');
 
-    const sel = $('topicSelect');
-    sel.innerHTML = topics.map((t) =>
-      `<option value="${t.id}" ${t.id === activeTopicId ? 'selected' : ''}>${t.id} · ${t.title}</option>`
-    ).join('');
+    renderTopicSelect();
 
-    if (activeTopicId) await loadTopic(activeTopicId);
+    if (activeTopicId) {
+      await loadTopic(activeTopicId);
+    } else {
+      const badge = $('topicBadge');
+      badge.textContent = '暂无待做封面选题';
+      badge.className = 'status-pill ok';
+      renderPlatformList();
+    }
   }
 
   async function loadTopic(topicId) {
     activeTopicId = topicId;
     Object.keys(runtime).forEach((k) => delete runtime[k]);
+    stagedPlatforms = {};
     const res = await fetch(`/api/cover-studio/package?topicId=${encodeURIComponent(topicId)}`);
     const data = await res.json();
     if (!res.ok) { toast(data.error || '加载选题失败', 'err'); return; }
@@ -739,17 +756,33 @@
     selectPlatform(activePlatformId);
   }
 
+  function syncCommitButton() {
+    const btn = $('btnSavePlatform');
+    if (!btn) return;
+    const total = platforms.length || 8;
+    const stagedCnt = platforms.filter((spec) => Boolean(stagedPlatforms[spec.id])).length;
+    if (committingAll) return;
+    const ready = total > 0 && stagedCnt >= total;
+    btn.disabled = !ready;
+    btn.textContent = `保存到交付包 (${stagedCnt}/${total})`;
+    btn.title = ready
+      ? '全部平台封面已就绪，点击一次性写入各自交付包目录'
+      : `请先依次完成全部 ${total} 个平台的封面「保存」后解锁（当前 ${stagedCnt}/${total}）`;
+  }
+
   function renderPlatformList() {
     const list = $('platformList');
-    let savedCnt = 0;
+    let readyCnt = 0;
     list.innerHTML = platforms.map((spec) => {
       const p = pkgData?.platforms?.[spec.id] || {};
-      if (p._saved) savedCnt++;
+      const isStaged = Boolean(stagedPlatforms[spec.id]);
+      if (isStaged) readyCnt++;
       const badges = [
         `<span class="badge">${spec.defaultRatios.join(' / ')}</span>`,
         `<span class="badge">≤${spec.titleMax}字</span>`,
       ];
-      if (p._saved) badges.push('<span class="badge saved">已落盘</span>');
+      if (isStaged) badges.push('<span class="badge saved">已保存待落盘</span>');
+      else if (p._saved) badges.push('<span class="badge saved">已落盘</span>');
       if (spec.needArticle) badges.push('<span class="badge special">含长文</span>');
       if (spec.id === 'youtube' && p.subtitleUrl) badges.push('<span class="badge saved">含 SRT</span>');
       if (spec.needChapters) badges.push('<span class="badge special">含章节</span>');
@@ -762,17 +795,12 @@
         </div>
       `;
     }).join('');
-    $('savedCount').textContent = `${savedCnt}/${platforms.length}`;
+    $('savedCount').textContent = `${readyCnt}/${platforms.length}`;
+    syncCommitButton();
 
     list.querySelectorAll('.plat-card').forEach((el) => {
       el.addEventListener('click', () => selectPlatform(el.dataset.plat));
     });
-
-    const reuseSel = $('reuseSourceSelect');
-    reuseSel.innerHTML = platforms
-      .filter((p) => p.id !== activePlatformId)
-      .map((p) => `<option value="${p.id}">${p.name}</option>`)
-      .join('');
   }
 
   function selectPlatform(platId) {
@@ -781,7 +809,6 @@
     const st = ensureRuntime(platId);
     const pData = pkgData?.platforms?.[platId] || {};
 
-    $('activePlatHint').textContent = `${spec.name} · 默认 ${spec.defaultRatios.join(' + ')} · 标题硬上限 ${spec.titleMax} 字`;
     renderPlatformList();
     syncCanvasControls(st);
     syncCopyForm(spec, pData);
@@ -795,9 +822,6 @@
     const rs = activeRatioState(st);
     document.querySelectorAll('.ratio-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.ratio === st.ratio);
-    });
-    document.querySelectorAll('.exp-ratio').forEach((cb) => {
-      cb.checked = st.exportRatios.includes(cb.value);
     });
     $('imgZoom').value = rs.img.zoom;
     $('valZoom').textContent = `${Math.round(rs.img.zoom * 100)}%`;
@@ -853,7 +877,9 @@
     const tc = $('titleCounter');
     tc.textContent = `${titleLen} / ${spec.titleMax}`;
     tc.classList.toggle('over', titleLen > spec.titleMax);
-    $('btnSavePlatform').disabled = titleLen > spec.titleMax;
+    const stageBtn = $('btnStagePlatform');
+    if (stageBtn) stageBtn.disabled = titleLen > spec.titleMax;
+    syncCommitButton();
 
     if (spec.needArticle) {
       const sumLen = $('fieldSummary').value.trim().length;
@@ -1312,7 +1338,8 @@
     return info;
   }
 
-  async function saveCurrentPlatform() {
+  function stageCurrentPlatform() {
+    if (!activeTopicId) { toast('请先选择选题', 'err'); return; }
     const spec = getSpec(activePlatformId);
     const st = ensureRuntime(activePlatformId);
     const info = collectPublishInfo();
@@ -1321,70 +1348,123 @@
       return;
     }
 
+    const ratiosToExport = [...new Set([...(spec.defaultRatios || []), st.ratio])].filter((r) => Boolean(RATIOS[r]));
+    const covers = [];
+    for (const r of ratiosToExport) {
+      const dim = RATIOS[r];
+      const off = document.createElement('canvas');
+      off.width = dim.w;
+      off.height = dim.h;
+      renderToContext(off.getContext('2d'), dim.w, dim.h, st, r, false);
+      covers.push({ ratio: r, dataUrl: off.toDataURL('image/png') });
+    }
+
+    const baseImages = {};
+    for (const [r, entry] of Object.entries(st.baseImages)) {
+      if (entry.dataUrl) baseImages[r] = entry.dataUrl;
+    }
+
+    const curRs = activeRatioState(st);
+    const stateToSave = {
+      ratio: st.ratio,
+      exportRatios: ratiosToExport,
+      presetId: curRs.presetId,
+      textScale: curRs.textScale,
+      img: curRs.img,
+      lines: curRs.lines,
+      byRatio: JSON.parse(JSON.stringify(st.byRatio)),
+      savedAt: Date.now(),
+    };
+
+    stagedPlatforms[activePlatformId] = {
+      platformId: activePlatformId,
+      spec,
+      publishInfo: info,
+      disclaimer: $('fieldDisclaimer').value.trim(),
+      covers,
+      baseImages,
+      state: stateToSave,
+    };
+
+    saveLocalDraft();
+    renderPlatformList();
+    const stagedCnt = platforms.filter((p) => Boolean(stagedPlatforms[p.id])).length;
+    if (stagedCnt >= platforms.length) {
+      toast(`已保存 ${spec.name}（${stagedCnt}/${platforms.length}），右上角「保存到交付包」已解锁！`);
+    } else {
+      toast(`已保存 ${spec.name} → 关联至 交付包/${spec.dir}/（进度 ${stagedCnt}/${platforms.length}）`);
+    }
+  }
+
+  async function commitAllStagedPlatforms() {
+    if (!activeTopicId) { toast('请先选择选题', 'err'); return; }
+    const total = platforms.length;
+    const missing = platforms.filter((spec) => !stagedPlatforms[spec.id]);
+    if (missing.length > 0) {
+      toast(`还有 ${missing.length} 个平台未点击「保存」：${missing.map((m) => m.name).join('、')}`, 'err');
+      return;
+    }
+
     const btn = $('btnSavePlatform');
+    committingAll = true;
     btn.disabled = true;
-    btn.textContent = '落盘中…';
     try {
-      const covers = [];
-      const ratiosToExport = st.exportRatios.length ? st.exportRatios : [st.ratio];
-      for (const r of ratiosToExport) {
-        const dim = RATIOS[r];
-        if (!dim) continue;
-        const off = document.createElement('canvas');
-        off.width = dim.w;
-        off.height = dim.h;
-        renderToContext(off.getContext('2d'), dim.w, dim.h, st, r, false);
-        covers.push({ ratio: r, dataUrl: off.toDataURL('image/png') });
+      let done = 0;
+      for (const spec of platforms) {
+        const entry = stagedPlatforms[spec.id];
+        btn.textContent = `写入中 (${done + 1}/${total})…`;
+        const res = await fetch('/api/cover-studio/save-platform', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            topicId: activeTopicId,
+            platformId: entry.platformId,
+            publishInfo: entry.publishInfo,
+            disclaimer: entry.disclaimer,
+            covers: entry.covers,
+            baseImages: entry.baseImages,
+            state: entry.state,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(`${spec.name} 写入失败：${data.error || '未知错误'}`);
+
+        pkgData.disclaimer = entry.disclaimer;
+        pkgData.platforms[spec.id] = {
+          ...pkgData.platforms[spec.id],
+          ...entry.publishInfo,
+          _saved: true,
+          _state: entry.state,
+        };
+        done += 1;
       }
 
-      const baseImages = {};
-      for (const [r, entry] of Object.entries(st.baseImages)) {
-        if (entry.dataUrl) baseImages[r] = entry.dataUrl;
+      const finishedId = activeTopicId;
+      stagedPlatforms = {};
+      committingAll = false;
+
+      // 8 平台全部落盘后，将已完成的选题从顶部选题列表原地移除
+      topics = topics.filter((t) => t.id !== finishedId);
+      const nextTopicId = topics[0]?.id || '';
+      activeTopicId = nextTopicId;
+      renderTopicSelect();
+
+      toast(`全部 ${total} 个平台封面已落盘，已将 ${finishedId} 移出待办选题列表！`);
+
+      if (nextTopicId) {
+        await loadTopic(nextTopicId);
+      } else {
+        Object.keys(runtime).forEach((k) => delete runtime[k]);
+        pkgData = null;
+        const badge = $('topicBadge');
+        badge.textContent = '全部选题已完成';
+        badge.className = 'status-pill ok';
+        renderPlatformList();
       }
-
-      const curRs = activeRatioState(st);
-      const stateToSave = {
-        ratio: st.ratio,
-        exportRatios: st.exportRatios,
-        presetId: curRs.presetId,
-        textScale: curRs.textScale,
-        img: curRs.img,
-        lines: curRs.lines,
-        byRatio: JSON.parse(JSON.stringify(st.byRatio)),
-        savedAt: Date.now(),
-      };
-
-      const res = await fetch('/api/cover-studio/save-platform', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicId: activeTopicId,
-          platformId: activePlatformId,
-          publishInfo: info,
-          disclaimer: $('fieldDisclaimer').value.trim(),
-          covers,
-          baseImages,
-          state: stateToSave,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '保存失败');
-
-      // Update local cache
-      pkgData.disclaimer = $('fieldDisclaimer').value.trim();
-      pkgData.platforms[activePlatformId] = {
-        ...pkgData.platforms[activePlatformId],
-        ...info,
-        _saved: true,
-        _state: stateToSave,
-      };
-      renderPlatformList();
-      toast(`已保存 ${spec.name}（${data.writtenFiles.join('、')}）`);
     } catch (err) {
+      committingAll = false;
+      syncCommitButton();
       toast(err.message || String(err), 'err');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '保存到交付包';
     }
   }
 
@@ -1408,6 +1488,7 @@
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
       $('tabCanvas').classList.toggle('hidden', btn.dataset.tab !== 'canvas');
       $('tabCopy').classList.toggle('hidden', btn.dataset.tab !== 'copy');
+      $('tabPrompts').classList.toggle('hidden', btn.dataset.tab !== 'prompts');
     });
   });
 
@@ -1423,13 +1504,6 @@
       const spec = getSpec(activePlatformId);
       const pData = (pkgData && pkgData.platforms && pkgData.platforms[activePlatformId]) || {};
       if (spec) renderPrompts(pData, spec);
-    });
-  });
-
-  document.querySelectorAll('.exp-ratio').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      const st = ensureRuntime(activePlatformId);
-      st.exportRatios = Array.from(document.querySelectorAll('.exp-ratio:checked')).map((x) => x.value);
     });
   });
 
@@ -1453,38 +1527,7 @@
     renderCanvas();
   });
 
-  $('btnDownloadPng').addEventListener('click', async () => {
-    const st = ensureRuntime(activePlatformId);
-    const spec = getSpec(activePlatformId);
-    if (!activeTopicId || !spec) {
-      toast('请先选择选题', 'err');
-      return;
-    }
-    const prev = showSafeArea;
-    showSafeArea = false;
-    renderCanvas();
-    const dataUrl = canvas.toDataURL('image/png');
-    showSafeArea = prev;
-    renderCanvas();
-    try {
-      const res = await fetch('/api/cover-studio/save-png', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicId: activeTopicId,
-          platformId: activePlatformId,
-          ratio: st.ratio,
-          dataUrl,
-        }),
-      });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.error || '保存失败');
-      saveLocalDraft();
-      toast(`已保存到交付包：${spec.dir}/${result.filename}`);
-    } catch (err) {
-      toast(err.message || '保存 PNG 失败', 'err');
-    }
-  });
+  $('btnStagePlatform').addEventListener('click', stageCurrentPlatform);
 
   // Drag & drop base image
   const stage = $('canvasStage');
@@ -1658,17 +1701,6 @@
     renderCanvas();
   });
 
-  $('btnReuseBase').addEventListener('click', () => {
-    const srcId = $('reuseSourceSelect').value;
-    const src = ensureRuntime(srcId);
-    const dst = ensureRuntime(activePlatformId);
-    const entry = src.baseImages[dst.ratio] || Object.values(src.baseImages)[0];
-    if (!entry) { toast('源平台暂无可复用的底图', 'err'); return; }
-    dst.baseImages[dst.ratio] = { ...entry };
-    renderCanvas();
-    toast(`已复用 ${getSpec(srcId).name} 的底图`);
-  });
-
   // Live counters
   $('fieldTitle').addEventListener('input', updateCounters);
   $('fieldSummary').addEventListener('input', updateCounters);
@@ -1729,7 +1761,7 @@
     });
   });
 
-  $('btnSavePlatform').addEventListener('click', saveCurrentPlatform);
+  $('btnSavePlatform').addEventListener('click', commitAllStagedPlatforms);
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => { if (pkgData) renderCanvas(); });

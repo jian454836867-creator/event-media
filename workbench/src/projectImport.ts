@@ -134,11 +134,11 @@ export const buildProjectFromManifest = (m: WorkbenchManifest = MANIFEST!): Proj
 
   return {
     ...(m.themes ? {themeId: m.defaultTheme ?? m.themes[0]?.id} : {}),
-    name: m.name,
-    fps: m.fps,
-    width: m.width,
-    height: m.height,
-    background: m.background,
+    name: m.name || (m as { title?: string }).title || "未命名成片",
+    fps: Number.isFinite(m.fps) && m.fps > 0 ? m.fps : 30,
+    width: Number.isFinite(m.width) && m.width > 0 ? m.width : 1920,
+    height: Number.isFinite(m.height) && m.height > 0 ? m.height : 1080,
+    background: m.background || "#0A0C10",
     source: manifestKey(m),
     tracks,
   };

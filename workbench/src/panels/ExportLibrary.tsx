@@ -146,7 +146,24 @@ export function ExportLibrary() {
     return detail ? `${translated}：${detail}` : translated;
   };
 
-  const selectedCount = selected.filter((id) => library.saved.some((item) => item.topicId === id)).length;
+  const activeTopicIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (library.batch?.running) {
+      for (const job of library.batch.jobs ?? []) {
+        if (job.topicId && (job.status === "queued" || job.status === "running")) {
+          ids.add(job.topicId);
+        }
+      }
+    }
+    return ids;
+  }, [library.batch]);
+
+  const pendingSaved = useMemo(
+    () => library.saved.filter((item) => !activeTopicIds.has(item.topicId)),
+    [library.saved, activeTopicIds],
+  );
+
+  const selectedCount = selected.filter((id) => pendingSaved.some((item) => item.topicId === id)).length;
   const formatDate = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
 
   // 按选题合并导出记录，且最多只展示最近 3 期
@@ -218,11 +235,11 @@ export function ExportLibrary() {
             {error || notice}
           </p>
         )}
-        {library.saved.length === 0 ? <p className="dim">{t("exportLibrary.empty")}</p> : (
+        {pendingSaved.length === 0 ? (!running && <p className="dim">{t("exportLibrary.empty")}</p>) : (
           <>
             <p className="dim">{t("exportLibrary.order")}</p>
             <ul className="export-library-list">
-              {library.saved.map((item) => {
+              {pendingSaved.map((item) => {
                 const position = selected.indexOf(item.topicId);
                 return (
                   <li key={item.topicId}>

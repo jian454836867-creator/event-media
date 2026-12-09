@@ -13,7 +13,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mediaToolEnv } from '../narration/audio-assets.mjs';
-import { validatePublishPackage } from '../../workbench/scripts/cover-package.mjs';
+import {
+  checkOpeningBlacklist,
+  resolveProjectProfile,
+  validateAssetCoverage,
+  validateInvestigationSfx,
+  validateReadingBudgets,
+} from '../shared/investigation-rules.mjs';
 
 const MEDIA_EXT = /\.(png|jpe?g|webp|mp4|mov|mkv|webm)$/i;
 const VIDEO_EXT = /\.(mp4|mov|mkv|webm)$/i;
@@ -93,10 +99,53 @@ export function buildClipSheet(topicDir, outPath) {
   }
 }
 
-export function runPreDeliverQa(topicDir) {
+function readJsonSafe(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function extractOpeningScriptText(scriptJson) {
+  if (!scriptJson || typeof scriptJson !== 'object') return '';
+  const segs = Array.isArray(scriptJson.segments)
+    ? scriptJson.segments
+    : Array.isArray(scriptJson.shots)
+      ? scriptJson.shots
+      : Array.isArray(scriptJson)
+        ? scriptJson
+        : [];
+  if (segs.length === 0) return '';
+  // 取前 30 秒口播（约前 150 字或首段 S01）做前 30 秒黑名单硬检
+  let acc = '';
+  for (let i = 0; i < segs.length; i += 1) {
+    const s = segs[i] || {};
+    const txt = String(s.display_text || s.tts_text || s.text || s.narration || '').trim();
+    if (!txt) continue;
+    acc += (acc ? ' ' : '') + txt;
+    if (acc.length >= 160 || i >= 2) break;
+  }
+  return acc;
+}
+
+export function runPreDeliverQa(topicDir, options = {}) {
   const blockers = [];
   const warnings = [];
   const checks = {};
+
+  const meta = readJsonSafe(path.join(topicDir, 'meta.json')) || {};
+  const brief = readJsonSafe(path.join(topicDir, '文案', 'topic-brief.json')) || readJsonSafe(path.join(topicDir, 'topic-brief.json'));
+  const coveragePath = path.join(topicDir, '素材', 'asset-coverage.json');
+  const coverage = readJsonSafe(coveragePath);
+  const durationTier = options.durationTier || coverage?.durationTier || meta.durationTier || brief?.durationTier || '';
+  const profile = resolveProjectProfile({
+    profile: options.profile || coverage?.profile || meta.profile || brief?.profile,
+    durationTier,
+    hasTopicBrief: Boolean(brief),
+  });
+  checks.profile = { mode: profile, durationTier: durationTier || 'unspecified' };
 
   // 1) Narration & subtitle bounds check
   const narPath = path.join(topicDir, '工程', 'src', 'narration.generated.json');
@@ -114,20 +163,89 @@ export function runPreDeliverQa(topicDir) {
     warnings.push('未检测到 工程/src/narration.generated.json（如为无旁白纯动效片可忽略）');
   }
 
-  // 2) SFX license manifest check
+  // 2) Opening 30s blacklist check on 文案/script.json (Investigation Profile)
+  const scriptPath = path.join(topicDir, '文案', 'script.json');
+  const scriptJson = readJsonSafe(scriptPath);
+  if (scriptJson && profile === 'investigation') {
+    const openingText = extractOpeningScriptText(scriptJson);
+    const bl = checkOpeningBlacklist(openingText);
+    if (!bl.ok) {
+      for (const hit of bl.hits) {
+        blockers.push(`开场 30 秒命中黑名单 [${hit.id}]：${hit.label}（命中文本：「${hit.match}」）`);
+      }
+    }
+    checks.openingBlacklist = { checkedChars: openingText.length, ok: bl.ok, hits: bl.hits };
+  }
+
+  // 3) Asset coverage & strict real-motion ratio check (素材/asset-coverage.json)
+  if (coverage) {
+    const covRes = validateAssetCoverage(coverage, { profile, durationTier });
+    blockers.push(...covRes.blockers);
+    warnings.push(...covRes.warnings);
+    checks.assetCoverage = {
+      ok: covRes.ok,
+      realMotionSec: covRes.realMotionSec,
+      totalDurationSec: covRes.totalDurationSec,
+      realMotionRatio: covRes.realMotionRatio,
+      segmentCount: covRes.segmentCount,
+      gapCount: covRes.gaps.length,
+    };
+  } else if (profile === 'investigation' && (durationTier === 'T3' || durationTier === 'T4')) {
+    warnings.push('深度调查长片未提供 素材/asset-coverage.json（建议写完稿即建逐段素材覆盖表并核算真实动态占比 ≥ 50%）');
+  }
+
+  // 4) Pure reading time budget check (文案/reading-budget.json or asset-coverage.json#readingBudgets)
+  const readingBudgetJson = readJsonSafe(path.join(topicDir, '文案', 'reading-budget.json'));
+  const readingItems = Array.isArray(readingBudgetJson?.items)
+    ? readingBudgetJson.items
+    : Array.isArray(readingBudgetJson)
+      ? readingBudgetJson
+      : Array.isArray(coverage?.readingBudgets)
+        ? coverage.readingBudgets
+        : [];
+  if (readingItems.length > 0) {
+    const rbRes = validateReadingBudgets(readingItems, { profile });
+    blockers.push(...rbRes.blockers);
+    warnings.push(...rbRes.warnings);
+    checks.readingBudget = { ok: rbRes.ok, count: rbRes.count };
+  }
+
+  // 5) SFX license manifest & Investigation SFX restraint check
   const sfxManifestPath = path.join(topicDir, '工程', 'public', 'audio', 'sfx', 'audio-manifest.json');
   if (fs.existsSync(sfxManifestPath)) {
     const raw = JSON.parse(fs.readFileSync(sfxManifestPath, 'utf8'));
     const assets = Array.isArray(raw.assets) ? raw.assets : Object.values(raw.assets || {});
     const badLic = assets.filter((a) => !a?.license || /by-nc|sampling|unknown/i.test(String(a.license)));
     if (badLic.length > 0) blockers.push(`SFX 存在不合规许可：${badLic.map((a) => a.file || a.id).join(', ')}`);
-    checks.sfx = { count: assets.length, badLicenses: badLic.length };
+    const sfxRestraint = validateInvestigationSfx(assets, { profile });
+    blockers.push(...sfxRestraint.blockers);
+    warnings.push(...sfxRestraint.warnings);
+    checks.sfx = {
+      count: assets.length,
+      badLicenses: badLic.length,
+      investigationRestraintOk: sfxRestraint.ok,
+    };
   }
 
-  // 3) 封面与发布包由用户在工作台手动制作，交付前 QA 不再做封面/发布包阻塞核验
+  // 6) workbench.ts BGM 轨同步门禁（防止 Main.tsx 配了 BGM 但工作台导出丢失 BGM）
+  const bgmDir = path.join(topicDir, '工程', 'public', 'audio', 'bgm');
+  const wbManifestPath = path.join(topicDir, '工程', 'src', 'workbench.ts');
+  if (fs.existsSync(bgmDir) && fs.existsSync(wbManifestPath)) {
+    const bgmFiles = fs.readdirSync(bgmDir).filter((n) => !n.startsWith('.') && /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(n));
+    if (bgmFiles.length > 0) {
+      const wbCode = fs.readFileSync(wbManifestPath, 'utf8');
+      const hasBgmTrack = /\bbgm\s*:\s*\[/.test(wbCode) || /\bbgm\s*:\s*[A-Za-z_$]/.test(wbCode);
+      if (!hasBgmTrack) {
+        blockers.push(`工程存在 BGM 文件（${bgmFiles[0]}），但 工程/src/workbench.ts 漏配 bgm 轨（工作台导出将丢失 BGM）`);
+      }
+      checks.workbenchBgm = { bgmFiles: bgmFiles.length, hasBgmTrack };
+    }
+  }
+
+  // 7) 封面与发布包由用户在工作台手动制作，交付前 QA 不再做封面/发布包阻塞核验
   checks.publishPackage = { skipped: true, reason: '封面由用户手动制作，取消流水线封面核验环节' };
 
-  // 4) Clip contact sheet
+  // 8) Clip contact sheet
   const reviewDir = path.join(topicDir, '文案', 'review');
   fs.mkdirSync(reviewDir, { recursive: true });
   const sheet = buildClipSheet(topicDir, path.join(reviewDir, 'clip-sheet.jpg'));
@@ -135,6 +253,7 @@ export function runPreDeliverQa(topicDir) {
 
   const report = {
     ok: blockers.length === 0,
+    profile,
     topicDir,
     checkedAt: new Date().toISOString(),
     blockers,

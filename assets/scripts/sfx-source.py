@@ -30,6 +30,7 @@ MANIFEST = "audio-manifest.json"
 CREDITS = "FREESOUND-CREDITS.md"
 MAX_BYTES = 32 * 1024 * 1024
 VOID = set("area base br col embed hr img input link meta param source track wbr".split())
+DEFAULT_VAULT = Path(os.environ.get("EVENT_MEDIA_SFX_VAULT") or (Path(__file__).resolve().parent.parent / "audio" / "sfx-vault"))
 
 
 class Node:
@@ -307,15 +308,76 @@ def write_credits(out, rows):
     (out / CREDITS).write_text("\n".join(lines), encoding="utf-8")
 
 
-def download_one(sid, out, policy, existing):
-    row = detail(sid)  # Refresh the actual license, even when search/cache metadata is stale.
-    check_license(row["license"], policy)
+def load_vault_assets(vault_dir):
+    manifest_path = vault_dir / MANIFEST
+    if not manifest_path.exists():
+        return []
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return data.get("assets", []) if isinstance(data.get("assets"), list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_to_vault(vault_dir, src_file, row):
+    if not vault_dir:
+        return
+    try:
+        vault_dir.mkdir(parents=True, exist_ok=True)
+        vault_file = vault_dir / row["file"]
+        if not vault_file.exists():
+            shutil.copy2(src_file, vault_file)
+        manifest_path = vault_dir / MANIFEST
+        assets = load_vault_assets(vault_dir)
+        clean_row = {k: v for k, v in row.items() if k != "from_vault"}
+        assets = [r for r in assets if r.get("id") != clean_row.get("id")] + [clean_row]
+        write_json(manifest_path, {"version": 1, "assets": assets})
+        write_credits(vault_dir, assets)
+    except OSError:
+        pass
+
+
+def lookup_vault(sid, policy, vault_dir):
+    if not vault_dir:
+        return None, None
+    target_id = f"fs:{sid}"
+    for row in load_vault_assets(vault_dir):
+        if row.get("id") != target_id:
+            continue
+        src = vault_dir / str(row.get("file") or f"fs-{sid}.mp3")
+        if not src.exists():
+            continue
+        if row.get("sha256") and digest(src) != row.get("sha256"):
+            continue
+        check_license(row.get("license"), policy)
+        return src, row
+    return None, None
+
+
+def download_one(sid, out, policy, existing, vault_dir=None):
     dst = out / f"fs-{sid}.mp3"
+    # 优先命中本机常驻 SFX 库（零联网、零重复 ffmpeg 分析、保留完整许可与峰值元数据）
+    if vault_dir and vault_dir.resolve() != out.resolve():
+        vault_src, vault_row = lookup_vault(sid, policy, vault_dir)
+        if vault_src and vault_row:
+            old = next((r for r in existing if r["id"] == vault_row["id"]), None)
+            if dst.exists():
+                if old is None or old.get("file") != dst.name or digest(dst) != old.get("sha256"):
+                    raise ValueError(f"Refusing to overwrite untracked/modified file: {dst}")
+                return {**vault_row, "from_vault": True}
+            shutil.copy2(vault_src, dst)
+            return {**vault_row, "from_vault": True}
+
+    row = detail(sid)  # Refresh the actual license, even when search/cache metadata is stale.
+    require_audio_tools()
+    check_license(row["license"], policy)
     old = next((r for r in existing if r["id"] == row["id"]), None)
     if dst.exists():
         if old is None or old.get("file") != dst.name or digest(dst) != old.get("sha256"):
             raise ValueError(f"Refusing to overwrite untracked/modified file: {dst}")
-        return {**old, **row, "analysis": analyze(dst), "license_checked_at": datetime.now(timezone.utc).isoformat()}
+        updated = {**old, **row, "analysis": analyze(dst), "license_checked_at": datetime.now(timezone.utc).isoformat()}
+        save_to_vault(vault_dir, dst, updated)
+        return updated
     payload, final_url, mime = request(row["preview_url"])
     if urlparse(final_url).hostname != "cdn.freesound.org" or mime not in {"audio/mpeg", "audio/mp3", "application/octet-stream"}:
         raise ValueError("Expected a Freesound MP3 preview, not an HTML error page")
@@ -333,13 +395,45 @@ def download_one(sid, out, policy, existing):
         # Exclusive creation: another process/user's file is never replaced.
         with dst.open("xb") as target:
             target.write(payload)
+        save_to_vault(vault_dir, dst, row)
         return row
     finally:
         tmp_path.unlink(missing_ok=True)
 
 
+def search_vault(args):
+    vault_dir = Path(args.vault_dir).resolve() if getattr(args, "vault_dir", None) else DEFAULT_VAULT
+    assets = load_vault_assets(vault_dir)
+    q = (args.query or "").strip().lower()
+    tokens = [t for t in re.split(r"[\s,，、/+_-]+", q) if t]
+    matched = []
+    for row in assets:
+        if args.license == "cc0" and row.get("license") != "CC0-1.0":
+            continue
+        hay = " ".join([
+            str(row.get("id") or ""),
+            str(row.get("title") or ""),
+            str(row.get("description") or ""),
+            str(row.get("author") or ""),
+            " ".join(row.get("tags") or []),
+            str(row.get("category") or ""),
+        ]).lower()
+        if not tokens or all(tok in hay for tok in tokens):
+            matched.append({
+                "id": row.get("id"),
+                "file": row.get("file"),
+                "title": row.get("title"),
+                "author": row.get("author"),
+                "license": row.get("license"),
+                "duration_seconds": (row.get("analysis") or {}).get("duration_seconds") or row.get("duration_seconds"),
+                "energy_peak_seconds": (row.get("analysis") or {}).get("energy_peak_seconds"),
+                "page_url": row.get("page_url"),
+            })
+    emit({"vault_dir": str(vault_dir), "query": args.query or "", "count": len(matched), "candidates": matched[: args.limit]}, getattr(args, "output", None))
+    return 0
+
+
 def get(args):
-    require_audio_tools()
     ids = list(dict.fromkeys(sound_id(value) for value in args.ids))
     out = Path(args.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -386,9 +480,11 @@ def get_locked(args, ids, out):
         raise ValueError("Unsupported audio manifest; use a separate output directory")
     existing = manifest["assets"]
 
+    vault_dir = None if getattr(args, "no_vault", False) else (Path(args.vault_dir).resolve() if getattr(args, "vault_dir", None) else DEFAULT_VAULT)
+
     def run(sid):
         try:
-            return {"ok": True, "asset": download_one(sid, out, args.license, existing)}
+            return {"ok": True, "asset": download_one(sid, out, args.license, existing, vault_dir=vault_dir)}
         except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
             return {"ok": False, "id": f"fs:{sid}", "error": str(error)}
 
@@ -416,16 +512,26 @@ def main(argv=None):
     find.add_argument("--limit", type=int, default=8)
     find.add_argument("--pages", type=int, choices=range(1, 4), default=1)
     find.add_argument("--output", help="Optional project-local JSON path")
-    fetch = commands.add_parser("get", help="Download IDs, verify licenses/audio, save manifest and credits")
+    fetch = commands.add_parser("get", help="Download IDs (local vault first), verify licenses/audio, save manifest and credits")
     fetch.add_argument("ids", nargs="+")
     fetch.add_argument("--out-dir", required=True, help="Video project's public/audio/sfx directory")
     fetch.add_argument("--license", choices=("cc0", "by"), default="cc0")
     fetch.add_argument("--workers", type=int, choices=range(1, 5), default=3)
+    fetch.add_argument("--vault-dir", help="Override local SFX vault directory")
+    fetch.add_argument("--no-vault", action="store_true", help="Bypass local SFX vault and fetch directly from Freesound")
+    vault_cmd = commands.add_parser("vault", help="Search pre-downloaded local CC0 SFX vault (instant, offline)")
+    vault_cmd.add_argument("query", nargs="?", default="", help="Optional keyword filter")
+    vault_cmd.add_argument("--license", choices=("cc0", "by"), default="cc0")
+    vault_cmd.add_argument("--limit", type=int, default=30)
+    vault_cmd.add_argument("--vault-dir", help="Override local SFX vault directory")
+    vault_cmd.add_argument("--output", help="Optional JSON output path")
     measure = commands.add_parser("analyze", help="Measure decoded audio (10 ms RMS peak; not LUFS/true peak)")
     measure.add_argument("file")
     measure.add_argument("--output")
     args = parser.parse_args(argv)
     try:
+        if args.command == "vault":
+            return search_vault(args)
         if args.command == "search":
             if not 1 <= args.limit <= 45 or not math.isfinite(args.min_duration) or args.min_duration < 0:
                 raise ValueError("Use --limit 1–45 and a nonnegative finite --min-duration")

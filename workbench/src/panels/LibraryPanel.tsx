@@ -304,7 +304,7 @@ export const LibraryPanel: React.FC = () => {
         return next;
       });
       setExtraMedia((prev) => prev.filter((item) => item.file !== m.file));
-      setImportMsg({ text: `已删除本地素材：${m.name}` });
+      setImportMsg(null);
     } catch {
       setImportMsg({ text: `删除失败，请确认工作台服务正常运行`, isError: true });
     }
@@ -314,13 +314,12 @@ export const LibraryPanel: React.FC = () => {
     if (!fileList || fileList.length === 0 || importing) return;
     const files = Array.from(fileList);
     setImporting(true);
-    setImportMsg({ text: `正在导入 0/${files.length}...` });
+    setImportMsg(null);
     const added: MediaItem[] = [];
     const failed: string[] = [];
     try {
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        setImportMsg({ text: `正在导入 ${i + 1}/${files.length}: ${f.name}` });
         const reindex = i === files.length - 1 ? "1" : "0";
         const res = await fetch(`/api/films/import-media?name=${encodeURIComponent(f.name)}&reindex=${reindex}`, {
           method: "POST",
@@ -336,14 +335,7 @@ export const LibraryPanel: React.FC = () => {
       }
       if (added.length > 0) {
         setExtraMedia((prev) => [...prev, ...added]);
-        const hasAudio = added.some((a) => a.kind === "audio");
-        const hasVisual = added.some((a) => a.kind !== "audio");
-        const hint = hasAudio && !hasVisual
-          ? `已导入 ${added.length} 个音频，请到「音效」标签页拖上轨`
-          : hasAudio && hasVisual
-            ? `已导入 ${added.length} 个素材（画面在下方，音频在「音效」标签页）`
-            : `已导入 ${added.length} 个素材，可直接拖到时间轨`;
-        setImportMsg({ text: failed.length ? `${hint}；${failed.length} 个不支持` : hint, isError: failed.length > 0 });
+        setImportMsg(failed.length ? { text: `${failed.length} 个文件格式不支持`, isError: true } : null);
       } else {
         setImportMsg({ text: "导入失败：仅支持常见图片、视频、音频格式", isError: true });
       }

@@ -4,6 +4,28 @@ import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 're
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 /**
+ * 渲染输出音轨固定编码偏移（Remotion 4.0.484 + AAC + 48kHz + MP4 实测：
+ * AAC encoder priming ≈ 2048 samples = 1.280f @ 30fps，浮点运算最后单次取整，见 sound-design.md §4.6）。
+ */
+export const OUTPUT_AUDIO_OFFSET_SEC = 2048 / 48000;
+
+/**
+ * 标准 SFX 钉帧对齐公式（sound-design.md §4.6）：
+ * `Sequence.from = round(目标峰值绝对帧 - 音源峰值滞后帧 - 输出音轨偏移帧)`
+ * 新工程直接调用，避免各项目手抄遗漏偏移补偿或整数提前舍入。
+ */
+export function syncFrame(
+  targetAbsoluteFrame: number,
+  peakOffsetSeconds = 0,
+  fps = 30,
+  outputOffsetSeconds = OUTPUT_AUDIO_OFFSET_SEC,
+): number {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const raw = targetAbsoluteFrame - peakOffsetSeconds * safeFps - outputOffsetSeconds * safeFps;
+  return Math.max(0, Math.round(raw));
+}
+
+/**
  * 语音进度 Hook：在口播念到 `at` 帧后，于 `duration` 帧内从 0 平滑推进到 1。
  * 适合直接驱动柱状图高度、进度条宽度、SVG 描边等任意自定义图形动画。
  */
