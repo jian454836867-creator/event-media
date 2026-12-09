@@ -156,7 +156,14 @@ def _bundle_media(content: dict, draft_dir: str, draft_name: str) -> int:
             if src not in mapping:
                 name = _unique_name(os.path.basename(src), used_keys)
                 used_keys.add(_name_key(name))
-                shutil.copy2(src, os.path.join(res_dir, name))
+                dst_path = os.path.join(res_dir, name)
+                # macOS APFS 同卷优先 clonefile 零字节瞬时克隆（仍为沙盒内独立实体文件），跨卷自动回退 shutil.copy2
+                cloned = False
+                if os.name == "posix" and os.uname().sysname == "Darwin":
+                    r = subprocess.run(["cp", "-c", src, dst_path], capture_output=True)
+                    cloned = (r.returncode == 0)
+                if not cloned:
+                    shutil.copy2(src, dst_path)
                 total_size += os.path.getsize(src)
                 mapping[src] = os.path.join(final_base, name)
             m["path"] = mapping[src]

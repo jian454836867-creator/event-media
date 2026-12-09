@@ -2,6 +2,7 @@
 // 未链接成片工程时自动落到 proj-stub 降级实现；symlinks:false 让符号链接按
 // 虚拟路径解析，裸导入落回本工程 node_modules（避免 react/remotion 双实例）。
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Config } from "@remotion/cli/config";
 
@@ -22,8 +23,15 @@ Config.overrideWebpackConfig((c) => ({
   },
 }));
 
-// 与 template/remotion.config.ts 同口径：png 无损中间帧、ANGLE GL（three/WebGL 镜头要它）、并发 4
-Config.setVideoImageFormat("png");
+// 高吞吐渲染配置：JPEG q=94 消除 4K PNG zlib 磁盘风暴（画质超越 YUV420p 熵上限）、
+// 启用硬件编解码（Apple Silicon VideoToolbox）、按真实核心数释放并发
+const cpuCount = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+const defaultConcurrency = Math.max(4, Math.min(12, cpuCount - 2));
+const envConcurrency = Number(process.env.SHOTCRAFT_RENDER_CONCURRENCY || 0);
+
+Config.setVideoImageFormat("jpeg");
+Config.setJpegQuality(94);
 Config.setOverwriteOutput(true);
 Config.setChromiumOpenGlRenderer("angle");
-Config.setConcurrency(4);
+Config.setHardwareAcceleration("if-possible");
+Config.setConcurrency(envConcurrency > 0 ? envConcurrency : defaultConcurrency);

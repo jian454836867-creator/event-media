@@ -150,9 +150,13 @@ def api_get(api_key: str, path: str, params: dict | None = None) -> dict:
 
 
 def check_account(api_key: str, user: str) -> dict:
-    """校验 key 并列出 profile 已连接的平台。"""
-    me = api_get(api_key, "/api/uploadposts/me")
-    profile = api_get(api_key, f"/api/uploadposts/users/{urllib.parse.quote(user)}")
+    """并发校验 key 并列出 profile 已连接的平台。"""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_me = pool.submit(api_get, api_key, "/api/uploadposts/me")
+        f_prof = pool.submit(api_get, api_key, f"/api/uploadposts/users/{urllib.parse.quote(user)}")
+        me = f_me.result()
+        profile = f_prof.result()
     accounts = (profile.get("profile") or profile).get("social_accounts") or {}
     connected = sorted(PLATFORM_ALIASES.get(p, p) for p, acc in accounts.items() if acc)
     return {"plan": me.get("plan"), "connected": connected}

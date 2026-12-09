@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteJson, readJsonSafe, segmentId } from '../doubao-tts/pronunciation-files.mjs';
@@ -13,7 +13,7 @@ function copyImmutable(source, dest, checksum) {
   if (existsSync(dest) && sha256(dest) === checksum) return;
   const temp = dest + `.${randomUUID()}.tmp`;
   try {
-    copyFileSync(source, temp);
+    copyFileSync(source, temp, constants.COPYFILE_FICLONE);
     if (sha256(temp) !== checksum) throw new Error(`素材在处理期间发生变化：${source}`);
     renameSync(temp, dest);
   } finally {
@@ -109,9 +109,24 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
     if (!alignment.words?.length) throw new Error(`镜头 ${id} 缺少旁白对齐数据`);
     if (alignment.timing_source !== 'service_word_alignment') estimated.push(id);
     const file = `narration/${id}-${checksum.slice(0, 16)}.wav`;
+    const precomputedLevels =
+      Array.isArray(alignment.voice_levels_60fps) && alignment.voice_levels_60fps.length > 0 && fps === 60
+        ? alignment.voice_levels_60fps.slice(0, duration)
+        : Array.isArray(alignment.voice_levels_30fps) && alignment.voice_levels_30fps.length > 0 && fps === 30
+          ? alignment.voice_levels_30fps.slice(0, duration)
+          : null;
     clips.push({
       wav, checksum,
-      cue: { from, duration, src: file, volume: 1, label: id, voiceLevels: pcmLevels(wav, fps, duration, info) },
+      cue: {
+        from,
+        duration,
+        src: file,
+        volume: 1,
+        label: id,
+        voiceLevels: precomputedLevels && precomputedLevels.length === duration
+          ? precomputedLevels
+          : pcmLevels(wav, fps, duration, info),
+      },
     });
     // Gaps emitted before a narration segment belong to that shot.
     shots.push({ id, from: cursor, duration: end - cursor });

@@ -94,7 +94,7 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
           if (!existsSync(targetPath)) return send(404, { error: "notFound" });
           try {
             unlinkSync(targetPath);
-            const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs")], { cwd: root, encoding: "utf8" });
+            const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
             if (result.status !== 0) {
               server.config.logger.error(result.error?.message || result.stderr || "gen-index failed");
             }
@@ -142,7 +142,7 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
             try {
               renameSync(tmpPath, destPath);
               if (reindex) {
-                const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs")], { cwd: root, encoding: "utf8" });
+                const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
                 if (result.status !== 0) {
                   server.config.logger.error(result.error?.message || result.stderr || "gen-index failed");
                 }
@@ -219,7 +219,7 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
         if (activeId === film.id) return send(200, { activeId });
 
         const writeIndex = () => {
-          const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs")], { cwd: root, encoding: "utf8" });
+          const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
           if (result.status !== 0) throw new Error(result.error?.message || result.stderr || "索引生成失败");
         };
         let previousSrc: string | undefined;

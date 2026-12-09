@@ -143,30 +143,89 @@ def bundle_smoke_root(bundle_dir):
     return True, None
 
 
-def render_one(bundle_dir, stem, out_dir, duration=90, frames_spec='start,mid,tail'):
-    """渲染单个 demo 指定帧（默认首帧 + 中段帧 + 尾帧，捕获延迟挂载与尾段未 clamp 故障）。"""
-    frames = resolve_frames(duration, frames_spec)
-    for frame in frames:
-        out = out_dir / f'{stem}.f{frame}.png'
-        r = subprocess.run(
-            ['npx', 'remotion', 'still', str(bundle_dir), stem,
-             f'--frame={frame}', str(out), '--log=error'],
-            cwd=TEMPLATE,
-            capture_output=True,
-            text=True,
-        )
-        if r.returncode != 0:
-            err_msg = (r.stderr or r.stdout or '').strip()
-            return False, f'frame={frame}: {err_msg[:800]}'
-        if not out.exists() or out.stat().st_size == 0:
-            return False, f'frame={frame}: rendered but empty output'
-    return True, None
+def render_batch_single_browser(bundle_dir, run_list, out_dir, frames_spec='start,mid,tail', concurrency=8):
+    """
+    单浏览器实例并发冒烟渲染：启动一次 Chromium（openBrowser）+ 多 Tab 并发 renderStill，
+    将 474 次冷启动 Node + Chromium（~20 分钟）压缩至数秒，大幅提升回归速度。
+    """
+    tasks = []
+    for _f, _durname, stem, dur in run_list:
+        tasks.append({'stem': stem, 'dur': dur, 'frames': resolve_frames(dur, frames_spec)})
+
+    runner_js = """
+import { openBrowser, renderStill, selectComposition } from '@remotion/renderer';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const bundleDir = process.argv[2];
+const outDir = process.argv[3];
+const tasksFile = process.argv[4];
+const requestedConc = Number(process.argv[5] || 0);
+const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+const concurrency = Math.max(1, Math.min(requestedConc || Math.max(4, cpus - 2), 12));
+const tasks = JSON.parse(fs.readFileSync(tasksFile, 'utf8'));
+
+const browser = await openBrowser('chrome', { chromiumOptions: { gl: 'angle' } });
+const failed = [];
+let idx = 0;
+
+async function worker() {
+  while (idx < tasks.length) {
+    const task = tasks[idx++];
+    try {
+      const comp = await selectComposition({ serveUrl: bundleDir, id: task.stem, puppeteerInstance: browser });
+      for (const frame of task.frames) {
+        const outPath = path.join(outDir, `${task.stem}.f${frame}.jpg`);
+        await renderStill({
+          composition: comp,
+          serveUrl: bundleDir,
+          output: outPath,
+          frame,
+          imageFormat: 'jpeg',
+          jpegQuality: 85,
+          puppeteerInstance: browser,
+        });
+        if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
+          throw new Error(`frame=${frame}: rendered but empty output`);
+        }
+      }
+      console.log(`  ✓ ${task.stem} (dur=${task.dur}f)`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.log(`  ✗ ${task.stem}: ${msg.slice(0, 600)}`);
+      failed.push(task.stem);
+    }
+  }
+}
+
+try {
+  await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker()));
+} finally {
+  await browser.close({ silent: true });
+}
+fs.writeFileSync(path.join(outDir, 'failed.json'), JSON.stringify(failed));
+process.exit(failed.length ? 1 : 0);
+"""
+    tasks_file = out_dir / 'smoke_tasks.json'
+    runner_file = out_dir / 'smoke_runner.mjs'
+    tasks_file.write_text(__import__('json').dumps(tasks), encoding='utf-8')
+    runner_file.write_text(runner_js, encoding='utf-8')
+    r = subprocess.run(
+        ['node', str(runner_file), str(bundle_dir), str(out_dir), str(tasks_file), str(concurrency)],
+        cwd=TEMPLATE,
+    )
+    failed_file = out_dir / 'failed.json'
+    if failed_file.exists():
+        return __import__('json').loads(failed_file.read_text(encoding='utf-8'))
+    return [stem for _, _, stem, _ in run_list] if r.returncode != 0 else []
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--subset', help='逗号分隔的组件名, 只渲染这些')
     ap.add_argument('--frames', default='start,mid,tail', help='抽检帧规格（默认 start,mid,tail，也可用 start 或数字帧）')
+    ap.add_argument('--concurrency', type=int, default=8, help='单浏览器并发 Tab 数（默认 8）')
     ap.add_argument('--list', action='store_true', help='只列出可渲染 demo')
     args = ap.parse_args()
 
@@ -190,7 +249,7 @@ def main():
     run = [(f, d, s, dur) for f, d, s, dur in demos if s not in MATERIAL_REQUIRED]
 
     print(f'扫描到 {len(demos)} 个带时长导出的 demo; '
-          f'跳过(需素材) {len(skip)}; 将渲染 {len(run)} 个')
+          f'跳过(需素材) {len(skip)}; 将以单浏览器 {args.concurrency} 并发渲染 {len(run)} 个')
     if skip:
         print(f'  跳过: {", ".join(s for _, _, s, _ in skip)}')
 
@@ -206,14 +265,7 @@ def main():
             if not ok:
                 print(f'打包 smoke-root.tsx 失败:\n{err}')
                 return 1
-            failed = []
-            for f, durname, stem, dur in run:
-                ok, err = render_one(bundle_dir, stem, out_dir, duration=dur, frames_spec=args.frames)
-                if ok:
-                    print(f'  ✓ {stem} (dur={dur}f)')
-                else:
-                    print(f'  ✗ {stem}: {err}')
-                    failed.append(stem)
+            failed = render_batch_single_browser(bundle_dir, run, out_dir, frames_spec=args.frames, concurrency=args.concurrency)
     finally:
         smoke_root = TEMPLATE_SRC / 'smoke-root.tsx'
         if smoke_root.exists():

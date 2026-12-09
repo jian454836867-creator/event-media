@@ -1,6 +1,6 @@
 // The probe follows v2 core/audio/verify_audio_assets.mjs and validates the actual audio stream.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,8 +24,84 @@ export function resolveMediaBinary(name) {
   return name;
 }
 
+const audioProbeCache = new Map(); // file -> { mtimeMs, size, info }
+
+/**
+ * 原生 44 字节 RIFF PCM WAV 头解析器（零子进程，微秒级完成）。
+ * 完整遍历 RIFF chunk 兼容扩展 fmt / LIST / JUNK / bext 与奇数字节填充；非标准 PCM WAV 返回 null 交由 ffprobe 兜底。
+ */
+export function probeWavHeader(file, fileSize) {
+  if (!/\.wav$/i.test(file)) return null;
+  const readLen = Math.min(fileSize, 4096);
+  if (readLen < 44) return null;
+  const buf = Buffer.allocUnsafe(readLen);
+  const fd = openSync(file, 'r');
+  try {
+    const bytesRead = readSync(fd, buf, 0, readLen, 0);
+    if (bytesRead < 44) return null;
+    if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
+
+    let audioFormat = 0;
+    let channels = 0;
+    let sampleRate = 0;
+    let bitsPerSample = 0;
+    let dataSize = 0;
+    let offset = 12;
+
+    while (offset + 8 <= bytesRead) {
+      const id = buf.toString('ascii', offset, offset + 4);
+      const chunkSize = buf.readUInt32LE(offset + 4);
+      const bodyStart = offset + 8;
+      if (id === 'fmt ' && bodyStart + 16 <= bytesRead) {
+        audioFormat = buf.readUInt16LE(bodyStart);
+        channels = buf.readUInt16LE(bodyStart + 2);
+        sampleRate = buf.readUInt32LE(bodyStart + 4);
+        bitsPerSample = buf.readUInt16LE(bodyStart + 14);
+      } else if (id === 'data') {
+        dataSize = Math.min(chunkSize, Math.max(0, fileSize - bodyStart));
+        break;
+      }
+      const next = bodyStart + chunkSize + (chunkSize & 1);
+      if (next <= offset) break;
+      offset = next;
+    }
+
+    if (!channels || sampleRate < 8000 || !bitsPerSample || dataSize <= 0) return null;
+    let codec = null;
+    if (audioFormat === 1) {
+      if (bitsPerSample === 16) codec = 'pcm_s16le';
+      else if (bitsPerSample === 24) codec = 'pcm_s24le';
+      else if (bitsPerSample === 32) codec = 'pcm_s32le';
+      else if (bitsPerSample === 8) codec = 'pcm_u8';
+    } else if (audioFormat === 3 && bitsPerSample === 32) {
+      codec = 'pcm_f32le';
+    }
+    if (!codec) return null;
+
+    const bytesPerFrame = channels * (bitsPerSample / 8);
+    if (!(bytesPerFrame > 0)) return null;
+    const duration = dataSize / (sampleRate * bytesPerFrame);
+    if (!Number.isFinite(duration) || !(duration > 0)) return null;
+    return { duration, sampleRate, channels, codec };
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function probeAudio(file) {
-  if (statSync(file).size <= 44) throw new Error(`音频空白或损坏：${file}`);
+  const st = statSync(file);
+  if (st.size <= 44) throw new Error(`音频空白或损坏：${file}`);
+  const cached = audioProbeCache.get(file);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+    return cached.info;
+  }
+  const fastWav = probeWavHeader(file, st.size);
+  if (fastWav) {
+    audioProbeCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, info: fastWav });
+    return fastWav;
+  }
   const probe = spawnSync(resolveMediaBinary('ffprobe'), [
     '-v', 'error', '-select_streams', 'a:0',
     '-show_entries', 'stream=codec_name,sample_rate,channels,duration_ts,time_base,duration:format=duration',
@@ -41,7 +117,9 @@ export function probeAudio(file) {
       !(Number(stream.channels) >= 1) || !(Number(stream.sample_rate) >= 8000)) {
     throw new Error(`缺少可用音轨：${file}`);
   }
-  return { duration, sampleRate: Number(stream.sample_rate), channels: Number(stream.channels), codec: stream.codec_name };
+  const info = { duration, sampleRate: Number(stream.sample_rate), channels: Number(stream.channels), codec: stream.codec_name };
+  audioProbeCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, info });
+  return info;
 }
 
 export function resolveAudioAsset(publicDir, src) {

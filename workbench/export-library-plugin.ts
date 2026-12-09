@@ -129,7 +129,7 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
               if (route === "/batch") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
                 return send(202, {
-                  batch: queue.start(data.ids, { triple: true }),
+                  batch: queue.start(data.ids, { dual: true }),
                 });
               }
               if (route === "/render-direct") {
@@ -151,7 +151,7 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 runtime.switching = true;
                 try {
                   linkFilmProject(root, join(root, "..", "项目输出", entry.topicId ?? "", "交付", entry.id, "project", entry.sourceDir));
-                  const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs")], { cwd: root, encoding: "utf8" });
+                  const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
                   if (idx.status !== 0) throw new Error(idx.error?.message || idx.stderr || "索引生成失败");
                 } catch (err) {
                   runtime.switching = false;

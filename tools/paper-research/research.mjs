@@ -12,11 +12,38 @@
  *   node tools/paper-research/research.mjs arxiv "<arxiv-id-or-url>" [--topic-dir "项目输出/<编号>"]
  *   node tools/paper-research/research.mjs doi "<doi-or-url>" [--topic-dir "项目输出/<编号>"]
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ensureHotDir } from '../shared/cache-paths.mjs';
 
 const RESEARCH_UA = 'EventMediaV3/3.0 (Verifiable Paper Research CLI; mailto:research@local.studio)';
+const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function readHotCache(namespace, key, ttlMs) {
+  try {
+    const dir = ensureHotDir('research', namespace);
+    const hash = createHash('sha1').update(String(key)).digest('hex');
+    const file = path.join(dir, `${hash}.json`);
+    if (!fs.existsSync(file)) return null;
+    if (ttlMs > 0) {
+      const st = fs.statSync(file);
+      if (Date.now() - st.mtimeMs > ttlMs) return null;
+    }
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeHotCache(namespace, key, value) {
+  try {
+    const dir = ensureHotDir('research', namespace);
+    const hash = createHash('sha1').update(String(key)).digest('hex');
+    fs.writeFileSync(path.join(dir, `${hash}.json`), JSON.stringify(value), 'utf8');
+  } catch { /* non-fatal cache write */ }
+}
 
 const EN_STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'why', 'how', 'when', 'where',
@@ -184,13 +211,16 @@ export async function searchWikipedia(topic) {
     }
   }
 
-  const enLookup = enCanonicalTitle || topic;
-  const enSearch = await fetchJsonWithTimeout(
-    `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(enLookup)}&format=json&srlimit=2`,
-    {},
-    10000,
-  );
-  const enHitTitle = enCanonicalTitle || enSearch?.query?.search?.[0]?.title;
+  // 若中文维基已给出规范英文词条，直接跳至英文摘要请求，消除白跑一轮跨洋 enSearch 的冗余 RTT
+  let enHitTitle = enCanonicalTitle;
+  if (!enHitTitle) {
+    const enSearch = await fetchJsonWithTimeout(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(topic)}&format=json&srlimit=2`,
+      {},
+      10000,
+    );
+    enHitTitle = enSearch?.query?.search?.[0]?.title || '';
+  }
   if (enHitTitle) {
     const enSummary = await fetchJsonWithTimeout(
       `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(enHitTitle)}`,
@@ -214,6 +244,9 @@ export async function searchWikipedia(topic) {
 }
 
 export async function searchOpenAlex(query, limit = 8) {
+  const cacheKey = `${query}|${limit}`;
+  const cached = readHotCache('openalex', cacheKey, SEARCH_CACHE_TTL_MS);
+  if (cached) return cached;
   const out = [];
   const data = await fetchJsonWithTimeout(
     `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${limit}&sort=relevance_score:desc`,
@@ -237,6 +270,7 @@ export async function searchOpenAlex(query, limit = 8) {
       });
     }
   }
+  if (out.length > 0) writeHotCache('openalex', cacheKey, out);
   return out;
 }
 

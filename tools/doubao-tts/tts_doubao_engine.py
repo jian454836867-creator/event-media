@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -1124,16 +1125,57 @@ def static_gain_pcm_s16le(pcm: bytes, gain_db: float, ceiling_dbfs: float = SEG_
 
 
 def normalize_segment_pcm(pcm: bytes, target_lufs: float = SEG_TARGET_LUFS, sr: int = DEFAULT_SR) -> tuple[bytes, float, float, float]:
-    before_i, _ = measure_pcm_lufs(pcm, sr)
+    before_i, before_tp = measure_pcm_lufs(pcm, sr)
     cur = pcm
-    for _ in range(3):
-        cur_i, _ = measure_pcm_lufs(cur, sr)
+    cur_i = before_i
+    cur_tp = before_tp
+    # 复用首轮测量值（消除此前对同一段未改 PCM 连续跑两遍 ffmpeg loudnorm 的冗余），
+    # 利用线性增益对 EBU R128 的平移不变性通常 1 轮即收敛
+    for attempt in range(3):
         delta = max(-18.0, min(18.0, target_lufs - cur_i))
         if abs(delta) < 0.25:
             break
         cur = static_gain_pcm_s16le(cur, delta, SEG_SAMPLE_CEILING_DBFS)
-    after_i, after_tp = measure_pcm_lufs(cur, sr)
-    return cur, before_i, after_i, after_tp
+        cur_i, cur_tp = measure_pcm_lufs(cur, sr)
+    return cur, before_i, cur_i, cur_tp
+
+
+def _compute_pcm_frame_levels(pcm_48k_wav: Path, fps: int, total_frames: int) -> list[float]:
+    """一次内存遍历算出旁白每帧峰值包络，供 prepare.mjs 直接复用免二次读盘"""
+    data = pcm_48k_wav.read_bytes()
+    if len(data) < 44 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return []
+    offset = 12
+    data_start = -1
+    data_end = -1
+    while offset + 8 <= len(data):
+        cid = data[offset:offset + 4]
+        clen = int.from_bytes(data[offset + 4:offset + 8], "little")
+        body = offset + 8
+        if cid == b"data":
+            data_start = body
+            data_end = min(len(data), body + clen)
+            break
+        offset = body + clen + (clen & 1)
+    if data_start < 0 or data_end <= data_start:
+        return []
+    samples = array.array("h")
+    samples.frombytes(data[data_start:data_end - ((data_end - data_start) % 2)])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    sr = 48000
+    n = len(samples)
+    levels: list[float] = []
+    for frame in range(total_frames):
+        s0 = (frame * sr) // fps
+        s1 = min(n, ((frame + 1) * sr) // fps)
+        peak = 0
+        for i in range(s0, s1):
+            v = abs(samples[i])
+            if v > peak:
+                peak = v
+        levels.append(round(peak / 32768.0, 4))
+    return levels
 
 
 def write_pcm_to_48k_wav(pcm: bytes, wav_path: Path, sr: int = DEFAULT_SR, channels: int = 1) -> float:
@@ -1456,10 +1498,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         else FULL_TARGET_LUFS
     )
 
-    cursor_s = 0.0
-    full_pcm_chunks: list[bytes] = []
-    segment_alignments: list[dict] = []
-
+    # 阶段 1：预先解析所有分镜元数据与内容寻址缓存键
+    prepared_specs: list[dict] = []
     for idx, seg in enumerate(segments):
         shot_id = str(seg.get("id") or seg.get("shot_id") or f"S{idx + 1:02d}").strip()
         role_key = resolve_role_key(seg, idx, len(segments))
@@ -1477,15 +1517,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         if idx == 0:
             gap_s = 0.0
 
-        if cursor_s > 0.0 and gap_s > 0.0:
-            gap_samples = round(gap_s * DEFAULT_SR)
-            full_pcm_chunks.append(b"\x00\x00" * gap_samples)
-            cursor_s += gap_samples / float(DEFAULT_SR)
-
         spoken_text = prep["spoken_text"]
-        hits = prep["lexicon_hits"]
-        norm_records = prep["number_mappings"]
-
         voice_dir = str(seg.get("voice_direction") or "").strip()
         speed_pct = int(seg["speed_pct"]) if seg.get("speed_pct") is not None else int(args.speed_pct)
 
@@ -1504,11 +1536,56 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "num_norm_version": TTS_NUMBER_NORM_VERSION,
         }
         ck = hashlib.sha1(json.dumps(cache_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+        prepared_specs.append({
+            "idx": idx,
+            "seg": seg,
+            "shot_id": shot_id,
+            "role_key": role_key,
+            "cleaned_tts": cleaned_tts,
+            "display_text": display_text,
+            "spoken_text": spoken_text,
+            "hits": prep["lexicon_hits"],
+            "norm_records": prep["number_mappings"],
+            "gap_s": gap_s,
+            "speed_pct": speed_pct,
+            "instructions": instructions,
+            "ck": ck,
+        })
 
+    # 阶段 2：并发执行 TTS 合成与 48kHz 成品级缓存命中/归一化（支持 8 路并发，缓存命中零 FFmpeg 子进程）
+    def _process_one_segment(spec: dict) -> dict:
+        shot_id = spec["shot_id"]
+        ck = spec["ck"]
         ep_pcm_f = ep_pcm_cache / f"{ck}.pcm"
         ep_al_f = ep_pcm_cache / f"{ck}.align.json"
+        ep_wav48_f = ep_pcm_cache / f"{ck}.48k.wav"
+        ep_meta_f = ep_pcm_cache / f"{ck}.metrics.json"
         sh_pcm_f = LEGACY_TTS_CACHE / f"{ck}.pcm"
         sh_al_f = LEGACY_TTS_CACHE / f"{ck}.align.json"
+        seg_wav_path = audio_dir / f"{shot_id}.wav"
+
+        # 极速路径：命中已归一化 48kHz 成品级缓存，0 次 ffmpeg 子进程、0 次 Python 逐采样循环！
+        if ep_wav48_f.is_file() and ep_meta_f.is_file() and ep_al_f.is_file() and (not args.emit_voice_full or ep_pcm_f.is_file()):
+            try:
+                cached_meta = json.loads(ep_meta_f.read_text(encoding="utf-8"))
+                align_events = json.loads(ep_al_f.read_text(encoding="utf-8"))
+                import shutil as _shutil
+                _shutil.copyfile(ep_wav48_f, seg_wav_path)
+                norm_pcm = ep_pcm_f.read_bytes() if args.emit_voice_full else b""
+                return {
+                    **spec,
+                    "cache_hit": True,
+                    "align_events": align_events,
+                    "norm_pcm": norm_pcm,
+                    "seg_dur_s": float(cached_meta["seg_dur_s"]),
+                    "before_lufs": float(cached_meta["before_lufs"]),
+                    "wav_48k_lufs": float(cached_meta["wav_48k_lufs"]),
+                    "wav_48k_tp": float(cached_meta["wav_48k_tp"]),
+                    "voice_levels_30fps": cached_meta.get("voice_levels_30fps"),
+                    "voice_levels_60fps": cached_meta.get("voice_levels_60fps"),
+                }
+            except Exception:
+                pass
 
         cache_hit = False
         if ep_pcm_f.is_file() and ep_al_f.is_file():
@@ -1525,21 +1602,18 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             raise RuntimeError(f"--cache-only 模式下未命中分镜 {shot_id} 的语音缓存 ({ck})")
         else:
             pcm_raw, align_events = synth_doubao_v3(
-                spoken_text,
+                spec["spoken_text"],
                 creds=creds,
-                speed_pct=speed_pct,
-                instructions=instructions,
+                speed_pct=spec["speed_pct"],
+                instructions=spec["instructions"],
                 enable_subtitle=True,
                 sample_rate=DEFAULT_SR,
             )
 
-        # Per-segment static -16.0 LUFS normalization (sample count strictly preserved!)
         norm_pcm, before_lufs, after_lufs, after_tp = normalize_segment_pcm(pcm_raw, target_lufs=SEG_TARGET_LUFS, sr=DEFAULT_SR)
         seg_dur_s = len(norm_pcm) / 2.0 / float(DEFAULT_SR)
-        seg_wav_path = audio_dir / f"{shot_id}.wav"
         write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
 
-        # Measure true peak & loudness on the actual delivered 48kHz WAV (guards 24k->48k inter-sample peaks)
         wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
         wav_48k_lufs = float(wav_48k_rep["input_i"])
         wav_48k_tp = float(wav_48k_rep["input_tp"])
@@ -1555,12 +1629,75 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             wav_48k_lufs = float(wav_48k_rep["input_i"]) if math.isfinite(float(wav_48k_rep["input_i"])) else (after_lufs + trim_db)
             wav_48k_tp = float(wav_48k_rep["input_tp"]) if math.isfinite(float(wav_48k_rep["input_tp"])) else -1.25
 
-        words, timing_source = build_word_alignments(align_events, cursor_s, seg_dur_s, spoken_text)
-        if timing_source == "service_word_alignment":
+        # 写入成品级 48kHz 缓存与预计算包络，后续增量重跑毫秒级零 FFmpeg 直出
+        _, timing_check = build_word_alignments(align_events, 0.0, seg_dur_s, spec["spoken_text"])
+        if timing_check == "service_word_alignment":
             if not cache_hit:
                 ep_pcm_f.write_bytes(pcm_raw)
                 ep_al_f.write_text(json.dumps(align_events, ensure_ascii=False), encoding="utf-8")
-        else:
+            try:
+                import shutil as _shutil
+                _shutil.copyfile(seg_wav_path, ep_wav48_f)
+                ep_meta_f.write_text(json.dumps({
+                    "seg_dur_s": seg_dur_s,
+                    "before_lufs": before_lufs,
+                    "wav_48k_lufs": wav_48k_lufs,
+                    "wav_48k_tp": wav_48k_tp,
+                }, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                pass
+
+        return {
+            **spec,
+            "cache_hit": cache_hit,
+            "align_events": align_events,
+            "norm_pcm": norm_pcm if args.emit_voice_full else b"",
+            "seg_dur_s": seg_dur_s,
+            "before_lufs": before_lufs,
+            "wav_48k_lufs": wav_48k_lufs,
+            "wav_48k_tp": wav_48k_tp,
+            "voice_levels_30fps": None,
+            "voice_levels_60fps": None,
+        }
+
+    max_workers = max(1, min(int(os.environ.get("DOUBAO_TTS_CONCURRENCY", "8") or "8"), len(prepared_specs)))
+    if max_workers > 1 and len(prepared_specs) > 1:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            processed_results = list(pool.map(_process_one_segment, prepared_specs))
+    else:
+        processed_results = [_process_one_segment(s) for s in prepared_specs]
+
+    # 阶段 3：严格按分镜顺序拼装确定性全局时间轴与词轴对齐
+    cursor_s = 0.0
+    full_pcm_chunks: list[bytes] = []
+    segment_alignments: list[dict] = []
+
+    for res in processed_results:
+        shot_id = res["shot_id"]
+        role_key = res["role_key"]
+        seg = res["seg"]
+        gap_s = res["gap_s"]
+        if cursor_s > 0.0 and gap_s > 0.0:
+            gap_samples = round(gap_s * DEFAULT_SR)
+            if args.emit_voice_full:
+                full_pcm_chunks.append(b"\x00\x00" * gap_samples)
+            cursor_s += gap_samples / float(DEFAULT_SR)
+
+        seg_dur_s = res["seg_dur_s"]
+        spoken_text = res["spoken_text"]
+        cleaned_tts = res["cleaned_tts"]
+        display_text = res["display_text"]
+        hits = res["hits"]
+        norm_records = res["norm_records"]
+        ck = res["ck"]
+        cache_hit = res["cache_hit"]
+        before_lufs = res["before_lufs"]
+        wav_48k_lufs = res["wav_48k_lufs"]
+        wav_48k_tp = res["wav_48k_tp"]
+        align_events = res["align_events"]
+
+        words, timing_source = build_word_alignments(align_events, cursor_s, seg_dur_s, spoken_text)
+        if timing_source != "service_word_alignment":
             print(
                 f"[WARN] 分镜 {shot_id} 缺少服务级词轴，已退化为 {timing_source}（不写入持久化缓存）",
                 file=sys.stderr,
@@ -1612,7 +1749,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             encoding="utf-8",
         )
         segment_alignments.append(alignment_doc)
-        full_pcm_chunks.append(norm_pcm)
+        if args.emit_voice_full:
+            full_pcm_chunks.append(res["norm_pcm"])
         cursor_s += seg_dur_s
 
     total_dur_s = cursor_s

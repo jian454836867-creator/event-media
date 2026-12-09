@@ -228,7 +228,7 @@ async function launchChrome(chromeBin) {
     '--remote-debugging-port=0',
     '--no-first-run',
     '--no-default-browser-check',
-    '--disable-gpu',
+    ...(process.platform === 'darwin' ? ['--use-gl=angle', '--use-angle=metal'] : ['--disable-gpu']),
     '--disable-dev-shm-usage',
     '--disable-blink-features=AutomationControlled',
     '--lang=zh-CN',
@@ -396,8 +396,26 @@ async function captureSingleFact(browserHttpBase, fact, outDir, timeoutMs = 1800
     });
 
     await client.send('Page.navigate', { url }, timeoutMs);
-    // 等待主文档与关键字体/图片稳定
-    await new Promise((r) => setTimeout(r, 3200));
+    // 事件驱动等待主文档与字体就绪（替代固定死睡 3200ms），就绪后仅留 450ms 排版稳定窗口
+    await client.send(
+      'Runtime.evaluate',
+      {
+        expression: `new Promise((resolve) => {
+          const done = () => setTimeout(resolve, 450);
+          const waitFonts = () => Promise.race([
+            document.fonts?.ready ?? Promise.resolve(),
+            new Promise((r) => setTimeout(r, 800)),
+          ]).then(done, done);
+          if (document.readyState === 'complete') waitFonts();
+          else {
+            const t = setTimeout(waitFonts, 2200);
+            window.addEventListener('load', () => { clearTimeout(t); waitFonts(); }, { once: true });
+          }
+        })`,
+        awaitPromise: true,
+      },
+      5000,
+    ).catch(() => new Promise((r) => setTimeout(r, 1200)));
 
     const keywords = buildFocusKeywords(fact);
     const evalRes = await client.send(
@@ -493,19 +511,26 @@ export async function captureTopicEvidence(topicDir, options = {}) {
 
   const { proc, wsEndpoint, userDataDir } = await launchChrome(chromeBin);
   const httpBase = wsEndpoint.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/.*$/, '');
-  const items = [];
+  const items = new Array(facts.length);
+  const concurrency = Math.max(1, Math.min(Number(options.concurrency) || 6, facts.length || 1));
+  let nextIdx = 0;
   try {
-    for (const fact of facts) {
-      const item = await captureSingleFact(httpBase, fact, outDir, options.timeoutMs || 18000);
-      items.push(item);
-      if (!options.quiet) {
-        const mark = item.status === 'captured' ? '✓' : '⚠';
-        const detail = item.status === 'captured'
-          ? `${item.fileName} (${item.pixelW}×${item.pixelH}, focus=${item.focusBox ? `${item.focusBox.cx},${item.focusBox.cy}` : 'center'})`
-          : `需人工补截: ${item.reason}`;
-        console.log(`[evidence-capture] ${mark} ${item.fact_id}: ${detail}`);
+    const worker = async () => {
+      while (nextIdx < facts.length) {
+        const i = nextIdx++;
+        const fact = facts[i];
+        const item = await captureSingleFact(httpBase, fact, outDir, options.timeoutMs || 18000);
+        items[i] = item;
+        if (!options.quiet) {
+          const mark = item.status === 'captured' ? '✓' : '⚠';
+          const detail = item.status === 'captured'
+            ? `${item.fileName} (${item.pixelW}×${item.pixelH}, focus=${item.focusBox ? `${item.focusBox.cx},${item.focusBox.cy}` : 'center'})`
+            : `需人工补截: ${item.reason}`;
+          console.log(`[evidence-capture] ${mark} ${item.fact_id}: ${detail}`);
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   } finally {
     try { proc.kill('SIGTERM'); } catch { /* ignore */ }
     try { rmSync(userDataDir, { recursive: true, force: true }); } catch { /* ignore */ }

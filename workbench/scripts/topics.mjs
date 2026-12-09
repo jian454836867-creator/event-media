@@ -1,9 +1,27 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
+import { resolveTopicsOutputRoot } from "../../tools/shared/cache-paths.mjs";
 
 const TOPIC_ID = /^\d{3,}EV-\d{4}[-:]\d{2}[-:]\d{2}-\d{2,}$/;
-export const topicsRoot = (wb) => resolve(wb, "..", "项目输出");
+export const topicsRoot = (wb) => resolveTopicsOutputRoot(wb);
+
+// 轻量 mtime 感知内存缓存：避免工作台高频轮询在 exFAT 上重复扫盘
+const topicMetaCache = new Map(); // dir -> { mtimeMs, size, topic }
+const topicListCache = new Map(); // root -> { dirMtimeMs, entries: string[] }
+
+export function invalidateTopicsCache(wb) {
+  if (!wb) {
+    topicMetaCache.clear();
+    topicListCache.clear();
+    return;
+  }
+  const root = topicsRoot(wb);
+  topicListCache.delete(root);
+  for (const key of topicMetaCache.keys()) {
+    if (key.startsWith(root)) topicMetaCache.delete(key);
+  }
+}
 
 export function readJson(file) {
   try { return JSON.parse(readFileSync(file, "utf8")); }
@@ -24,17 +42,45 @@ export function getTopic(wb, id) {
   if (typeof id !== "string" || !TOPIC_ID.test(id)) return null;
   const dir = join(topicsRoot(wb), id);
   try {
-    if (!lstatSync(dir).isDirectory()) return null;
-    const meta = readJson(join(dir, "选题.json"));
-    if (!meta || typeof meta !== "object" || typeof meta.title !== "string" || !meta.title.trim()) return null;
-    return { id, dir, title: meta.title };
-  } catch { return null; }
+    const metaPath = join(dir, "选题.json");
+    const st = statSync(metaPath);
+    if (!st.isFile()) return null;
+    const cached = topicMetaCache.get(dir);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return cached.topic;
+    }
+    const meta = readJson(metaPath);
+    if (!meta || typeof meta !== "object" || typeof meta.title !== "string" || !meta.title.trim()) {
+      topicMetaCache.delete(dir);
+      return null;
+    }
+    const topic = { id, dir, title: meta.title };
+    topicMetaCache.set(dir, { mtimeMs: st.mtimeMs, size: st.size, topic });
+    return topic;
+  } catch {
+    topicMetaCache.delete(dir);
+    return null;
+  }
 }
 
 export function listTopics(wb) {
   const root = topicsRoot(wb);
   if (!existsSync(root)) return [];
-  return readdirSync(root).map((id) => getTopic(wb, id)).filter(Boolean);
+  /** @type {string[]} */
+  let entries = [];
+  try {
+    const rootSt = statSync(root);
+    const cached = topicListCache.get(root);
+    if (cached && cached.dirMtimeMs === rootSt.mtimeMs) {
+      entries = cached.entries;
+    } else {
+      entries = readdirSync(root).filter((id) => TOPIC_ID.test(id));
+      topicListCache.set(root, { dirMtimeMs: rootSt.mtimeMs, entries });
+    }
+  } catch {
+    return [];
+  }
+  return entries.map((id) => getTopic(wb, id)).filter(Boolean);
 }
 
 export function topicContaining(wb, file) {
@@ -64,6 +110,7 @@ export function createTopic(wb, title, when = new Date()) {
       rmSync(dir, { recursive: true, force: true });
       throw error;
     }
+    invalidateTopicsCache(wb);
     return { id, dir, title: name };
   }
 }

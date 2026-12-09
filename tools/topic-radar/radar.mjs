@@ -305,21 +305,14 @@ async function fetchRssFeed(url, fetchImpl = fetch) {
 }
 
 async function fetchZhNewsTriggers(queries = [], limit = 4, fetchImpl = fetch) {
-  const results = [];
-  for (const q of queries.slice(0, 2)) {
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:3d`)}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`;
-    const items = await fetchRssFeed(url, fetchImpl);
-    for (const item of items) {
-      results.push({
-        ...item,
-        signalRole: 'hot_trigger',
-        zhQuery: q,
-      });
-      if (results.length >= limit) break;
-    }
-    if (results.length >= limit) break;
-  }
-  return results;
+  const batches = await Promise.all(
+    queries.slice(0, 2).map(async (q) => {
+      const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:3d`)}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`;
+      const items = await fetchRssFeed(url, fetchImpl);
+      return items.map((item) => ({ ...item, signalRole: 'hot_trigger', zhQuery: q }));
+    }),
+  );
+  return batches.flat().slice(0, limit);
 }
 
 /** 将一条 72h 热点信号与学术/实证背景底座自动融合，避免单薄新闻流向下游写稿 */
@@ -586,27 +579,62 @@ export async function discoverTopics({
     }),
   );
 
+  // 门禁前置 + 并发精炼：先用零成本 URL 去重与硬数字筛掉无效信号，再以 6 路并发调 curateSignal（替代串行嵌套 for 循环）
+  const existingUrlSet = new Set(
+    existingRecords.flatMap((r) => (r.urls || []).map((u) => normalizeCanonicalUrl(u))).filter(Boolean),
+  );
+  const curateTasks = [];
+  for (const { track, quota, signals } of rawByTrack) {
+    const preFiltered = signals.filter((sig) => {
+      const normUrl = normalizeCanonicalUrl(sig?.url);
+      if (normUrl && existingUrlSet.has(normUrl)) return false;
+      const nums = sig?.numbers?.length ? sig.numbers : extractExactNumbersFromText(`${sig?.title || ''} ${sig?.quote || ''}`);
+      return nums.length >= 1;
+    });
+    const cap = Math.min(preFiltered.length, Math.max(quota + 2, 4));
+    for (let i = 0; i < cap; i += 1) {
+      curateTasks.push({ track, quota, signal: preFiltered[i], index: i });
+    }
+  }
+
+  const curatedList = new Array(curateTasks.length);
+  const curateConcurrency = Math.min(6, Math.max(1, curateTasks.length));
+  let taskCursor = 0;
+  await Promise.all(
+    Array.from({ length: curateConcurrency }, async () => {
+      while (taskCursor < curateTasks.length) {
+        const idx = taskCursor++;
+        const t = curateTasks[idx];
+        curatedList[idx] = {
+          trackId: t.track.id,
+          quota: t.quota,
+          curated: await curateSignal(t.signal, t.track, { index: t.index, llmConfig }),
+        };
+      }
+    }),
+  );
+
   const survivors = [];
   const rejectedStats = { total: 0, byGate: {} };
+  const acceptedByTrack = new Map();
 
-  for (const { track, quota, signals } of rawByTrack) {
-    let acceptedForTrack = 0;
-    for (let i = 0; i < signals.length && acceptedForTrack < quota; i += 1) {
-      const curated = await curateSignal(signals[i], track, { index: i, llmConfig });
-      const res = runSixGates(curated, {
-        now,
-        existingRecords: [
-          ...existingRecords,
-          ...survivors.map((s) => ({ title: s.platformTitles?.shipinhao || '', urls: [s.sourceUrl] })),
-        ],
-      });
-      if (res.passed) {
-        survivors.push(res.candidate);
-        acceptedForTrack += 1;
-      } else {
-        rejectedStats.total += 1;
-        rejectedStats.byGate[res.failedGate] = (rejectedStats.byGate[res.failedGate] || 0) + 1;
-      }
+  for (const item of curatedList) {
+    if (!item) continue;
+    const prevCount = acceptedByTrack.get(item.trackId) || 0;
+    if (prevCount >= item.quota) continue;
+    const res = runSixGates(item.curated, {
+      now,
+      existingRecords: [
+        ...existingRecords,
+        ...survivors.map((s) => ({ title: s.platformTitles?.shipinhao || '', urls: [s.sourceUrl] })),
+      ],
+    });
+    if (res.passed) {
+      survivors.push(res.candidate);
+      acceptedByTrack.set(item.trackId, prevCount + 1);
+    } else {
+      rejectedStats.total += 1;
+      rejectedStats.byGate[res.failedGate] = (rejectedStats.byGate[res.failedGate] || 0) + 1;
     }
   }
 

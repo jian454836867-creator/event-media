@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
-  realpathSync, renameSync, rmSync, writeFileSync,
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
+  realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { linkDir } from "./link.mjs";
 import { syncProjectPublic } from "./public-assets.mjs";
-import { createTopic, listTopics, topicContaining } from "./topics.mjs";
+import { createTopic, listTopics, topicContaining, topicsRoot } from "./topics.mjs";
 
 const legacyLibrary = (wb) => join(wb, ".film-library");
 const deliveryFolder = (topic) => join(topic.dir, "交付");
@@ -43,7 +43,7 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
   wb = realpathSync(wb);
   const existingTopic = topicContaining(wb, source);
   const name = title?.trim() || existingTopic?.title || basename(projectDir);
-  const outputRoot = join(dirname(wb), "项目输出");
+  const outputRoot = topicsRoot(wb);
   if (!sourceDir || !isInside(source, realpathSync(srcDir)) || isInside(source, outputRoot)
     || (existingTopic && (source === existingTopic.dir || isInside(deliveryFolder(existingTopic), source)))) {
     throw new Error("成片源码目录必须位于独立的成片工程目录中");
@@ -56,24 +56,29 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
   const destination = join(stage, "project");
   mkdirSync(stage, { recursive: true });
   try {
-    cpSync(source, destination, {
-      recursive: true,
-      dereference: true,
-      filter(file) {
-        if (file === source) return true;
-        const name = basename(file);
-        if (name.startsWith(".") || name === "node_modules" || name === "__pycache__" || name === "out"
-          || /\.(?:pem|key|p12|pfx|tsbuildinfo)$/i.test(name)) return false;
-        const target = realpathSync(file);
-        if (!isInside(source, target)) {
-          throw new Error(`归档前请将工程外的链接素材复制到工程内：${relative(source, file)}`);
+    const copyTreeFast = (srcPath, dstPath) => {
+      const st = statSync(srcPath);
+      if (st.isDirectory()) {
+        mkdirSync(dstPath, { recursive: true });
+        for (const ent of readdirSync(srcPath)) {
+          if (ent.startsWith(".") || ent === "node_modules" || ent === "__pycache__" || ent === "out"
+            || /\.(?:pem|key|p12|pfx|tsbuildinfo)$/i.test(ent)) continue;
+          const childSrc = join(srcPath, ent);
+          const target = realpathSync(childSrc);
+          if (!isInside(source, target)) {
+            throw new Error(`归档前请将工程外的链接素材复制到工程内：${relative(source, childSrc)}`);
+          }
+          if (target !== childSrc && isInside(target, childSrc)) {
+            throw new Error(`归档遇到循环目录链接：${relative(source, childSrc)}`);
+          }
+          copyTreeFast(target, join(dstPath, ent));
         }
-        if (target !== file && isInside(target, file)) {
-          throw new Error(`归档遇到循环目录链接：${relative(source, file)}`);
-        }
-        return true;
-      },
-    });
+      } else {
+        // APFS 优先零拷贝写时复制克隆（clonefile），跨卷/exFAT 自动回退常规拷贝
+        copyFileSync(srcPath, dstPath, constants.COPYFILE_FICLONE);
+      }
+    };
+    copyTreeFast(source, destination);
     if (!filmManifestPath(join(destination, sourceDir))) throw new Error("归档后找不到成片清单");
     // Diagnose extra npm dependencies or custom tsconfig path aliases that workbench cannot resolve.
     try {
@@ -111,17 +116,27 @@ const directories = (dir) => {
 };
 
 const warnedBrokenDirs = new Set();
+const filmEntryCache = new Map(); // dir -> { mtimeMs, size, film }
 
 function readFilm(dir, id, topicId) {
   if (!/^[a-f0-9-]{36}$/.test(id)) return null;
+  const entryPath = join(dir, "entry.json");
   try {
-    const entry = JSON.parse(readFileSync(join(dir, "entry.json"), "utf8"));
+    const st = statSync(entryPath);
+    const cached = filmEntryCache.get(dir);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.topicId === topicId) {
+      return cached.film;
+    }
+    const entry = JSON.parse(readFileSync(entryPath, "utf8"));
     const projectDir = join(dir, "project");
     const srcDir = realpathSync(join(projectDir, entry.sourceDir));
     if (entry.id !== id || typeof entry.title !== "string" || typeof entry.deliveredAt !== "string"
       || !isInside(realpathSync(projectDir), srcDir) || !filmManifestPath(srcDir)) return null;
-    return { ...entry, topicId, projectDir, srcDir };
+    const film = { ...entry, topicId, projectDir, srcDir };
+    filmEntryCache.set(dir, { mtimeMs: st.mtimeMs, size: st.size, topicId, film });
+    return film;
   } catch (error) {
+    filmEntryCache.delete(dir);
     if (!warnedBrokenDirs.has(dir)) {
       warnedBrokenDirs.add(dir);
       console.warn(`[workbench] 跳过异常成片归档 ${dir}：${error instanceof Error ? error.message : String(error)}`);
@@ -144,10 +159,14 @@ function scanFilms(wb) {
 export function getFilm(wb, id) {
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) return null;
   for (const topic of listTopics(wb)) {
-    const entry = readFilm(join(deliveryFolder(topic), id), id, topic.id);
+    const candidateDir = join(deliveryFolder(topic), id);
+    if (!existsSync(candidateDir)) continue;
+    const entry = readFilm(candidateDir, id, topic.id);
     if (entry) return entry;
   }
-  return readFilm(join(legacyLibrary(wb), id), id, null);
+  const legacyDir = join(legacyLibrary(wb), id);
+  if (!existsSync(legacyDir)) return null;
+  return readFilm(legacyDir, id, null);
 }
 
 export function deleteFilm(wb, id) {

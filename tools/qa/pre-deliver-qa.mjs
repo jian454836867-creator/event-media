@@ -34,16 +34,42 @@ export function buildClipSheet(topicDir, outPath) {
   const files = [
     ...listMediaFiles(path.join(topicDir, '素材')),
     ...listMediaFiles(path.join(topicDir, '工程', 'public', 'media')),
-  ];
+  ].slice(0, 24);
   if (files.length === 0) return { generated: false, count: 0, path: null };
 
   const env = mediaToolEnv(process.env);
+  const cols = Math.min(4, files.length);
+  const rows = Math.ceil(files.length / cols);
+
+  // 单进程多输入复合滤镜直拼：将 25 次串行 ffmpeg 子进程合并为 1 次调用
+  const inputs = [];
+  const scaleChains = [];
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i];
+    if (VIDEO_EXT.test(file)) {
+      inputs.push('-ss', '00:00:01', '-i', file);
+    } else {
+      inputs.push('-i', file);
+    }
+    scaleChains.push(
+      `[${i}:v]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:color=#111318,setsar=1,format=yuv420p,trim=end_frame=1,setpts=PTS-STARTPTS[v${i}]`,
+    );
+  }
+  const concat = `${files.map((_, i) => `[v${i}]`).join('')}concat=n=${files.length}:v=1:a=0,tile=${cols}x${rows}:padding=8:color=#0B0D12`;
+  const single = spawnSync('ffmpeg', ['-y', '-v', 'error', ...inputs, '-filter_complex', `${scaleChains.join(';')};${concat}`, '-frames:v', '1', outPath], {
+    env,
+    encoding: 'utf8',
+  });
+  if (single.status === 0 && fs.existsSync(outPath)) {
+    return { generated: true, count: files.length, path: outPath };
+  }
+
+  // 个别损坏素材导致单进程失败时降级容错逐个跳过
   const tmpDir = path.join(path.dirname(outPath), '.clip-thumbs');
   fs.mkdirSync(tmpDir, { recursive: true });
   const thumbs = [];
-
   try {
-    files.slice(0, 24).forEach((file, idx) => {
+    files.forEach((file, idx) => {
       const thumb = path.join(tmpDir, `t_${String(idx).padStart(2, '0')}.jpg`);
       const vf = 'scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:color=#111318,setsar=1,format=yuv420p';
       const args = VIDEO_EXT.test(file)
@@ -52,14 +78,12 @@ export function buildClipSheet(topicDir, outPath) {
       const r = spawnSync('ffmpeg', args, { env, encoding: 'utf8' });
       if (r.status === 0 && fs.existsSync(thumb)) thumbs.push(thumb);
     });
-
     if (thumbs.length === 0) return { generated: false, count: files.length, path: null };
-
-    const cols = Math.min(4, thumbs.length);
-    const rows = Math.ceil(thumbs.length / cols);
-    const inputs = thumbs.flatMap((t) => ['-i', t]);
-    const filter = `${thumbs.map((_, i) => `[${i}:v]`).join('')}concat=n=${thumbs.length}:v=1:a=0,tile=${cols}x${rows}:padding=8:color=#0B0D12`;
-    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...inputs, '-filter_complex', filter, '-frames:v', '1', outPath], {
+    const fbCols = Math.min(4, thumbs.length);
+    const fbRows = Math.ceil(thumbs.length / fbCols);
+    const fbInputs = thumbs.flatMap((t) => ['-i', t]);
+    const fbFilter = `${thumbs.map((_, i) => `[${i}:v]`).join('')}concat=n=${thumbs.length}:v=1:a=0,tile=${fbCols}x${fbRows}:padding=8:color=#0B0D12`;
+    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...fbInputs, '-filter_complex', fbFilter, '-frames:v', '1', outPath], {
       env,
       encoding: 'utf8',
     });

@@ -68,7 +68,8 @@ const loadInitial = (): { project: ProjectData; past: ProjectData[]; imported: b
 };
 const initial = loadInitial();
 
-const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+const clone = <T,>(v: T): T =>
+  typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
 
 export const findClip = (
   project: ProjectData,

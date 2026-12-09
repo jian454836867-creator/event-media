@@ -17,8 +17,18 @@ import { activeFilmId, filmManifestPath, migrateFilmDelivery, migrateLegacyLibra
 
 const wb = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(wb, "..");
+const projectOnly = process.argv.includes("--project-only");
 const banner = "// 自动生成，勿手改：node scripts/gen-index.mjs\n";
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** 内容未变时绝不触发 writeFileSync，彻底消除无意义的 Vite 55 模块连环 HMR 风暴 */
+const writeIfChanged = (filePath, content) => {
+  try {
+    if (existsSync(filePath) && readFileSync(filePath, "utf8") === content) return false;
+  } catch { /* fall through */ }
+  writeFileSync(filePath, content);
+  return true;
+};
 
 // 先迁移旧成片库，再建立仓库级 public/ 链接，避免迁移触发 syncProjectPublic 清掉仓库级软链
 try { migrateLegacyLibrary(wb); migrateFilmDelivery(wb); }
@@ -116,7 +126,15 @@ const cardMdFrames = (category, slug) => {
 let libForDur = { cards: [] };
 try { libForDur = JSON.parse(readFileSync(join(repo, "gallery/api/library.json"), "utf8")); } catch { /* 下面再报 */ }
 const libDurFrames = (slug) => framesIn(libForDur.cards.find((c) => c.name === slug)?.duration);
+const demosReady =
+  existsSync(join(wb, "src/cards/demo-index.ts"))
+  && existsSync(join(wb, "src/cards/legacy-index.ts"))
+  && existsSync(join(wb, "src/cards/demoMeta.ts"));
+const skipDemoScan = projectOnly && demosReady;
+
 const demos = [];
+const meta = {};
+if (!skipDemoScan) {
 const walkDemos = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (e.name.startsWith("_") || e.name.startsWith(".")) continue;
@@ -155,7 +173,7 @@ const fallbackDurImports = demos
   .map((d, i) => (d.needDurImport ? `import { ${d.durExport} as d${i} } from "@demos/${d.rel}";` : ""))
   .filter(Boolean)
   .join("\n");
-writeFileSync(
+writeIfChanged(
   join(wb, "src/cards/demo-index.ts"),
   banner +
     'import type React from "react";\n' +
@@ -191,7 +209,7 @@ for (const card of legacy) {
     throw new Error(`legacy demo export missing: ${card.stem}`);
   legacyStems.add(card.stem);
 }
-writeFileSync(
+writeIfChanged(
   join(wb, "src/cards/legacy-index.ts"),
   banner +
     'import type React from "react";\n' +
@@ -239,7 +257,6 @@ const STEM_TO_STYLE_KEY = {
   UnitDotSwarmRegroupV2: "unit-dot-swarm-regroup",
   WhipBrakeReal: "whip-pan",
 };
-const meta = {};
 for (const d of demos) {
   const card = cardBySlug.get(d.slug);
   const styles = card?.styles ?? [];
@@ -248,7 +265,6 @@ for (const d of demos) {
   if (!style && styles.length === 1 && filesPerSlug.get(d.slug) === 1) style = styles[0];
   const cardZh = i18n.cardsZh?.[d.slug] ?? d.slug;
   const name = style ? (i18n.stylesZh?.[style.key] ?? style.key) : `${cardZh} · ${d.stem}`;
-  // 英文名与画廊英文模式一致：式 key / 卡 slug；英文一句话来自 translations.js（没有就留空，面板回退到中文）
   const nameEn = style ? style.key : `${d.slug} · ${d.stem}`;
   const summaryEn = (style && i18n.stylesEn?.[style.key]) || i18n.cardsEn?.[d.slug] || undefined;
   const catKey = card?.category ?? d.category;
@@ -272,7 +288,6 @@ const categoryEn = Object.fromEntries(
 const categories = [...new Set(demos.map((d) => meta[d.stem].categoryKey))]
   .sort((a, b) => (catOrder.indexOf(a) + 1 || 99) - (catOrder.indexOf(b) + 1 || 99))
   .map((k) => lib.categories?.[k]?.zh ?? k);
-// 俄文：workbench/i18n/ru/*.json 是平铺的 { 中文原文: 俄文 }（名称 / 分类 / 一句话），只取当前及旧工程兼容 demo 用到的条目
 const ruAll = {};
 const ruDir = join(wb, "i18n/ru");
 if (existsSync(ruDir))
@@ -285,7 +300,7 @@ for (const m of Object.values(meta)) {
 }
 for (const card of legacy) ruUsed.add(card.name).add(card.category);
 const textRu = Object.fromEntries(Object.entries(ruAll).filter(([zh]) => ruUsed.has(zh)));
-writeFileSync(
+writeIfChanged(
   join(wb, "src/cards/demoMeta.ts"),
   banner +
     "// demo 组件名 → 中文名 / 所属镜头卡 / 画廊分类 / 预览视频（gallery/media 本地已拉取时）/ 一句话\n" +
@@ -295,6 +310,7 @@ writeFileSync(
     `/** 分类中文名 → 英文名（i18n 词典合并用，英文界面按此显示分类） */\nexport const DEMO_CATEGORY_EN: Record<string, string> = ${JSON.stringify(categoryEn)};\n` +
     `/** 中文原文 → 俄文（demo 卡名 / 分类 / 一句话，来自 workbench/i18n/ru/*.json，俄文界面按此显示） */\nexport const DEMO_TEXT_RU: Record<string, string> = ${JSON.stringify(textRu, null, 2)};\n`,
 );
+}
 
 // —— 素材清单：扫描 public/（成片工程素材经符号链接接入；cardpreviews / bgmlib 单列）——
 const KIND = {
@@ -340,7 +356,7 @@ const listAudio = (sub) => {
   return out;
 };
 const bgmLib = listAudio("bgmlib");
-writeFileSync(
+writeIfChanged(
   join(wb, "src/mediaManifest.ts"),
   banner +
     "// 成片工程 public/ 素材清单：按本机 public/ 下的链接扫描生成（不进库）\n" +
@@ -360,7 +376,7 @@ if (projLinked) {
 }
 const manifestPath = filmManifestPath(projLink);
 const hasManifest = Boolean(manifestPath);
-writeFileSync(
+writeIfChanged(
   join(wb, "src/projMeta.ts"),
   banner +
     "// 已链接的成片工程：按本机 proj 链接生成（不进库）\n" +

@@ -110,18 +110,15 @@ function normToken(raw: string): string {
     .replace(/[\\s,，、。！？!?:：;；"'“”‘’（）()《》【】\\[\\]—\\-·]/g, '');
 }
 
-/** 查询指定镜头中口播念到某关键词/数字时的镜头本地触发帧 */
-export function cue(
-  shotId: string,
-  query: string | readonly string[],
-  opts: CueOptions = {},
-): number {
-  const { nth = 1, lead = 3, fallback = 18 } = opts;
-  const timeline = CUE_WORDS[shotId];
-  if (!timeline || timeline.length === 0) return fallback;
-  const queries = (Array.isArray(query) ? query : [query]).map(normToken).filter(Boolean);
-  if (queries.length === 0) return fallback;
+// 模块初始化期预建各镜头归一化字符流与词元索引 + 结果记忆化表，将渲染期每帧 O(W) 正则扫描降为 O(1) 查表
+interface CompiledShotIndex {
+  readonly timeline: readonly CueWord[];
+  readonly joined: string;
+  readonly charToWordIdx: readonly number[];
+}
 
+const COMPILED_SHOTS: Record<string, CompiledShotIndex> = {};
+for (const [shotId, timeline] of Object.entries(CUE_WORDS)) {
   let joined = '';
   const charToWordIdx: number[] = [];
   for (let i = 0; i < timeline.length; i++) {
@@ -131,7 +128,32 @@ export function cue(
       charToWordIdx.push(i);
     }
   }
+  COMPILED_SHOTS[shotId] = { timeline, joined, charToWordIdx };
+}
 
+const CUE_MEMO = new Map<string, number>();
+
+/** 查询指定镜头中口播念到某关键词/数字时的镜头本地触发帧（O(1) 记忆化查表） */
+export function cue(
+  shotId: string,
+  query: string | readonly string[],
+  opts: CueOptions = {},
+): number {
+  const { nth = 1, lead = 3, fallback = 18 } = opts;
+  const compiled = COMPILED_SHOTS[shotId];
+  if (!compiled || compiled.timeline.length === 0) return fallback;
+  const qKey = Array.isArray(query) ? query.join('\\u0001') : String(query);
+  const memoKey = \`\${shotId}|\${qKey}|\${nth}|\${lead}|\${fallback}\`;
+  const hit = CUE_MEMO.get(memoKey);
+  if (hit !== undefined) return hit;
+
+  const queries = (Array.isArray(query) ? query : [query]).map(normToken).filter(Boolean);
+  if (queries.length === 0) {
+    CUE_MEMO.set(memoKey, fallback);
+    return fallback;
+  }
+
+  const { timeline, joined, charToWordIdx } = compiled;
   for (const q of queries) {
     let searchFrom = 0;
     let hits = 0;
@@ -141,11 +163,14 @@ export function cue(
       hits += 1;
       if (hits === nth) {
         const wordIdx = charToWordIdx[pos] ?? 0;
-        return Math.max(0, timeline[wordIdx].f - lead);
+        const result = Math.max(0, timeline[wordIdx].f - lead);
+        CUE_MEMO.set(memoKey, result);
+        return result;
       }
       searchFrom = pos + Math.max(1, q.length);
     }
   }
+  CUE_MEMO.set(memoKey, fallback);
   return fallback;
 }
 

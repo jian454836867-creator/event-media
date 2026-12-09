@@ -1,5 +1,6 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getTopic, readJson, writeJson } from '../../workbench/scripts/topics.mjs';
 import {
   discoverByKeyword,
@@ -34,7 +35,7 @@ async function readStdin() {
   return raw ? JSON.parse(raw) : {};
 }
 
-async function dispatch({ route, root, body = {}, query = {} }) {
+export async function dispatch({ route, root, body = {}, query = {} }) {
   if (route === '/state') {
     return getRadarDashboardState({ wbRoot: root });
   }
@@ -260,12 +261,15 @@ async function dispatch({ route, root, body = {}, query = {} }) {
   throw new Error(`未知接口：${route}`);
 }
 
-const input = await readStdin();
-dispatch(input)
-  .then((data) => {
-    process.stdout.write(JSON.stringify({ ok: true, data }));
-  })
-  .catch((err) => {
-    process.stdout.write(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
-    process.exitCode = 1;
-  });
+const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (isMain) {
+  const input = await readStdin();
+  dispatch(input)
+    .then((data) => {
+      process.stdout.write(JSON.stringify({ ok: true, data }));
+    })
+    .catch((err) => {
+      process.stdout.write(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+      process.exitCode = 1;
+    });
+}

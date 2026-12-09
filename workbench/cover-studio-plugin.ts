@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
@@ -159,9 +159,18 @@ export function coverStudioPlugin(root: string): Plugin {
             full = join(topic.dir, "文案", "subtitles.srt");
           }
           if (!existsSync(full)) return sendJson(res, 404, { error: "文件不存在" });
+          const st = statSync(full);
+          const etag = `W/"${st.size}-${Math.round(st.mtimeMs)}"`;
+          if (req.headers["if-none-match"] === etag) {
+            res.statusCode = 304;
+            res.setHeader("ETag", etag);
+            res.end();
+            return;
+          }
           res.statusCode = 200;
           res.setHeader("Content-Type", file.endsWith(".srt") ? "text/plain; charset=utf-8" : "image/png");
-          res.setHeader("Cache-Control", "no-store");
+          res.setHeader("ETag", etag);
+          res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
           res.end(readFileSync(full));
           return;
         }
