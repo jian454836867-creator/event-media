@@ -9,7 +9,7 @@
 // 打包一次、渲多帧（remotion still 每次都重新打包，8 帧要跑八次 bundle）。
 // 退出码：0 全部一致；1 有帧存在差异；2 无法得出结论（前置缺失 / 比对未执行）——绝不假绿。
 import { bundle } from "@remotion/bundler";
-import { renderStill, selectComposition } from "@remotion/renderer";
+import { openBrowser, renderStill, selectComposition } from "@remotion/renderer";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, cpSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -18,7 +18,8 @@ import { fileURLToPath } from "node:url";
 const wb = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
-const FRAMES = opt("frames", "150,240,470,1000").split(",").map(Number);
+const explicitFrames = args.includes("--frames");
+const RAW_FRAMES = opt("frames", "150,240,470,1000").split(",").map(Number).filter((n) => Number.isFinite(n) && n >= 0);
 const TOL = Number(opt("tolerance", "2"));
 
 if (!existsSync(join(wb, "proj", "workbench.ts")) && !existsSync(join(wb, "proj", "workbench.tsx"))) {
@@ -65,13 +66,6 @@ const serveUrl = await bundle({
   }),
 });
 
-const render = async (id, frame) => {
-  const composition = await selectComposition({ serveUrl, id, inputProps: {} });
-  const output = join(out, `${id}-f${frame}.png`);
-  await renderStill({ composition, serveUrl, output, frame, imageFormat: "png", chromiumOptions: { gl: "angle" } });
-  return output;
-};
-
 const PY_DIFF = `
 import sys
 from PIL import Image, ImageChops
@@ -85,9 +79,39 @@ print(bad, a.size[0] * a.size[1], max(max(p) for p in px))
 `;
 
 const results = []; // { f, verdict: "same" | "diff" | "inconclusive", detail }
+let browser = null;
 try {
-  for (const f of FRAMES) {
-    const [a, b] = await Promise.all([render("ProjImported", f), render("ProjOriginal", f)]);
+  browser = typeof openBrowser === "function" ? await openBrowser("chrome", { chromiumOptions: { gl: "angle" } }) : null;
+  const compImported = await selectComposition({ serveUrl, id: "ProjImported", inputProps: {}, ...(browser ? { puppeteerInstance: browser } : {}) });
+  const compOriginal = await selectComposition({ serveUrl, id: "ProjOriginal", inputProps: {}, ...(browser ? { puppeteerInstance: browser } : {}) });
+  const minDur = Math.min(
+    Number.isFinite(compImported?.durationInFrames) ? compImported.durationInFrames : Infinity,
+    Number.isFinite(compOriginal?.durationInFrames) ? compOriginal.durationInFrames : Infinity,
+  );
+  const maxFrame = Number.isFinite(minDur) ? Math.max(0, minDur - 1) : Infinity;
+  let framesToCheck = RAW_FRAMES.filter((f) => f <= maxFrame);
+  if (!explicitFrames && Number.isFinite(maxFrame) && framesToCheck.length < RAW_FRAMES.length) {
+    // 短片（<1000f）按比例自动采样，避免越界崩溃
+    framesToCheck = [...new Set([0.15, 0.35, 0.6, 0.85].map((r) => Math.min(maxFrame, Math.max(0, Math.round(maxFrame * r)))))];
+  }
+  if (!framesToCheck.length) framesToCheck = [0];
+
+  const renderWithBrowser = async (composition, id, frame) => {
+    const output = join(out, `${id}-f${frame}.png`);
+    await renderStill({
+      composition,
+      serveUrl,
+      output,
+      frame,
+      imageFormat: "png",
+      ...(browser ? { puppeteerInstance: browser } : { chromiumOptions: { gl: "angle" } }),
+    });
+    return output;
+  };
+
+  for (const f of framesToCheck) {
+    const a = await renderWithBrowser(compImported, "ProjImported", f);
+    const b = await renderWithBrowser(compOriginal, "ProjOriginal", f);
     const py = spawnSync(python, ["-c", PY_DIFF, a, b, String(TOL)], { encoding: "utf8" });
     if (py.status !== 0) {
       const detail = (py.stdout + py.stderr).trim().split("\n").pop() ?? "";
@@ -107,7 +131,11 @@ try {
     console.log(`f${f}: ${same ? "✓ 一致" : "✗ 有差异"}  差异像素 ${bad}/${total} (${(ratio * 100).toFixed(3)}%)，最大通道差 ${maxd}`);
   }
 } finally {
+  if (browser) {
+    try { await browser.close({ silent: false }); } catch { /* ignore */ }
+  }
   if (serveUrl) rmSync(serveUrl, { recursive: true, force: true });
+  rmSync(renderPublic, { recursive: true, force: true });
 }
 
 const diff = results.filter((r) => r.verdict === "diff");

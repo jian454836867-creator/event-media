@@ -3,10 +3,11 @@
  * 零外部依赖，支持火山方舟 ARK_API_KEY / DeepSeek DEEPSEEK_API_KEY / OpenAI 兼容 OPENAI_API_KEY
  * 以及本机 .radar-api.json 热配置（不进 git）。
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractExactNumbersFromText } from '../paper-research/research.mjs';
+import { writeFileAtomic } from '../shared/fs-clean.mjs';
 import {
   countChars,
   enforcePlatformTitleLimits,
@@ -63,17 +64,19 @@ export function readLocalApiConfig(configFile = API_CONFIG_FILE) {
   }
 }
 
-export function saveLocalApiConfig({ provider = 'deepseek', apiKey = '', baseUrl = '', model = '' }, configFile = API_CONFIG_FILE) {
+export function saveLocalApiConfig({ provider = 'deepseek', apiKey = '', baseUrl = '', model = '', clearApiKey = false }, configFile = API_CONFIG_FILE) {
   const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.openai;
-  const cleanKey = String(apiKey || '').trim();
+  const existing = readLocalApiConfig(configFile);
+  const incomingKey = String(apiKey || '').trim();
+  const cleanKey = clearApiKey ? '' : incomingKey || String(existing?.apiKey || '').trim();
   const payload = {
     provider: preset.id,
     apiKey: cleanKey,
-    baseUrl: String(baseUrl || preset.baseUrl).trim().replace(/\/+$/, ''),
-    model: String(model || preset.defaultModel).trim(),
+    baseUrl: String(baseUrl || existing?.baseUrl || preset.baseUrl).trim().replace(/\/+$/, ''),
+    model: String(model || existing?.model || preset.defaultModel).trim(),
     updatedAt: new Date().toISOString(),
   };
-  writeFileSync(configFile, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  writeFileAtomic(configFile, JSON.stringify(payload, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
   return getPublicApiStatus(configFile);
 }
 
@@ -185,7 +188,7 @@ const SYSTEM_PROMPT = `你是百万播放深度数据科普视频总编。请把
    - gongzhonghao (≤30字)
    - toutiao (≤30字)
    - bilibili (≤40字)
-   - youtube (≤40字)
+   - youtube (≤100字)
    - zhihu (≤40字，提问式或机理解答)
 7. 仅输出合法 JSON，不要附带任何 Markdown 代码块以外的多余说明。`;
 
@@ -401,7 +404,7 @@ function buildScriptBeats(rawItem, track, narrativeType, cards, factClaims) {
     {
       act: '02 表象拆解 (0:30-2:30)',
       writablePoint: `用「${NARRATIVE_MODELS[narrativeType]?.label || '结构'}」视角拆开大众最容易误判的环节，对照公开指标 ${numB} 展示缺口在哪。`,
-      visualPlan: `一手参数/价格清单逐行对照 + ${card2} 动态对比滑块`,
+      visualPlan: `一手参数/价格清单左右并排对照卡 + ${card2} 双栏对比`,
     },
     {
       act: '03 学术底座深挖 (2:30-5:30)',

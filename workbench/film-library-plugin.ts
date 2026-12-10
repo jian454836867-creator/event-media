@@ -43,6 +43,9 @@ function resolveImportDir(root: string): string {
   return pubImported;
 }
 
+const MAX_MEDIA_UPLOAD_BYTES = 512 * 1024 * 1024;
+const inFlightImports = new Set<string>();
+
 function uniqueImportFilename(dir: string, rawName: string): { filename: string; kind: "video" | "image" | "audio" } | null {
   const base = basename(rawName || "").replace(/^\.+/, "");
   const ext = extname(base).toLowerCase();
@@ -51,10 +54,11 @@ function uniqueImportFilename(dir: string, rawName: string): { filename: string;
   const stem = base.slice(0, base.length - ext.length).replace(/[^a-zA-Z0-9\u4e00-\u9fff._-]/g, "_").replace(/^_+/, "") || "media";
   let candidate = `${stem}${ext}`;
   let idx = 1;
-  while (existsSync(join(dir, candidate))) {
+  while (existsSync(join(dir, candidate)) || inFlightImports.has(join(dir, candidate))) {
     candidate = `${stem}-${idx}${ext}`;
     idx += 1;
   }
+  inFlightImports.add(join(dir, candidate));
   return { filename: candidate, kind };
 }
 
@@ -115,7 +119,24 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
           const destPath = join(targetDir, resolved.filename);
           const ws = createWriteStream(tmpPath);
           let failed = false;
-          const cleanup = () => { try { unlinkSync(tmpPath); } catch { /* ignore */ } };
+          let uploadedBytes = 0;
+          const releaseSlot = () => { inFlightImports.delete(destPath); };
+          const cleanup = () => {
+            releaseSlot();
+            try { unlinkSync(tmpPath); } catch { /* ignore */ }
+          };
+          req.on("data", (chunk: Buffer | string) => {
+            if (failed) return;
+            uploadedBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk);
+            if (uploadedBytes > MAX_MEDIA_UPLOAD_BYTES) {
+              failed = true;
+              req.unpipe(ws);
+              ws.destroy();
+              cleanup();
+              send(413, { error: "fileTooLarge" });
+              req.destroy();
+            }
+          });
           ws.on("error", (err) => {
             if (failed) return;
             failed = true;
@@ -141,6 +162,7 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
             if (failed) return;
             try {
               renameSync(tmpPath, destPath);
+              releaseSlot();
               if (reindex) {
                 const result = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
                 if (result.status !== 0) {
@@ -184,8 +206,9 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
         if (!film) return send(404, { error: "filmNotFound" });
 
         if (req.method === "GET" && match[2] === "download") {
-          const archive = spawn("tar", ["-czf", "-", "-C", film.projectDir, "."], {
+          const archive = spawn("tar", ["--exclude=._*", "--exclude=.DS_Store", "-czf", "-", "-C", film.projectDir, "."], {
             stdio: ["ignore", "pipe", "pipe"],
+            env: { ...process.env, COPYFILE_DISABLE: "1" },
           });
           let headerWritten = false;
           const filename = encodeURIComponent(film.title + ".tar.gz").replace(/['()*]/g, (char) => "%" + char.charCodeAt(0).toString(16));

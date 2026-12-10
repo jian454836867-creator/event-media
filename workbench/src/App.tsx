@@ -96,17 +96,23 @@ export const App: React.FC = () => {
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `${project.name || "workbench-project"}.json`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const importJson = (file: File) => {
     file.text().then((text) => {
       try {
-        const p = validateProjectData(JSON.parse(text));
+        const raw = JSON.parse(text);
+        const unwrapped =
+          raw && typeof raw === "object" && "project" in raw && raw.project && typeof raw.project === "object"
+            ? raw.project
+            : raw;
+        const p = validateProjectData(unwrapped);
         useStore.getState().setProject(p);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "";

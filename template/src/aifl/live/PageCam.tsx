@@ -120,10 +120,17 @@ export const PageCam: React.FC<{
             transform: `translate(${960 / zoom - cx}px, ${540 / zoom - cy}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
             transformOrigin: `${cx}px ${cy}px`,
             transformStyle: 'preserve-3d',
-            filter: filters.length ? filters.join(' ') : undefined,
           }}
         >
-          <Img src={asset(src)} style={{ position: 'absolute', width: 1920, height: pageH }} />
+          <Img
+            src={asset(src)}
+            style={{
+              position: 'absolute',
+              width: 1920,
+              height: pageH,
+              filter: filters.length ? filters.join(' ') : undefined,
+            }}
+          />
           {children}
         </div>
       </div>

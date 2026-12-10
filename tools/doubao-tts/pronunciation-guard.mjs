@@ -331,15 +331,40 @@ export function verifyAndStampEpisodePronunciation(episodeId) {
     }
 
     let subConflict = null;
+    const spokenCompact = spoken.replace(/\s+/g, '');
     for (const [mk, mv] of Object.entries(masterMap)) {
-      if (mk.length >= 2 && term !== mk && term.includes(mk) && !spoken.includes(mv)) {
-        subConflict = { mk, mv };
+      if (mk.length < 2 || term === mk) continue;
+      if (spoken.includes(mv) || spokenCompact.includes(mv.replace(/\s+/g, ''))) continue;
+      const isAsciiKey = /^[A-Za-z0-9._-]+$/.test(mk);
+      const escapedMk = mk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matched = isAsciiKey
+        ? new RegExp(`(?<![A-Za-z0-9])${escapedMk}(?![A-Za-z0-9])`, 'i').test(term)
+        : term.includes(mk);
+      if (matched) {
+        subConflict = { mk, mv, isAsciiKey, escapedMk };
         break;
       }
     }
     if (subConflict) {
-      const alignedSpoken = spoken.replace(subConflict.mk, subConflict.mv);
+      const replaceRe = subConflict.isAsciiKey ? new RegExp(subConflict.escapedMk, 'gi') : null;
+      const alignedSpoken = replaceRe
+        ? spoken.replace(replaceRe, subConflict.mv)
+        : spoken.replace(subConflict.mk, subConflict.mv);
       if (alignedSpoken === spoken) {
+        // 英文原词在纯中文注音串里无法直接按英文字符 replace：若当期已为完整中文注音，记录冲突告警并提示或保留原读法；
+        // 若为中文子词冲突仍阻断要求显式对齐。
+        if (subConflict.isAsciiKey && !/[A-Za-z]/.test(spoken)) {
+          conflictsResolved.push({
+            type: 'SUBSTRING_ANCHOR_NOTE',
+            term,
+            anchor_term: subConflict.mk,
+            episode_spoken: spoken,
+            system_anchor_spoken: subConflict.mv,
+            resolution: 'KEPT_CHINESE_PHONETIC',
+          });
+          finalEpisodeMap[term] = spoken;
+          continue;
+        }
         return {
           ok: false,
           error: `「${term}」的读法与全局词「${subConflict.mk} → ${subConflict.mv}」冲突，请人工调整当期读法。`,

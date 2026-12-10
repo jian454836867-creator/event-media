@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { runPostRenderQa } from "../../tools/qa/post-render-qa.mjs";
-import { mediaToolEnv, resolveMediaBinary, validateNarrationProject } from "../../tools/narration/audio-assets.mjs";
+import { mediaToolEnv, validateNarrationProject } from "../../tools/narration/audio-assets.mjs";
 import { ensureHotDir } from "../../tools/shared/cache-paths.mjs";
+import { isJunkFile, readdirClean } from "../../tools/shared/fs-clean.mjs";
+import { resolveMediaBin } from "../../tools/shared/media-bin.mjs";
 import { getFilm, resolveProjectPublicDir } from "./film-delivery.mjs";
 import { listTopics, readJson, topicsRoot, writeJson } from "./topics.mjs";
 
@@ -22,8 +24,8 @@ function scanExportedTopicsFallback(wb) {
     if (!saved?.exportedAt) continue;
     const outDir = join(topic.dir, "成片");
     if (!existsSync(outDir)) continue;
-    const mp4s = readdirSync(outDir)
-      .filter((f) => f.endsWith(".mp4") && !f.startsWith("._"))
+    const mp4s = readdirClean(outDir)
+      .filter((f) => f.endsWith(".mp4") && !isJunkFile(f))
       .sort();
     if (!mp4s.length) continue;
     const jobs = mp4s.map((file) => {
@@ -32,6 +34,10 @@ function scanExportedTopicsFallback(wb) {
       const is60 = /_60fps/i.test(file);
       const isNoBgm = /_无BGM/i.test(file);
       const tag = `${is4k ? "4K" : "1080P"} ${is60 ? "60fps" : "30fps"}${isNoBgm ? " 无BGM" : ""}`;
+      const decodeErrors = Array.isArray(qa?.decodeErrors) ? qa.decodeErrors : [];
+      const blockers = Array.isArray(qa?.blockers)
+        ? qa.blockers
+        : decodeErrors.map((e) => `解码错误：${e}`);
       return {
         id: `${topic.id}:${file}`,
         topicId: topic.id,
@@ -40,7 +46,7 @@ function scanExportedTopicsFallback(wb) {
         progress: 1,
         output: file,
         outputPath: join(outDir, file),
-        ...(qa ? { qa: { ok: Boolean(qa.ok), warnings: qa.warnings || [], blockers: qa.blockers || [] } } : {}),
+        ...(qa ? { qa: { ok: Boolean(qa.ok) && decodeErrors.length === 0, decodeErrors, warnings: qa.warnings || [], blockers } } : {}),
       };
     });
     out.push({ topicId: topic.id, title: topic.title, exportedAt: saved.exportedAt, jobs });
@@ -138,13 +144,19 @@ function convertProjectFps(project, targetFps) {
   };
 }
 
-function readFinal(wb, topic) {
+function readFinal(wb, topic, includeExported = false) {
   const saved = readJson(savedFile(topic));
   if (!saved || saved.topicId !== topic.id || typeof saved.savedAt !== "string") return null;
-  if (saved.exportedAt) return null;
+  if (!includeExported && saved.exportedAt) return null;
   const film = getFilm(wb, saved.filmId);
   if (film?.topicId !== topic.id || !saved.project?.tracks) return null;
   return { saved, film, topic };
+}
+
+export function readSavedFinalByTopic(wb, topicId) {
+  const topic = listTopics(wb).find(({ id }) => id === topicId);
+  if (!topic) return null;
+  return readFinal(wb, topic, true);
 }
 
 function markTopicExported(topicDir, expectedSavedAt) {
@@ -157,17 +169,31 @@ function markTopicExported(topicDir, expectedSavedAt) {
 
 export function listFinals(wb) {
   return listTopics(wb).flatMap((topic) => {
-    const final = readFinal(wb, topic);
-    return final ? [{ topicId: topic.id, title: final.film.title, savedAt: final.saved.savedAt }] : [];
+    const final = readFinal(wb, topic, false);
+    return final ? [{ topicId: topic.id, title: final.film.title, savedAt: final.saved.savedAt, filmId: final.film.id }] : [];
   }).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
+export function listArchivedFinals(wb) {
+  return listTopics(wb).flatMap((topic) => {
+    const final = readFinal(wb, topic, true);
+    if (!final) return [];
+    return [{
+      topicId: topic.id,
+      title: final.film.title,
+      savedAt: final.saved.savedAt,
+      exportedAt: final.saved.exportedAt || null,
+      filmId: final.film.id,
+    }];
+  }).sort((a, b) => String(b.exportedAt || b.savedAt).localeCompare(String(a.exportedAt || a.savedAt)));
 }
 
 function copyTreeClone(from, to) {
   const st = statSync(from);
   if (st.isDirectory()) {
     mkdirSync(to, { recursive: true });
-    for (const ent of readdirSync(from)) {
-      if (ent.startsWith("._") || ent === ".DS_Store") continue;
+    for (const ent of readdirClean(from)) {
+      if (isJunkFile(ent)) continue;
       copyTreeClone(realpathSync(join(from, ent)), join(to, ent));
     }
   } else {
@@ -216,9 +242,24 @@ function optimalRenderConcurrency(scale) {
   return scale === 2 ? Math.max(4, Math.min(10, Math.floor(cpus * 0.72))) : Math.max(4, Math.min(12, cpus - 2));
 }
 
-function runFfmpegAsync(args, env, state) {
+function killProcessTree(child, signal = "SIGTERM") {
+  if (!child) return;
+  try {
+    if (process.platform !== "win32" && typeof child.pid === "number" && child.pid > 0) {
+      process.kill(-child.pid, signal);
+    }
+  } catch { /* process group may already be gone */ }
+  try { child.kill(signal); } catch { /* ignore */ }
+}
+
+function runFfmpegAsync(wb, args, env, state) {
   return new Promise((resolve) => {
-    const child = spawn(resolveMediaBinary("ffmpeg"), args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    const ffmpegBin = resolveMediaBin("ffmpeg", join(wb, ".."));
+    const child = spawn(ffmpegBin, args, {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(process.platform !== "win32" ? { detached: true } : {}),
+    });
     state.activeChild = child;
     let errBuf = "";
     child.stderr?.on("data", (d) => { errBuf = (errBuf + String(d)).slice(-1200); });
@@ -231,35 +272,37 @@ function runFfmpegAsync(args, env, state) {
 }
 
 /**
- * 第一性原理派生：从已渲染的 4K 60fps 主片直接经硬件 VideoToolbox 2×2 面积超采样（SSAA）
- * 隔偶数帧下变换生成 1080P 30fps（音频轨 -c:a copy 零损直通），耗时从数十分钟压至秒级。
+ * 第一性原理派生（D1 方案 A）：主渲染保持工程原生 30fps 4K 母片，
+ * 再经硬件 VideoToolbox 2×2 面积超采样（SSAA）下变换生成 1080P 30fps（音频轨 -c:a copy 零损直通），
+ * 100% 避免给 30fps 分镜套 speed=0.5 / Freeze 导致的慢放截断问题。
  */
-async function derive1080p30From4k60(masterMp4, outputTmp, job, state) {
+async function derive1080pFrom4kMaster(wb, masterMp4, outputTmp, targetFps, job, state) {
   const env = mediaToolEnv(process.env);
-  job.lastLine = "硬件超采样派生 1080P 30fps（复用 4K60 主渲染流）…";
+  const fpsVal = String(Math.round(Number(targetFps) || 30));
+  job.lastLine = `硬件超采样派生 1080P ${fpsVal}fps（复用 4K 原生母片）…`;
   job.progress = 0.25;
-  const vf = "select='not(mod(n,2))',setpts=N/(30*TB),scale=1920:1080:flags=area";
+  const vf = "scale=trunc(iw/4)*2:trunc(ih/4)*2:flags=area";
   // 优先 Apple VideoToolbox 硬件编解码
-  const vt = await runFfmpegAsync([
+  const vt = await runFfmpegAsync(wb, [
     "-y", "-v", "error", "-hwaccel", "videotoolbox", "-i", masterMp4,
-    "-vf", vf, "-r", "30", "-c:v", "h264_videotoolbox", "-b:v", "10M",
+    "-vf", vf, "-r", fpsVal, "-c:v", "h264_videotoolbox", "-b:v", "10M",
     "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "copy", outputTmp,
   ], env, state);
   if (vt.ok && existsSync(outputTmp) && statSync(outputTmp).size > 4096) {
     job.progress = 0.95;
-    job.lastLine = "1080P 30fps 硬件超采样派生完成";
+    job.lastLine = `1080P ${fpsVal}fps 硬件超采样派生完成`;
     return true;
   }
   if (state.cancelled) return false;
   // 沙盒/无硬件编码器环境回退极速 libx264（仍免去整遍 Chromium 渲染）
-  const sw = await runFfmpegAsync([
+  const sw = await runFfmpegAsync(wb, [
     "-y", "-v", "error", "-threads", "0", "-i", masterMp4,
-    "-vf", vf, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+    "-vf", vf, "-r", fpsVal, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
     "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "copy", outputTmp,
   ], env, state);
   if (sw.ok && existsSync(outputTmp) && statSync(outputTmp).size > 4096) {
     job.progress = 0.95;
-    job.lastLine = "1080P 30fps 超采样派生完成";
+    job.lastLine = `1080P ${fpsVal}fps 超采样派生完成`;
     return true;
   }
   return false;
@@ -271,20 +314,37 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
     let settled = false;
     let stallTimer = null;
     let hardTimer = null;
+    let killTimer = null;
+    let forceFinishTimer = null;
+    let pendingTimeoutError = null;
     const finish = (err) => {
       if (settled) return;
       settled = true;
       if (stallTimer) clearTimeout(stallTimer);
       if (hardTimer) clearTimeout(hardTimer);
+      if (killTimer) clearTimeout(killTimer);
+      if (forceFinishTimer) clearTimeout(forceFinishTimer);
       state.activeChild = null;
       resolve(err);
+    };
+    const terminateAndWait = (child, timeoutErr) => {
+      if (pendingTimeoutError || settled) return;
+      pendingTimeoutError = timeoutErr;
+      killProcessTree(child, "SIGTERM");
+      killTimer = setTimeout(() => {
+        killProcessTree(child, "SIGKILL");
+      }, 2000);
+      killTimer.unref?.();
+      forceFinishTimer = setTimeout(() => {
+        finish(timeoutErr);
+      }, 5000);
+      forceFinishTimer.unref?.();
     };
     const armStallTimer = (child) => {
       if (stallTimer) clearTimeout(stallTimer);
       if (timeoutMs <= 0) return;
       stallTimer = setTimeout(() => {
-        try { child.kill("SIGTERM"); } catch { /* ignore */ }
-        finish({
+        terminateAndWait(child, {
           code: "renderFailed",
           details: `渲染超时（超过 ${Math.round(timeoutMs / 1000)}s 无进度推进），已自动终止`,
           ...(tail.length ? { logTail: [...tail] } : {}),
@@ -305,6 +365,13 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
           job.progress = Math.min(1, Number(last[1]) / Number(last[2]));
           // 只要仍在持续出帧，重置心跳超时（绝不误杀长视频）
           if (!explicitTimeout && activeChildRef) armStallTimer(activeChildRef);
+        } else if (
+          !explicitTimeout &&
+          activeChildRef &&
+          /\b(?:Encoded\s+\d+\/\d+|Stitching|Bundling|Combined|Muxing|Copying)\b/i.test(line)
+        ) {
+          // 编码/封装/打包阶段持续输出日志时同样刷新心跳，避免 4K 长片编码被误杀
+          armStallTimer(activeChildRef);
         }
       }
     };
@@ -324,14 +391,18 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
       if (scale === 2) {
         cliArgs.push("--scale=2");
       }
-      const child = launch(process.execPath, cliArgs, { cwd: wb, env });
+      const spawnOpts = {
+        cwd: wb,
+        env,
+        ...(launch === spawn && process.platform !== "win32" ? { detached: true } : {}),
+      };
+      const child = launch(process.execPath, cliArgs, spawnOpts);
       activeChildRef = child;
       state.activeChild = child;
       armStallTimer(child);
       if (!explicitTimeout) {
         hardTimer = setTimeout(() => {
-          try { child.kill("SIGTERM"); } catch { /* ignore */ }
-          finish({
+          terminateAndWait(child, {
             code: "renderFailed",
             details: "渲染超过最大安全时长上限，已自动终止",
             ...(tail.length ? { logTail: [...tail] } : {}),
@@ -343,6 +414,9 @@ function runRemotion(wb, srcDir, temporary, publicDir, propsFile, job, launch, s
       child.stderr?.on("data", onChunk);
       child.once("error", (error) => finish({ code: "spawnFailed", details: error.message, ...(tail.length ? { logTail: [...tail] } : {}) }));
       child.once("close", (code, signal) => {
+        if (pendingTimeoutError) {
+          return finish(pendingTimeoutError);
+        }
         if (state.cancelled) {
           return finish({ code: "renderFailed", details: "已手动取消" });
         }
@@ -399,7 +473,7 @@ async function renderJob(wb, target, job, launch, state, timeoutMs, explicitTime
   const { srcDir, project, outputDir, prefix, baseTitle, workRoot, noBgm, scale = 1, targetFps, deriveFromMaster } = target;
   let workDir;
   try {
-    // 生产运行优先将 .render-* 临时目录建在内置 APFS 热盘，避免外接 exFAT 盘产生大量临时帧与 ._ 影子文件
+    // 生产运行将 .render-* 临时目录建在内置 APFS 本地缓存，避免污染仓库与工程目录
     const scratchParent = launch === spawn ? ensureHotDir("render-tmp") : workRoot;
     mkdirSync(scratchParent, { recursive: true });
     workDir = mkdtempSync(join(scratchParent, ".render-"));
@@ -409,14 +483,16 @@ async function renderJob(wb, target, job, launch, state, timeoutMs, explicitTime
     const effectiveProject = noBgm ? stripBgmTracks(fpsAdjusted) : fpsAdjusted;
 
     let derivedOk = false;
+    const masterSlot = target.masterSlot || "default";
+    const masterPath = masterContext?.masterPaths?.[masterSlot];
     if (
       deriveFromMaster
       && launch === spawn
-      && masterContext?.masterPath
-      && existsSync(masterContext.masterPath)
-      && statSync(masterContext.masterPath).size > 4096
+      && masterPath
+      && existsSync(masterPath)
+      && statSync(masterPath).size > 4096
     ) {
-      derivedOk = await derive1080p30From4k60(masterContext.masterPath, temporary, job, state);
+      derivedOk = await derive1080pFrom4kMaster(wb, masterPath, temporary, effectiveProject?.fps || 30, job, state);
       if (state.cancelled) return { code: "renderFailed", details: "已手动取消" };
     }
 
@@ -451,18 +527,26 @@ async function renderJob(wb, target, job, launch, state, timeoutMs, explicitTime
     job.output = filename;
     job.outputPath = finalPath;
     if (target.isMaster && masterContext) {
-      masterContext.masterPath = finalPath;
+      masterContext.masterPaths[masterSlot] = finalPath;
     }
-    try {
-      const qa = runPostRenderQa(finalPath);
-      job.qa = {
-        ok: qa.ok,
-        blackSegments: qa.blackSegments.length,
-        longSilences: qa.longSilences.length,
-        maxVolumeDb: qa.maxVolumeDb,
-        warnings: qa.warnings,
-      };
-    } catch { /* non-fatal post-render QA */ }
+    if (launch === spawn) {
+      try {
+        const qa = await runPostRenderQa(finalPath);
+        const decodeErrors = Array.isArray(qa?.decodeErrors) ? qa.decodeErrors : [];
+        const blockers = Array.isArray(qa?.blockers)
+          ? qa.blockers
+          : decodeErrors.map((e) => `解码错误：${e}`);
+        job.qa = {
+          ok: Boolean(qa?.ok) && decodeErrors.length === 0,
+          blackSegments: Array.isArray(qa?.blackSegments) ? qa.blackSegments.length : Number(qa?.blackSegments || 0),
+          longSilences: Array.isArray(qa?.longSilences) ? qa.longSilences.length : Number(qa?.longSilences || 0),
+          maxVolumeDb: qa?.maxVolumeDb ?? null,
+          decodeErrors,
+          blockers,
+          warnings: Array.isArray(qa?.warnings) ? qa.warnings : [],
+        };
+      } catch { /* non-fatal post-render QA */ }
+    }
     return null;
   } catch (error) {
     return { code: "renderFailed", details: error.message };
@@ -482,13 +566,18 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
   const cleanup = () => {
     state.cancelled = true;
     if (state.activeChild) {
-      try { state.activeChild.kill("SIGTERM"); } catch { /* ignore */ }
+      killProcessTree(state.activeChild, "SIGTERM");
       state.activeChild = null;
     }
     if (state.activeWorkDir) {
       try { rmSync(state.activeWorkDir, { recursive: true, force: true }); } catch { /* ignore */ }
       state.activeWorkDir = null;
     }
+  };
+  const detachProcessHooks = () => {
+    process.off("SIGINT", cleanup);
+    process.off("SIGTERM", cleanup);
+    process.off("exit", cleanup);
   };
   if (!options.skipProcessHooks) {
     process.once("SIGINT", cleanup);
@@ -520,7 +609,7 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
         baseTitle: target.baseTitle || target.title,
         topicDir: target.topicDir,
         savedAt: target.savedAt,
-        masterPath: null,
+        masterPaths: {},
         jobs: [],
       };
       entry.remaining += 1;
@@ -585,12 +674,13 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
 
   return {
     isRunning,
+    dispose: detachProcessHooks,
     status: () => batch,
     cancel() {
       if (!isRunning()) return false;
       state.cancelled = true;
       if (state.activeChild) {
-        try { state.activeChild.kill("SIGTERM"); } catch { /* ignore */ }
+        killProcessTree(state.activeChild, "SIGTERM");
       }
       return true;
     },
@@ -624,10 +714,17 @@ export function createRenderQueue(wb, launch = spawn, options = {}) {
           autoRemoveOnSuccess: dual || Boolean(opts?.autoRemoveOnSuccess),
         };
         if (dual) {
-          // 主渲染 4K 60fps 在前，1080P 30fps 直接由 4K60 硬件超采样派生（仅渲染一次浏览器画面）
+          // D1 方案 A：主渲染严格保持工程原生 30fps 4K 母片，1080P 直接由 4K 原生母片硬件超采样派生
+          const nativeFps = Math.round(Number(saved.project?.fps) || 30);
+          const pair = [
+            { ...common, title: `${film.title} [4K ${nativeFps}fps]`, scale: 2, targetFps: nativeFps, noBgm: false, isMaster: true, masterSlot: "default" },
+            { ...common, title: `${film.title} [1080P ${nativeFps}fps]`, scale: 1, targetFps: nativeFps, noBgm: false, deriveFromMaster: true, masterSlot: "default" },
+          ];
+          if (!includeNoBgm) return pair;
           return [
-            { ...common, title: `${film.title} [4K 60fps]`, scale: 2, targetFps: 60, noBgm: false, isMaster: true },
-            { ...common, title: `${film.title} [1080P 30fps]`, scale: 1, targetFps: 30, noBgm: false, deriveFromMaster: true },
+            ...pair,
+            { ...common, title: `${film.title} [4K ${nativeFps}fps 无BGM]`, scale: 2, targetFps: nativeFps, noBgm: true, isMaster: true, masterSlot: "noBgm" },
+            { ...common, title: `${film.title} [1080P ${nativeFps}fps 无BGM]`, scale: 1, targetFps: nativeFps, noBgm: true, deriveFromMaster: true, masterSlot: "noBgm" },
           ];
         }
         const base = { ...common, title: `${film.title}${resTag}`, noBgm: false, scale };

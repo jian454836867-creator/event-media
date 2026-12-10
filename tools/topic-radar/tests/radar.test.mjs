@@ -10,10 +10,13 @@ import {
   checkHardNumbers,
   chineseBigramJaccard,
   countChars,
+  debrandForXiaohongshu,
   enforcePlatformTitleLimits,
   isDuplicateCandidate,
+  normalizeCanonicalUrl,
   runSixGates,
 } from '../gates.mjs';
+import { validatePublishPackage } from '../../../workbench/scripts/cover-package.mjs';
 import {
   allocateTrackQuotas,
   applyFeedbackWeight,
@@ -30,7 +33,7 @@ import { getPublicApiStatus, saveLocalApiConfig } from '../llm-curate.mjs';
 import { buildDefaultCoverPrompts, buildScriptBeatsForTier, PLATFORM_SPECS, TRACKS } from '../tracks.mjs';
 import { syncAgyBridge } from '../sync-bridge.mjs';
 import { buildAgyCliArgs, getPublicBridgeStatus } from '../agy-bridge.mjs';
-import { buildDiscoverAgentPrompt, buildKeywordAgentPrompt, buildPromoteResumePrompt } from '../agent-prompts.mjs';
+import { buildDiscoverAgentPrompt, buildKeywordAgentPrompt, buildPromoteResumePrompt, shellQuote } from '../agent-prompts.mjs';
 
 function makeValidCandidate(overrides = {}) {
   const nowIso = new Date().toISOString();
@@ -489,6 +492,66 @@ test('12. Agent 驱动桥接同步、三风格×三画幅封面生图词与唯�
     const cliArgs = buildAgyCliArgs({ conversationId: 'conv-unique-001', prompt: resumePrompt, projectId: 'proj-1' });
     assert.equal(cliArgs[cliArgs.length - 2], '--print', '--print 必须紧跟在 prompt 之前');
     assert.equal(cliArgs[cliArgs.length - 1], resumePrompt);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('13. 硬化回归：URL 内容参数保留、去品牌词长降序、近 2 期防重锁、空密钥/桥接不覆写、完整交付包校验与 shell 转义', () => {
+  // 1) normalizeCanonicalUrl 保留内容 ID 参数、仅剥离追踪参数
+  assert.notEqual(
+    normalizeCanonicalUrl('https://openstd.samr.gov.cn/bzgk/gb/newGbInfo?hcno=111&utm_source=x'),
+    normalizeCanonicalUrl('https://openstd.samr.gov.cn/bzgk/gb/newGbInfo?hcno=222&fbclid=abc'),
+  );
+  assert.equal(
+    normalizeCanonicalUrl('https://www.youtube.com/watch?v=abc123&utm_medium=share&si=xyz'),
+    normalizeCanonicalUrl('https://youtube.com/watch?v=abc123'),
+  );
+
+  // 2) debrandForXiaohongshu 按词长降序替换
+  const db = debrandForXiaohongshu('实测 Apple Watch Ultra 续航', ['Apple', 'Apple Watch Ultra'], '高端运动手表');
+  assert.equal(db.title, '实测 高端运动手表 续航');
+
+  // 3) applyNarrativeRotationLock 同时锁定最近 2 期
+  const locked = applyNarrativeRotationLock(
+    [
+      { id: '1', narrativeType: 'ledger' },
+      { id: '2', narrativeType: 'rule' },
+      { id: '3', narrativeType: 'contrast' },
+    ],
+    ['rule', 'ledger'],
+  );
+  assert.equal(locked[0].id, '3');
+  assert.equal(locked[0].narrativeLocked, false);
+  assert.equal(locked[1].narrativeLocked, true);
+  assert.equal(locked[2].narrativeLocked, true);
+
+  // 4) shellQuote 阻断双引号/反引号/$() 注入
+  const quoted = shellQuote('test "$(rm -rf /)" `whoami`');
+  assert.ok(quoted.startsWith("'") && quoted.endsWith("'"));
+  assert.ok(!quoted.includes('"$(rm') || quoted.startsWith("'"));
+
+  // 5) 空 apiKey / 空桥接环境变量不抹除旧配置 + promote 预写 package.json 通过 validatePublishPackage
+  const root = mkdtempSync(join(tmpdir(), 'radar-hard-'));
+  const wbRoot = join(root, 'workbench');
+  mkdirSync(wbRoot, { recursive: true });
+  const stateFile = join(root, '.radar-state.json');
+  const apiCfgFile = join(root, '.radar-api.json');
+  const bridgeFile = join(root, '.agy-bridge.json');
+  try {
+    saveLocalApiConfig({ provider: 'deepseek', apiKey: 'sk-keep-me-123456', model: 'deepseek-chat' }, apiCfgFile);
+    const updatedApi = saveLocalApiConfig({ provider: 'deepseek', apiKey: '', model: 'deepseek-reasoner' }, apiCfgFile);
+    assert.equal(updatedApi.configured, true);
+    assert.equal(updatedApi.keyHint, 'sk-k***3456');
+
+    syncAgyBridge(bridgeFile, { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:50000', ANTIGRAVITY_CSRF_TOKEN: 'secret-tok', HOME: root });
+    const afterEmpty = syncAgyBridge(bridgeFile, { HOME: root });
+    assert.equal(afterEmpty.hasLs, true);
+
+    const promoted = promoteCandidate({ candidate: makeValidCandidate(), durationTier: 'T2', wbRoot, stateFile });
+    const pkg = JSON.parse(readFileSync(join(promoted.topic.dir, '交付包', 'package.json'), 'utf8'));
+    const val = validatePublishPackage(pkg);
+    assert.equal(val.ok, true, `package.json 校验失败：${val.errors.join('；')}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

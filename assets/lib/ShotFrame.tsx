@@ -40,7 +40,8 @@ export const ShotFrame: React.FC<ShotFrameProps> = ({
   style,
   children,
 }) => {
-  const safeBottom = Math.max(176, bottom);
+  const styleBottom = typeof style?.bottom === 'number' ? style.bottom : bottom;
+  const safeBottom = Math.max(176, bottom, styleBottom);
 
   const layoutStyle: React.CSSProperties =
     layout === 'split-2col'
@@ -80,10 +81,13 @@ export const ShotFrame: React.FC<ShotFrameProps> = ({
         top,
         left: padX,
         right: padX,
-        bottom: safeBottom,
         boxSizing: 'border-box',
+        minHeight: 0,
+        minWidth: 0,
+        overflow: 'hidden',
         ...layoutStyle,
         ...style,
+        bottom: safeBottom,
       }}
     >
       {children}

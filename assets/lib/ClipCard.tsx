@@ -3,10 +3,10 @@ import {
   OffthreadVideo,
   Sequence,
   interpolate,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
+import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 // ClipCard — wraps an external video clip (mp4) into a "card hero" that shot
 // recipes designed for DOM/SVG subjects (spotlight-hero-card,
@@ -51,10 +51,12 @@ const LoopLayer: React.FC<{
   // f=step+fadeOut. Adjacent layers are spaced `step` apart and each fades
   // out over `fadeOut` into the next one's `fadeIn` window.
   let envelope: number;
-  if (frame <= fadeIn) {
-    envelope = fadeIn === 0 ? 1 : interpolate(frame, [0, fadeIn], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  if (fadeIn > 0 && frame < fadeIn) {
+    envelope = interpolate(frame, [0, fadeIn], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   } else if (frame <= step) {
     envelope = 1;
+  } else if (fadeOut <= 0) {
+    envelope = 0;
   } else {
     envelope = interpolate(frame, [step, step + fadeOut], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   }
@@ -64,7 +66,7 @@ const LoopLayer: React.FC<{
 
   return (
     <OffthreadVideo
-      src={staticFile(src)}
+      src={resolveAssetSrc(src)}
       muted={muted}
       volume={volume}
       startFrom={startFrom}
@@ -115,13 +117,10 @@ export const ClipCard: React.FC<{
   // a visible, audible clip instead of a layer that instantly fades to 0.
   // step must also be >= crossfade, else >2 layers overlap at once and the
   // complementary envelopes no longer sum to 1 (visual/audio stack past full).
-  const step = loopDurationInFrames
-    ? loopDurationInFrames - startFrom - loopCrossfadeInFrames
-    : 0;
-  const canLoop =
-    !!loopDurationInFrames &&
-    loopDurationInFrames > loopCrossfadeInFrames &&
-    step >= loopCrossfadeInFrames;
+  const xfade = Math.max(0, Math.round(loopCrossfadeInFrames));
+  const playable = loopDurationInFrames ? Math.max(0, loopDurationInFrames - startFrom) : 0;
+  const step = playable > xfade ? playable - xfade : 0;
+  const canLoop = !!loopDurationInFrames && step > 0 && step >= xfade;
   if (canLoop) {
     const shotFrames = durationInFrames ?? compDuration;
     const n = Math.max(1, Math.ceil(shotFrames / step));
@@ -131,7 +130,7 @@ export const ClipCard: React.FC<{
           <Sequence
             key={i}
             from={i * step}
-            durationInFrames={loopDurationInFrames}
+            durationInFrames={Math.max(1, playable)}
             layout="none"
           >
             <LoopLayer
@@ -139,8 +138,8 @@ export const ClipCard: React.FC<{
               size={size}
               muted={muted}
               startFrom={startFrom}
-              fadeIn={i === 0 ? 0 : loopCrossfadeInFrames}
-              fadeOut={loopCrossfadeInFrames}
+              fadeIn={i === 0 ? 0 : xfade}
+              fadeOut={xfade}
               step={step}
             />
           </Sequence>
@@ -150,7 +149,7 @@ export const ClipCard: React.FC<{
   } else {
     video = (
       <OffthreadVideo
-        src={staticFile(src)}
+        src={resolveAssetSrc(src)}
         muted={muted}
         startFrom={startFrom}
         style={{

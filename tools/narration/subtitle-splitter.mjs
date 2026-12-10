@@ -119,8 +119,12 @@ function tokenizeIntoClauses(cleanedText) {
  * Split a single extra-long punctuation-free clause ONLY at natural whitespace or discourse conjunctions,
  * never slicing inside an English word, number, or 2-char phrase.
  */
-function softSplitLongClause(clause, maxChars) {
-  if (countEffectiveChars(clause) <= maxChars * 1.45) {
+function rawCharLen(str) {
+  return Array.from(String(str ?? '').trim()).length;
+}
+
+function softSplitLongClause(clause, maxChars, maxRawChars = 22) {
+  if (countEffectiveChars(clause) <= maxChars * 1.45 && rawCharLen(clause) <= maxRawChars) {
     return [clause];
   }
 
@@ -132,7 +136,7 @@ function softSplitLongClause(clause, maxChars) {
       let cur = '';
       for (const w of words) {
         const candidate = cur ? `${cur} ${w}` : w;
-        if (cur && countEffectiveChars(candidate) > maxChars) {
+        if (cur && (countEffectiveChars(candidate) > maxChars || rawCharLen(candidate) > maxRawChars)) {
           parts.push(cur);
           cur = w;
         } else {
@@ -152,7 +156,11 @@ function softSplitLongClause(clause, maxChars) {
   const merged = [];
   let acc = '';
   for (const sp of subParts) {
-    if (acc && countEffectiveChars(acc) >= 6 && countEffectiveChars(acc + sp) > maxChars) {
+    if (
+      acc &&
+      countEffectiveChars(acc) >= 6 &&
+      (countEffectiveChars(acc + sp) > maxChars || rawCharLen(acc + sp) > maxRawChars)
+    ) {
       merged.push(acc);
       acc = sp;
     } else {
@@ -176,6 +184,7 @@ function stripTrailingWeakPunct(text) {
  */
 export function splitTextByPunctuationRule(text, opts = {}) {
   const maxChars = Number.isFinite(opts.maxChars) && opts.maxChars > 4 ? opts.maxChars : 20;
+  const maxRawChars = Number.isFinite(opts.maxRawChars) && opts.maxRawChars > 4 ? opts.maxRawChars : 22;
   const minChars = Number.isFinite(opts.minChars) && opts.minChars > 0 ? opts.minChars : Math.min(5, Math.floor(maxChars * 0.35));
   const stripTrailing = opts.stripTrailingWeakPunct !== false;
 
@@ -183,10 +192,13 @@ export function splitTextByPunctuationRule(text, opts = {}) {
   if (!cleaned) return [];
 
   const rawClauses = tokenizeIntoClauses(cleaned);
-  const clauses = rawClauses.flatMap((c) => softSplitLongClause(c, maxChars));
+  const clauses = rawClauses.flatMap((c) => softSplitLongClause(c, maxChars, maxRawChars));
 
   const chunks = [];
   let buf = '';
+
+  const joinParts = (a, b) => (/[A-Za-z0-9]$/.test(a) && /^[A-Za-z0-9]/.test(b) ? `${a} ${b}` : `${a}${b}`);
+  const displayRawLen = (s) => rawCharLen(stripTrailing ? stripTrailingWeakPunct(s) : s.trim());
 
   for (let i = 0; i < clauses.length; i++) {
     const clause = clauses[i];
@@ -195,13 +207,20 @@ export function splitTextByPunctuationRule(text, opts = {}) {
     if (!buf) {
       buf = clause;
     } else {
-      const combined = /[A-Za-z0-9]$/.test(buf) && /^[A-Za-z0-9]/.test(clause) ? `${buf} ${clause}` : `${buf}${clause}`;
-      buf = combined;
+      const combined = joinParts(buf, clause);
+      // 严禁因英文 0.55 折算合并出原始长度超过 22 字的长字幕
+      if (displayRawLen(combined) > maxRawChars || countEffectiveChars(combined) > maxChars) {
+        chunks.push(buf.trim());
+        buf = clause;
+      } else {
+        buf = combined;
+      }
     }
 
     const curLen = countEffectiveChars(buf);
     const nextLen = countEffectiveChars(nextClause);
     const endsWithStrongPunct = /[。！？!?]|——|……/.test(buf.slice(-2));
+    const nextCombinedRaw = nextClause ? displayRawLen(joinParts(buf, nextClause)) : 0;
 
     if (endsWithStrongPunct && curLen >= Math.max(3, minChars - 1)) {
       chunks.push(buf.trim());
@@ -209,7 +228,10 @@ export function splitTextByPunctuationRule(text, opts = {}) {
       continue;
     }
 
-    if (curLen >= minChars && (curLen >= Math.min(11, maxChars * 0.55) || curLen + nextLen > maxChars)) {
+    if (
+      curLen >= minChars &&
+      (curLen >= Math.min(11, maxChars * 0.55) || curLen + nextLen > maxChars || nextCombinedRaw > maxRawChars)
+    ) {
       chunks.push(buf.trim());
       buf = '';
     }
@@ -218,14 +240,17 @@ export function splitTextByPunctuationRule(text, opts = {}) {
   if (buf.trim()) {
     const tail = buf.trim();
     const tailLen = countEffectiveChars(tail);
-    if (
-      chunks.length > 0 &&
-      tailLen < minChars &&
-      countEffectiveChars(chunks[chunks.length - 1]) + tailLen <= maxChars + 4
-    ) {
+    if (chunks.length > 0 && tailLen < minChars) {
       const prev = chunks[chunks.length - 1];
-      chunks[chunks.length - 1] =
-        /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(tail) ? `${prev} ${tail}` : `${prev}${tail}`;
+      const merged = joinParts(prev, tail);
+      if (
+        displayRawLen(merged) <= maxRawChars &&
+        countEffectiveChars(prev) + tailLen <= maxChars + 4
+      ) {
+        chunks[chunks.length - 1] = merged;
+      } else {
+        chunks.push(tail);
+      }
     } else {
       chunks.push(tail);
     }

@@ -22,7 +22,7 @@ import {
   DEFAULT_STATE_FILE,
   DEFAULT_WB_ROOT,
   loadRadarState,
-  saveRadarState,
+  mergeAndSaveRadarState,
 } from './radar.mjs';
 import {
   buildDefaultCoverPrompts,
@@ -30,6 +30,7 @@ import {
   DURATION_TIER_MAP,
   getRecommendedCards,
   NARRATIVE_MODELS,
+  PLATFORM_SPEC_MAP,
   TRACK_MAP,
 } from './tracks.mjs';
 
@@ -207,25 +208,29 @@ export function promoteCandidate({
   const factClaims = Array.isArray(target.factClaims) ? target.factClaims : [];
   const academicBackbone = Array.isArray(target.academicBackbone) ? target.academicBackbone : [];
   const dossierInputs = [
-    ...factClaims.map((f, idx) => ({
-      title: `${f.factId || `F${idx + 1}`} · ${String(f.claim || '').slice(0, 80)}`,
-      publisher: f.epistemicGrade || 'primary_doc',
-      date: now.toISOString().slice(0, 10),
-      year: String(now.getFullYear()),
-      url: f.sourceUrl || target.sourceUrl || 'https://openalex.org/',
-      track: f.epistemicGrade === 'primary_doc' ? 'academic' : 'context',
-      quote: String(f.claim || ''),
-    })),
-    ...academicBackbone.map((a) => ({
-      title: a.title || '学术实证文献',
-      publisher: a.publisher || 'Academic',
-      date: a.year || '',
-      year: a.year || '',
-      cited_by_count: a.citedBy ?? null,
-      url: a.url || 'https://openalex.org/',
-      track: 'academic',
-      quote: String(a.quote || a.title || ''),
-    })),
+    ...factClaims
+      .filter((f) => Boolean(String(f?.sourceUrl || target.sourceUrl || '').trim()))
+      .map((f, idx) => ({
+        title: `${f.factId || `F${idx + 1}`} · ${String(f.claim || '').slice(0, 80)}`,
+        publisher: f.epistemicGrade || 'primary_doc',
+        date: now.toISOString().slice(0, 10),
+        year: String(now.getFullYear()),
+        url: String(f.sourceUrl || target.sourceUrl || '').trim(),
+        track: f.epistemicGrade === 'primary_doc' ? 'academic' : 'context',
+        quote: String(f.claim || ''),
+      })),
+    ...academicBackbone
+      .filter((a) => Boolean(String(a?.url || '').trim()))
+      .map((a) => ({
+        title: a.title || '学术实证文献',
+        publisher: a.publisher || 'Academic',
+        date: a.year || '',
+        year: a.year || '',
+        cited_by_count: a.citedBy ?? null,
+        url: String(a.url || '').trim(),
+        track: 'academic',
+        quote: String(a.quote || a.title || ''),
+      })),
   ];
 
   const dossier = buildDossier(
@@ -256,6 +261,7 @@ export function promoteCandidate({
     targetDuration: tierSpec.targetDuration,
     wordBudget: tierSpec.wordBudget,
     evidenceDepthTarget: tierSpec.evidenceDepth,
+    subShotPolicy: tierSpec.subShotPolicy || null,
     isHotAcademicFused: Boolean(target.isHotAcademicFused),
     hotTrigger: target.hotTrigger || null,
     academicBackbone,
@@ -296,16 +302,53 @@ export function promoteCandidate({
   const coverPromptsPath = join(copyDir, 'cover-prompts.md');
   writeFileSync(coverPromptsPath, renderCoverPromptsMarkdown(topic.id, selectedTitle, coverPrompts), 'utf8');
 
-  // 同步预写入 交付包/package.json（若尚不存在），让「封面与发布包」工作台打开即自动带出 8 平台标题 + 3:4 / 9:16 / 16:9 生图词
+  // 同步预写入合法完整的 交付包/package.json（通过 cover-package.mjs --validate 全部 8 平台校验，且带出三风格×三画幅生图词）
   const packDir = join(topic.dir, '交付包');
   mkdirSync(packDir, { recursive: true });
   const packJsonPath = join(packDir, 'package.json');
   if (!existsSync(packJsonPath)) {
+    const defaultCaption =
+      String(brief.viewerTakeaway || brief.openingContrast || selectedTitle).trim() ||
+      `${selectedTitle}：一手公开数据与实证拆解。`;
+    const defaultFirstComment = `本期引用的公开标准、论文与实测链接均已整理至来源台账，欢迎在评论区补充你遇到的真实案例或最新官方说明。`;
+    const defaultHashtags = [
+      brief.trackName || '深度数据科普',
+      brief.narrativeLabel || '证据拆解',
+      '公开数据核验',
+    ].filter(Boolean);
+    const defaultChapters = [
+      { time: '00:00', title: tierScriptBeats[0]?.act || '开场事实反差' },
+      ...tierScriptBeats.slice(1, 5).map((b, idx) => ({
+        time: `0${idx + 1}:30`,
+        title: b.act || `章节 ${idx + 2}`,
+      })),
+    ];
+    if (defaultChapters.length < 2) {
+      defaultChapters.push({ time: '01:00', title: '一手证据拆解与避坑清单' });
+    }
+    const articleSections = [
+      `# ${selectedTitle}`,
+      brief.openingContrast || defaultCaption,
+      brief.uniqueThesis ? `核心观点：${brief.uniqueThesis}` : '',
+      ...factClaims.map((f, i) => `证据 F0${i + 1}：${f.claim}${f.sourceUrl ? `（来源：${f.sourceUrl}）` : ''}`),
+      ...tierScriptBeats.map((b) => `${b.act}：${b.writablePoint}`),
+      `证据边界说明：${brief.missingEvidenceNote}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const safeArticle =
+      articleSections.length >= 120
+        ? articleSections
+        : `${articleSections}\n\n本期内容围绕「${selectedTitle}」梳理公开官方公报、行业标准与学术实证档案，帮助普通观众在日常消费与决策中快速识别关键指标差异与规则边界。`;
+    const safeSummary = Array.from(defaultCaption).slice(0, 110).join('');
+
     const platEntries = {};
     for (const [pid, ptitle] of Object.entries(finalPlatformTitles)) {
-      platEntries[pid] = {
+      const spec = PLATFORM_SPEC_MAP[pid];
+      const entry = {
         title: ptitle,
         altTitles: [ptitle],
+        hashtags: defaultHashtags,
         coverText: {
           line1: coverPrompts.line1,
           line2: coverPrompts.line2,
@@ -314,6 +357,17 @@ export function promoteCandidate({
         prompts: coverPrompts.prompts,
         promptsByRatio: coverPrompts.byRatio,
       };
+      if (pid === 'gongzhonghao') {
+        entry.summary = safeSummary;
+        entry.article = safeArticle;
+      } else {
+        entry.caption = defaultCaption;
+        entry.firstComment = defaultFirstComment;
+      }
+      if (spec?.needChapters) {
+        entry.chapters = defaultChapters;
+      }
+      platEntries[pid] = entry;
     }
     writeJson(packJsonPath, {
       schemaVersion: 2,
@@ -332,15 +386,17 @@ export function promoteCandidate({
     writeFileSync(complianceLedgerPath, renderComplianceLedgerMarkdown(brief), 'utf8');
   }
 
-  // 6. 从候选池移除并记入去重指纹
-  state.candidates = state.candidates.filter((c) => c.id !== target.id);
-  state.promotedFingerprints.push({
-    topicId: topic.id,
-    title: selectedTitle,
-    urls: [target.sourceUrl, ...factClaims.map((f) => f.sourceUrl)].filter(Boolean),
-    promotedAt: now.toISOString(),
-  });
-  saveRadarState(state, stateFile);
+  // 6. 原子合并更新 .radar-state.json（从候选池移除并记入去重指纹）
+  mergeAndSaveRadarState((latest) => {
+    latest.candidates = latest.candidates.filter((c) => c.id !== target.id);
+    latest.promotedFingerprints.push({
+      topicId: topic.id,
+      title: selectedTitle,
+      urls: [target.sourceUrl, ...factClaims.map((f) => f.sourceUrl)].filter(Boolean),
+      promotedAt: now.toISOString(),
+    });
+    return latest;
+  }, stateFile);
 
   return {
     ok: true,

@@ -1,5 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, OffthreadVideo, Sequence, useCurrentFrame } from 'remotion';
+import { ChannelBadge } from './ChannelBadge';
+import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type CinematicHookClip = {
   /** 真实实拍 / 可商用素材库 / 大模型生成视频路径（staticFile(...)） */
@@ -17,7 +19,7 @@ export type CinematicHookProps = {
   clips: CinematicHookClip[];
   /** 电影级调色预设：noir=冷峻纪录片，warm_doc=暖调商业调查，clean=原色微压暗 */
   grade?: 'noir' | 'warm_doc' | 'clean';
-  /** 是否开启 2.35:1 宽银幕电影遮幅（默认 true） */
+  /** 是否开启 2.35:1 宽银幕电影遮幅（默认 false，避免横切底部 46px 字幕） */
   letterbox?: boolean;
   /** 遮幅平滑拉开成 16:9 的起始帧（不传则保持微遮幅） */
   letterboxOpenAt?: number;
@@ -53,7 +55,7 @@ const HookClipLayer: React.FC<{ clip: CinematicHookClip; filter: string }> = ({ 
   return (
     <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#0A0C10' }}>
       <OffthreadVideo
-        src={clip.src}
+        src={resolveAssetSrc(clip.src)}
         startFrom={clip.startFrom ?? 0}
         muted={!clip.volume || clip.volume <= 0}
         volume={clip.volume ?? 0}
@@ -78,7 +80,7 @@ const HookClipLayer: React.FC<{ clip: CinematicHookClip; filter: string }> = ({ 
 export const CinematicHook: React.FC<CinematicHookProps> = ({
   clips,
   grade = 'noir',
-  letterbox = true,
+  letterbox = false,
   letterboxOpenAt,
   headlineAt,
   dimAt,
@@ -150,7 +152,7 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '0 140px 150px',
+            padding: '0 140px 176px',
             textAlign: 'center',
             opacity: headlineP,
             transform: `translateY(${((1 - headlineP) * 22).toFixed(2)}px)`,
@@ -239,31 +241,10 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
         </>
       )}
 
-      {/* 右上角频道常驻角标 */}
-      {channelBadge && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 44,
-            right: 68,
-            zIndex: 55,
-            padding: '5px 14px',
-            borderRadius: 6,
-            border: '1px solid rgba(255, 255, 255, 0.18)',
-            background: 'rgba(10, 12, 16, 0.52)',
-            color: 'rgba(241, 245, 249, 0.72)',
-            fontFamily: '"PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif',
-            fontSize: 18,
-            fontWeight: 600,
-            letterSpacing: '0.1em',
-            pointerEvents: 'none',
-          }}
-        >
-          {channelBadge}
-        </div>
-      )}
+      {/* 右上角统一频道常驻角标 */}
+      {channelBadge && <ChannelBadge name={channelBadge} />}
 
-      {/* AI 生成视频合规提示 */}
+      {/* AI 生成视频合规提示（停靠左上安全区，与默认 bottom-left SourceCredit 天然错开） */}
       {isAiVideo && (
         <div
           style={{

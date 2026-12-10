@@ -11,9 +11,10 @@
  *   - 完整 CLI 入口：discover / state / feedback / adjacent / recheck
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
 import {
   extractExactNumbersFromText,
   searchArxiv,
@@ -175,15 +176,22 @@ export function loadRadarState(stateFile = DEFAULT_STATE_FILE) {
 
 export function saveRadarState(state, stateFile = DEFAULT_STATE_FILE) {
   const next = { ...state, updatedAt: new Date().toISOString() };
-  writeFileSync(stateFile, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  writeFileAtomic(stateFile, JSON.stringify(next, null, 2) + '\n', 'utf8');
   return next;
+}
+
+/** 读写合并保存 .radar-state.json：防止 30s 发现窗口覆写并发期间的用户略过/立项/回标操作 */
+export function mergeAndSaveRadarState(mutator, stateFile = DEFAULT_STATE_FILE) {
+  const latest = loadRadarState(stateFile);
+  const updated = mutator(latest) || latest;
+  return saveRadarState(updated, stateFile);
 }
 
 function hasExportedMp4(topicDir) {
   const filmDir = join(topicDir, '成片');
   if (!existsSync(filmDir)) return false;
   try {
-    return readdirSync(filmDir).some((name) => !name.startsWith('.') && /\.mp4$/i.test(name));
+    return readdirClean(filmDir).some((name) => !name.startsWith('.') && /\.mp4$/i.test(name));
   } catch {
     return false;
   }
@@ -193,7 +201,7 @@ function hasDeliveredProject(topicDir) {
   const delivDir = join(topicDir, '交付');
   if (!existsSync(delivDir)) return false;
   try {
-    return readdirSync(delivDir).some((name) => !name.startsWith('.') && existsSync(join(delivDir, name, 'project')));
+    return readdirClean(delivDir).some((name) => !name.startsWith('.') && existsSync(join(delivDir, name, 'project')));
   } catch {
     return false;
   }
@@ -580,8 +588,12 @@ export async function discoverByKeyword({
   }
 
   const ordered = applyNarrativeRotationLock(survivors, recentNarratives);
-  state.candidates = [...ordered, ...state.candidates];
-  saveRadarState(state, stateFile);
+  mergeAndSaveRadarState((latest) => {
+    const dismissedIds = new Set((latest.dismissed || []).map((d) => d.id).filter(Boolean));
+    const freshOrdered = ordered.filter((c) => !dismissedIds.has(c.id));
+    latest.candidates = [...freshOrdered, ...latest.candidates.filter((c) => !freshOrdered.some((f) => f.id === c.id))];
+    return latest;
+  }, stateFile);
 
   return {
     keyword: cleanKeyword,
@@ -711,16 +723,23 @@ export async function discoverTopics({
   const trackWeightMap = Object.fromEntries(quotas.map((q) => [q.trackId, q.effectiveWeight]));
   const topPerNarrative = selectTopOnePerNarrative(survivors, trackWeightMap);
   const ordered = applyNarrativeRotationLock(topPerNarrative, recentNarratives);
-  // 若指定单赛道刷新，保留其他赛道现有候选并按每类最优去重
-  const mergedCandidates = trackId
-    ? applyNarrativeRotationLock(
-        selectTopOnePerNarrative([...ordered, ...state.candidates.filter((c) => c.trackId !== trackId)], trackWeightMap),
-        recentNarratives,
-      )
-    : ordered;
-
-  state.candidates = mergedCandidates;
-  saveRadarState(state, stateFile);
+  let mergedCandidates = ordered;
+  mergeAndSaveRadarState((latest) => {
+    const dismissedIds = new Set((latest.dismissed || []).map((d) => d.id).filter(Boolean));
+    const filteredOrdered = ordered.filter((c) => !dismissedIds.has(c.id));
+    // 若指定单赛道刷新，保留其他赛道现有候选并按每类最优去重；否则保留最新并发操作写入的 dismissed/tracks/promotedFingerprints
+    mergedCandidates = trackId
+      ? applyNarrativeRotationLock(
+          selectTopOnePerNarrative(
+            [...filteredOrdered, ...latest.candidates.filter((c) => c.trackId !== trackId && !dismissedIds.has(c.id))],
+            trackWeightMap,
+          ),
+          recentNarratives,
+        )
+      : filteredOrdered;
+    latest.candidates = mergedCandidates;
+    return latest;
+  }, stateFile);
 
   return {
     candidates: mergedCandidates,
@@ -800,7 +819,7 @@ export function dismissCandidate({ candidateId, stateFile = DEFAULT_STATE_FILE }
   return { ok: true, remaining: state.candidates.length };
 }
 
-/** 爆款一键追击相邻题：围绕同痛点、切换不同叙事模型生成 3–5 个相邻追击候选 */
+/** 爆款一键追击相邻题：严格基于父选题真实一手 factClaims 延展不同叙事模型（零伪造数字与首页占位 URL） */
 export function generateAdjacentCandidates({
   topicId,
   count = 4,
@@ -821,50 +840,50 @@ export function generateAdjacentCandidates({
   const coreTitle = target.title.replace(/[【】\[\]（）()《》？?！!]/g, '').slice(0, 14);
   const entities = target.namedEntities || brief.namedEntities || [];
   const categoryAlias = brief.categoryAlias || track.categoryFallback;
-  const baseClaims = Array.isArray(brief.factClaims) && brief.factClaims.length >= 2
-    ? brief.factClaims
-    : [
-        {
-          factId: 'F01',
-          claim: `围绕「${coreTitle}」的公开样本基准对照值 100% 与常见执行偏差 35%`,
-          epistemicGrade: 'primary_doc',
-          anchors: ['100%', '35%'],
-          sourceUrl: 'https://openalex.org/',
-        },
-        {
-          factId: 'F02',
-          claim: `同类「${track.shortName}」场景中，受众高频踩坑环节占比达 62%（公开调研样本 1200 份）`,
-          epistemicGrade: 'media_test',
-          anchors: ['62%', '1200'],
-          sourceUrl: 'https://zh.wikipedia.org/',
-        },
-      ];
+
+  // 严禁伪造统计数字与 https://openalex.org/ 首页占位链接：必须复用父选题真实一手 factClaims
+  const baseClaims = (Array.isArray(brief.factClaims) ? brief.factClaims : []).filter(
+    (c) => c && typeof c.sourceUrl === 'string' && /^https?:\/\/[^/]+\/.+/i.test(c.sourceUrl.trim()),
+  );
+  if (baseClaims.length < 2) {
+    return {
+      parentTopicId: topicId,
+      originNarrative,
+      generated: [],
+      count: 0,
+      reason: '父选题缺少至少 2 条含真实原文链接的一手 factClaims，已拒绝编造数字生成相邻题',
+    };
+  }
+
+  const realAnchors = [...new Set(baseClaims.flatMap((c) => (Array.isArray(c.anchors) ? c.anchors : [])).filter(Boolean))];
+  const anchorA = realAnchors[0] || '公开基准值';
+  const anchorB = realAnchors[1] || anchorA;
 
   const angles = [
     {
       suffix: '上游招标与供应链暗账',
-      takeaway: `看懂「${coreTitle}」同类产品上游供应链与招标分摊结构，3秒辨别真实品质差异`,
-      contrast: `拆解「${coreTitle}」上游公开招标与配料指标后发现，同类品类原料成本占比不足 28%，而终端溢价跨度高达 3.5 倍。`,
+      takeaway: `看懂「${coreTitle}」同类产品上游供应链与成本分摊结构，3秒辨别真实品质差异`,
+      contrast: `拆解「${coreTitle}」上游公开资料与配料指标后发现，关键实测值 ${anchorA} 与对比口径 ${anchorB} 之间存在明显结构落差。`,
     },
     {
       suffix: '国标条款与标签文字游戏',
       takeaway: `掌握「${coreTitle}」对应的国标等级红线，买之前一眼识破配料表和参数里的文字游戏`,
-      contrast: `对照现行国标条款核验「${coreTitle}」同类商品，纸面门槛要求不低于 8%，但市面上 60% 的平替款都卡在最低边界线。`,
+      contrast: `对照现行公开标准核验「${coreTitle}」同类商品，纸面门槛标着 ${anchorA}，实际对照样本却停留在 ${anchorB}。`,
     },
     {
       suffix: '隐性时间与健康代价算账',
       takeaway: `算清「${coreTitle}」背后容易被忽略的长期隐性代价，避开短期省小钱长期吃大亏的陷阱`,
-      contrast: `追踪「${coreTitle}」同类场景的长期样本显示，看似省下 15% 的短期支出，实际叠加的隐性损耗与返工成本高出 2.4 倍。`,
+      contrast: `追踪「${coreTitle}」公开样本记录显示，围绕 ${anchorA} 与 ${anchorB} 的真实差距，长期承担隐性代价的往往是普通消费者。`,
     },
     {
       suffix: 'AB 对照实测：高价款与平替款差在哪',
       takeaway: `用同一套公开实测指标横向对比高价款与平替款，明确哪些溢价值得付、哪些直接省掉`,
-      contrast: `把「${coreTitle}」高价款与平替款放进同一组公开测试标准，核心性能差距只有 6%，但售价差了整整 4 倍。`,
+      contrast: `把「${coreTitle}」高价款与平替款放进同一组公开测试口径，关键指标落在 ${anchorA} 与 ${anchorB} 的对比区间里一目了然。`,
     },
     {
-      suffix: '三年演变复盘：规则是怎么一步步收紧的',
-      takeaway: `梳理「${coreTitle}」近 3 年的行业演变节点，提前看清接下来 12 个月普通人该怎么应对`,
-      contrast: `拉通近 3 年公开记录回看「${coreTitle}」，行业门槛从 2023 年的宽松试水到 2026 年全面收紧，合规达标率变化超过 45%。`,
+      suffix: '行业规则演变复盘：门槛怎么收紧的',
+      takeaway: `梳理「${coreTitle}」对应的公开标准与行业演变节点，提前看清普通人该如何对照避坑`,
+      contrast: `拉通「${coreTitle}」公开标准与实测档案回看，${anchorA} 与 ${anchorB} 背后的规则变化其实早有迹可循。`,
     },
   ];
 
@@ -893,7 +912,7 @@ export function generateAdjacentCandidates({
       platformTitles: {
         xiaohongshu: `${categoryAlias}${angle.suffix.slice(0, 10)}怎么看`,
         shipinhao: `接着拆：${coreTitle}背后的${angle.suffix}`,
-        douyin: `差距3.5倍！${coreTitle}延伸拆解：${angle.suffix}`,
+        douyin: `对照${anchorA}！${coreTitle}延伸拆解：${angle.suffix}`,
         gongzhonghao: `爆款续篇：拆解${coreTitle}背后的${angle.suffix}`,
         toutiao: `接着深挖${coreTitle}：${angle.suffix}里的数据真相`,
         bilibili: `【爆款追击】${coreTitle}续篇：用公开数据拆透${angle.suffix}`,
@@ -910,7 +929,7 @@ export function generateAdjacentCandidates({
         ...c,
         factId: `F${String(idx + 1).padStart(2, '0')}`,
       })),
-      sourceUrl: baseClaims[0]?.sourceUrl || 'https://openalex.org/',
+      sourceUrl: baseClaims[0].sourceUrl,
       curationMode: 'adjacent',
     };
 
@@ -921,9 +940,10 @@ export function generateAdjacentCandidates({
     }
   }
 
-  const state = loadRadarState(stateFile);
-  state.candidates = [...generated, ...state.candidates];
-  saveRadarState(state, stateFile);
+  mergeAndSaveRadarState((latest) => {
+    latest.candidates = [...generated, ...latest.candidates];
+    return latest;
+  }, stateFile);
 
   return {
     parentTopicId: topicId,
@@ -1038,7 +1058,9 @@ async function runCli(argv) {
   const cmd = argv[0] || 'state';
   const opt = (k, def = '') => {
     const i = argv.indexOf(`--${k}`);
-    return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
+    if (i < 0 || i + 1 >= argv.length) return def;
+    const next = argv[i + 1];
+    return next && !next.startsWith('--') ? next : def;
   };
 
   if (cmd === 'state') {

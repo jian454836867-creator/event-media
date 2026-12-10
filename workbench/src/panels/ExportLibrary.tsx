@@ -4,10 +4,11 @@ import { MANIFEST } from "../cards/projectCards";
 import type { ExportError } from "../export-errors";
 import { useLocale, useT } from "../i18n";
 import { PROJ_LIBRARY_ID } from "../projMeta";
-import { useStore } from "../store";
+import { storageKeyForFilm, useStore } from "../store";
 import { TopicRadarModal } from "./TopicRadarModal";
 
-type Final = { topicId: string; title: string; savedAt: string };
+type Final = { topicId: string; title: string; savedAt: string; filmId?: string };
+type ArchivedFinal = Final & { exportedAt?: string | null };
 type Job = {
   id: string;
   topicId: string;
@@ -19,6 +20,7 @@ type Job = {
   outputPath?: string;
   qa?: {
     ok: boolean;
+    decodeErrors?: string[];
     blockers?: string[];
     warnings?: string[];
     contactSheet?: string;
@@ -31,7 +33,12 @@ type ExportRecord = {
   exportedAt?: string;
   jobs: Job[];
 };
-type Library = { saved: Final[]; batch: { running: boolean; jobs: Job[] } | null; history?: ExportRecord[] };
+type Library = {
+  saved: Final[];
+  archived?: ArchivedFinal[];
+  batch: { running: boolean; jobs: Job[] } | null;
+  history?: ExportRecord[];
+};
 
 function stripVariantSuffix(title: string): string {
   return title.replace(/\s*\[[^\]]+\]\s*$/, "").trim() || title;
@@ -62,8 +69,10 @@ export function ExportLibrary() {
 
   const dialog = useRef<HTMLDialogElement>(null);
   const [visible, setVisible] = useState(false);
-  const [library, setLibrary] = useState<Library>({ saved: [], batch: null });
+  const [library, setLibrary] = useState<Library>({ saved: [], archived: [], batch: null });
   const [selected, setSelected] = useState<string[]>([]);
+  const [includeNoBgm, setIncludeNoBgm] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -117,9 +126,32 @@ export function ExportLibrary() {
   };
   const queue = async () => {
     const ids = selected.filter((id) => library.saved.some((item) => item.topicId === id));
-    const { batch } = await post("batch", { ids });
+    const { batch } = await post("batch", { ids, includeNoBgm });
     setLibrary((previous) => ({ ...previous, batch }));
     setSelected([]);
+  };
+  const reopenForRework = async (topicId: string) => {
+    const res = await post("reopen", { topicId });
+    window.dispatchEvent(new Event("wb-films-changed"));
+    if (res?.switching) {
+      if (res?.project && res?.filmId) {
+        try {
+          localStorage.setItem(storageKeyForFilm(res.filmId), JSON.stringify(res.project));
+        } catch {
+          // ignore storage quota errors; reload will still switch project
+        }
+      }
+      if (res.filmId) useStore.getState().setLockedFilmId(res.filmId);
+      setNotice("正在切换到该选题工程并重载工作台…");
+      window.setTimeout(() => window.location.reload(), 900);
+    } else {
+      if (res?.project) {
+        useStore.getState().setProject(res.project);
+        if (res.filmId) useStore.getState().setLockedFilmId(res.filmId);
+      }
+      setNotice("已将定稿载入时间轴，可修改后重新保存定稿");
+      dialog.current?.close();
+    }
   };
   const renderDirect = async () => {
     const current = useStore.getState().project;
@@ -259,12 +291,56 @@ export function ExportLibrary() {
                 );
               })}
             </ul>
-            <div className="export-library-tools">
+            <div className="export-library-tools" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={includeNoBgm}
+                  disabled={running || busy}
+                  onChange={(e) => setIncludeNoBgm(e.target.checked)}
+                />
+                同时导出无 BGM 版
+              </label>
               <button className="btn primary" disabled={running || busy || !selectedCount} onClick={() => void action(queue)}>
                 {t("exportLibrary.run", { count: selectedCount })}
               </button>
             </div>
           </>
+        )}
+        {(library.archived?.length ?? 0) > 0 && (
+          <div style={{ marginTop: 12, borderTop: "1px solid var(--border, #2a2a30)", paddingTop: 10 }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ fontSize: 12 }}
+              onClick={() => setShowArchived((v) => !v)}
+            >
+              {showArchived ? "▾" : "▸"} 已定稿 / 已导出（{library.archived?.length ?? 0}，可载入返工）
+            </button>
+            {showArchived && (
+              <ul className="export-library-list" style={{ marginTop: 8 }}>
+                {(library.archived ?? []).map((item) => (
+                  <li key={`arch-${item.topicId}`}>
+                    <div className="export-library-row">
+                      <span className="export-library-name">
+                        <strong>{item.title}</strong>
+                        <span className="dim">
+                          {item.topicId} · {item.exportedAt ? `已导出 ${formatDate.format(new Date(item.exportedAt))}` : `已定稿 ${formatDate.format(new Date(item.savedAt))}`}
+                        </span>
+                      </span>
+                      <button
+                        className="btn"
+                        disabled={running || busy}
+                        onClick={() => void action(() => reopenForRework(item.topicId))}
+                      >
+                        载入时间轴返工
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
         {recentRecords.length > 0 && (
           <>
@@ -275,17 +351,26 @@ export function ExportLibrary() {
                 const doneCount = rec.jobs.filter((j) => j.status === "done").length;
                 const errJob = rec.jobs.find((j) => j.status === "error");
                 const runJob = rec.jobs.find((j) => j.status === "running");
-                const qaWarnings = rec.jobs.flatMap((j) =>
-                  j.qa && !j.qa.ok ? (j.qa.blockers || []).concat(j.qa.warnings || []) : [],
-                );
+                const qaWarnings = rec.jobs.flatMap((j) => {
+                  if (!j.qa || j.qa.ok) return [];
+                  const items = [
+                    ...(j.qa.blockers || []),
+                    ...(j.qa.decodeErrors || []).map((e) => `解码错误：${e}`),
+                    ...(j.qa.warnings || []),
+                  ];
+                  return items.length ? items : ["机检未通过（请检查成片文件）"];
+                });
                 const allQaOk = doneCount === total && total > 0 && rec.jobs.every((j) => !j.qa || j.qa.ok);
+                const hasQaFail = doneCount === total && total > 0 && !allQaOk;
                 const statusText = runJob
                   ? `渲染中 ${doneCount}/${total}（${Math.round(runJob.progress * 100)}%）`
                   : errJob
                     ? `未完成（${doneCount}/${total}）`
-                    : doneCount === total && total > 0
-                      ? `已导出 ${total}/${total}`
-                      : `排队中 ${doneCount}/${total}`;
+                    : hasQaFail
+                      ? `已导出但机检异常 ${total}/${total}`
+                      : doneCount === total && total > 0
+                        ? `已导出 ${total}/${total}`
+                        : `排队中 ${doneCount}/${total}`;
                 const pillState = runJob
                   ? {
                       text: `渲染中 ${doneCount}/${total} · ${Math.round(runJob.progress * 100)}%`,
@@ -302,9 +387,9 @@ export function ExportLibrary() {
                         bg: "rgba(239, 68, 68, 0.14)",
                         border: "rgba(239, 68, 68, 0.38)",
                       }
-                    : qaWarnings.length > 0
+                    : qaWarnings.length > 0 || hasQaFail
                       ? {
-                          text: `机检告警 (${qaWarnings.length})`,
+                          text: `机检告警 (${Math.max(1, qaWarnings.length)})`,
                           dot: "#f59e0b",
                           color: "#fcd34d",
                           bg: "rgba(245, 158, 11, 0.14)",

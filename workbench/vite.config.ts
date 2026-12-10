@@ -26,11 +26,11 @@ export default defineConfig({
   plugins: [react(), exportLibraryPlugin(root, runtime), filmLibraryPlugin(root, runtime), coverStudioPlugin(root), topicRadarPlugin(root)],
   // 5198：与 video-talkcraft 的工作台（5199）错开，两边可同时开
   server: {
-    host: "::",
+    host: process.env.WORKBENCH_HOST || "127.0.0.1",
     port: 5198,
     strictPort: true,
     watch: { ignored: ["**/.film-library/**", "**/._*", "**/.DS_Store"] },
-    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/tools/doubao-tts/**"] },
+    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/tools/doubao-tts/**", "**/.agy-bridge.json", "**/.*"] },
   },
   resolve: {
     preserveSymlinks: true,

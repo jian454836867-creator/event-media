@@ -1,5 +1,6 @@
 import React from 'react';
 import { Easing, Img, interpolate, useCurrentFrame } from 'remotion';
+import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type CutoutHeroProps = {
   /** 透明底 PNG 抠图路径（优先实物照 / 官网图 / 原视频帧抠图） */
@@ -64,34 +65,45 @@ export const CutoutHero: React.FC<CutoutHeroProps> = ({
     `drop-shadow(0 18px 30px rgba(0, 0, 0, 0.36))`,
   ].join(' ');
 
+  const resolvedSrc = resolveAssetSrc(src);
+  if (!resolvedSrc) return null;
+
+  const { transform: extraTransform, ...restStyle } = style ?? {};
+  const motionTransform = `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(4)}) rotate(${rotate}deg)`;
+  const combinedTransform = extraTransform ? `${motionTransform} ${extraTransform}` : motionTransform;
+
   return (
-    <div
-      style={{
-        position: 'absolute',
-        opacity: p,
-        transform: `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(4)}) rotate(${rotate}deg)`,
-        zIndex: 20,
-        pointerEvents: 'none',
-        ...style,
-      }}
-    >
-      <Img
-        src={src}
+    <>
+      <div
         style={{
-          width: '100%',
-          height: '100%',
-          objectFit: 'contain',
-          filter: strokeFilter,
+          position: 'absolute',
+          opacity: p,
+          zIndex: 20,
+          pointerEvents: 'none',
+          ...restStyle,
+          transform: combinedTransform,
         }}
-      />
+      >
+        <Img
+          src={resolvedSrc}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            filter: strokeFilter,
+          }}
+        />
+      </div>
+      {/* AI 概念免责标独立锚定在画面左上安全区，不随主体出画 bleed 被裁切 */}
       {isAiConcept && (
         <div
           style={{
             position: 'absolute',
-            left: 16,
-            bottom: 16,
-            padding: '5px 10px',
-            borderRadius: 4,
+            left: 76,
+            top: 48,
+            zIndex: 55,
+            padding: '5px 12px',
+            borderRadius: 6,
             background: 'rgba(15, 18, 24, 0.82)',
             border: '1px solid rgba(255, 255, 255, 0.2)',
             color: '#F8FAFC',
@@ -99,12 +111,14 @@ export const CutoutHero: React.FC<CutoutHeroProps> = ({
             fontSize: 16,
             fontWeight: 500,
             whiteSpace: 'nowrap',
+            opacity: p,
+            pointerEvents: 'none',
           }}
         >
           AI 概念示意，非涉事实物
         </div>
       )}
-    </div>
+    </>
   );
 };
 

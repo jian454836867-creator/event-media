@@ -18,21 +18,40 @@ mac_address，从明文老草稿抄取；最小必需字段集未验证）。自
 
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import unicodedata
 import uuid
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 DRAFT_ROOT = os.path.expanduser(
     "~/Movies/JianyingPro/User Data/Projects/com.lveditor.draft")
 ROOT_META = os.path.join(DRAFT_ROOT, "root_meta_info.json")
 
 
+def _resolve_media_tool(name: str) -> str:
+    exe = f"{name}.exe" if os.name == "nt" else name
+    for candidate in (
+        REPO_ROOT / ".local-tools" / "ffmpeg-full" / exe,
+        REPO_ROOT / ".local-tools" / "bin" / exe,
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return shutil.which(name) or name
+
+
 def jianying_running() -> bool:
-    out = subprocess.run(["pgrep", "-fl", "-i", "JianyingPro"],
-                         capture_output=True, text=True).stdout
-    return bool(out.strip())
+    self_pid = str(os.getpid())
+    for proc_name in ("JianyingPro", "VideoFusion-macOS"):
+        res = subprocess.run(["pgrep", "-x", proc_name],
+                             capture_output=True, text=True, check=False)
+        pids = [p.strip() for p in res.stdout.splitlines() if p.strip() and p.strip() != self_pid]
+        if pids:
+            return True
+    return False
 
 
 def _validate_draft_name(draft_name: str) -> str:
@@ -258,7 +277,8 @@ def macify(draft_dir: str, draft_name: str, bundle_media: bool = True,
             cover_src = os.path.join(draft_dir, "Resources",
                                      os.path.basename(cover_src))
         cover_path = os.path.join(draft_dir, "draft_cover.jpg")
-        proc = subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+        ffmpeg_bin = _resolve_media_tool("ffmpeg")
+        proc = subprocess.run([ffmpeg_bin, "-y", "-loglevel", "error",
                                "-i", cover_src, "-frames:v", "1",
                                cover_path],
                               capture_output=True, text=True, check=False)

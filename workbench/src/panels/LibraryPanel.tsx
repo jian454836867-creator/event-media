@@ -22,6 +22,8 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
+const encodeMediaPath = (p: string) => p.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+
 /** 不进动效库的分类：成片单元只在素材 tab；媒体走素材 / 音效 tab；预设幕底卡不进素材库
  *  （已有工程里的幕底 clip 仍由注册表渲染） */
 const NON_MOTION_CATS = new Set(["成片单元", "音频", "素材", "背景"]);
@@ -334,6 +336,11 @@ export const LibraryPanel: React.FC = () => {
         }
       }
       if (added.length > 0) {
+        setDeletedFiles((prev) => {
+          const next = new Set(prev);
+          for (const item of added) next.delete(item.file);
+          return next;
+        });
         setExtraMedia((prev) => [...prev, ...added]);
         setImportMsg(failed.length ? { text: `${failed.length} 个文件格式不支持`, isError: true } : null);
       } else {
@@ -474,9 +481,9 @@ export const LibraryPanel: React.FC = () => {
                       }
                     >
                       {m.kind === "video" ? (
-                        <LazyLoopVideo src={`/${m.file}`} />
+                        <LazyLoopVideo src={`/${encodeMediaPath(m.file)}`} />
                       ) : (
-                        <img className="lib-thumb" src={`/${m.file}`} loading="lazy" decoding="async" />
+                        <img className="lib-thumb" src={`/${encodeMediaPath(m.file)}`} loading="lazy" decoding="async" />
                       )}
                     </Cell>
                   ))}

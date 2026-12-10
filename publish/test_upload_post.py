@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -266,8 +267,9 @@ class ReviewRegressionTest(unittest.TestCase):
 
     def test_scheduled_status_command_uses_job_id_and_queries_it(self):
         job_id = "a" * 32
+        future_iso = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         code, js, _ = run_cli(
-            self.base + ["--platforms", "x", "--schedule", "2099-01-01T09:00:00Z"],
+            self.base + ["--platforms", "x", "--schedule", future_iso],
             post=(202, {"success": True, "job_id": job_id, "request_id": "r"}))
         self.assertEqual((code, js["status"], js["jobId"]), (0, "scheduled", job_id))
         self.assertTrue(js["statusCommand"].endswith(f"--status {job_id}"))
@@ -285,14 +287,39 @@ if __name__ == "__main__":
 
 
 class RegressionAuditTests(unittest.TestCase):
-    def test_429_is_definitive_rejection_not_ambiguous(self):
-        self.assertIn(429, up.DEFINITIVE_REJECTIONS)
+    def test_429_is_ambiguous_not_definitive_rejection(self):
+        self.assertNotIn(429, up.DEFINITIVE_REJECTIONS)
 
     def test_parse_schedule_with_timezone_rejects_past_and_converts_utc(self):
         with self.assertRaises(ValueError):
             up.parse_schedule("2020-01-01T10:00:00", "Asia/Shanghai")
-        future = up.parse_schedule("2099-06-01T00:00:00Z", "Asia/Shanghai")
-        self.assertEqual(future, "2099-06-01T08:00:00")
+        target_utc = (datetime.now(timezone.utc) + timedelta(days=30)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        future = up.parse_schedule(target_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "Asia/Shanghai")
+        self.assertEqual(future, target_utc.strftime("%Y-%m-%dT08:00:00"))
+
+    def test_validate_args_rejects_schedule_over_365_days_and_preserves_timezone_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = Path(td) / "clip.mp4"
+            v.write_bytes(b"fake")
+            too_far = (datetime.now(timezone.utc) + timedelta(days=400)).strftime("%Y-%m-%dT00:00:00Z")
+            args_far = up.build_parser().parse_args([
+                "--video", str(v), "--title", "hello", "--user", "u1",
+                "--platforms", "x", "--schedule", too_far,
+            ])
+            err_far = up.validate_args(args_far)
+            self.assertIsNotNone(err_far)
+            self.assertIn("365", err_far)
+
+            soon = (datetime.now(timezone.utc) + timedelta(days=5)).strftime("%Y-%m-%dT09:00:00")
+            args_tz = up.build_parser().parse_args([
+                "--video", str(v), "--title", "hello", "--user", "u1",
+                "--platforms", "x", "--schedule", soon, "--timezone", "Mars/Olympus",
+            ])
+            err_tz = up.validate_args(args_tz)
+            self.assertIsNotNone(err_tz)
+            self.assertIn("unknown timezone: Mars/Olympus", err_tz)
 
     def test_validate_args_rejects_missing_description_file(self):
         with tempfile.TemporaryDirectory() as td:

@@ -7,6 +7,8 @@ name: before-after-slider-scrub
 标签: interaction
 ---
 
+> **⚠️ 调查模式永久禁用（`event-media-v3` 硬约束）**：本模板在调查科普/事实核查类选题中**永久禁用**（滑杆拉帘极易造成文字裁切、透字与错位；见 `AGENTS.md` §2 与 `tools/qa/pre-deliver-qa.mjs`）。前后对比请一律改用左右并排独立卡片（如 `text-column-converge` / `TornPaperCard`）。本卡仅保留用于历史画廊索引兼容与纯图像/UI 产品宣传片参考。
+
 ## 意图
 AI 图像产品发布片的标准对比语法：同一画面"处理前"（低对比灰蒙）
 与"处理后"（清晰版）叠放，带圆手柄的竖分割杆先从左端猛甩到 70%

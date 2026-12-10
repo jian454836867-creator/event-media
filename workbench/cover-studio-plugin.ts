@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
@@ -12,6 +12,7 @@ import {
   PLATFORM_MAP,
   renderPlatformMarkdown,
   renderWechatArticleMarkdown,
+  validatePublishPackage,
   writePublishPackage,
 } from "./scripts/cover-package.mjs";
 
@@ -94,8 +95,7 @@ export function coverStudioPlugin(root: string): Plugin {
               savedPlatforms,
               allCoversCommitted,
             };
-          })
-            .filter((t) => !t.allCoversCommitted);
+          });
           return sendJson(res, 200, { activeTopicId, topics, platforms: PLATFORMS });
         }
 
@@ -214,10 +214,11 @@ export function coverStudioPlugin(root: string): Plugin {
               };
               const disclaimer = String(data.disclaimer || pkg.disclaimer || DEFAULT_DISCLAIMER);
 
-              // Enforce title hard limit before writing
+              // Enforce title hard limit before writing (Unicode code-point length)
               const title = String(info.title || "").trim();
-              if (title.length > spec.titleMax) {
-                return sendJson(res, 400, { error: `${spec.name} 标题超过 ${spec.titleMax} 字硬上限（当前 ${title.length} 字）` });
+              const titleLen = Array.from(title).length;
+              if (titleLen > spec.titleMax) {
+                return sendJson(res, 400, { error: `${spec.name} 标题超过 ${spec.titleMax} 字硬上限（当前 ${titleLen} 字）` });
               }
 
               // Sync YouTube SRT if available
@@ -239,6 +240,16 @@ export function coverStudioPlugin(root: string): Plugin {
                 writtenFiles.push(fname);
               }
 
+              const clearedRatios = Array.isArray(data.clearedRatios) ? data.clearedRatios : [];
+              for (const ratioRaw of clearedRatios) {
+                const ratioKey = String(ratioRaw || "").replace(":", "x");
+                if (!/^(?:3x4|9x16|16x9)$/.test(ratioKey)) continue;
+                const basePath = join(pDir, `底图_${ratioKey}.png`);
+                if (existsSync(basePath)) {
+                  try { rmSync(basePath, { force: true }); } catch { /* ignore */ }
+                }
+              }
+
               const baseImages = (data.baseImages || {}) as Record<string, string>;
               for (const [ratioRaw, dataUrl] of Object.entries(baseImages)) {
                 const ratioKey = ratioRaw.replace(":", "x");
@@ -250,13 +261,31 @@ export function coverStudioPlugin(root: string): Plugin {
                 writtenFiles.push(fname);
               }
 
-              const fullPkg = { ...pkg, disclaimer };
+              const existingPlatforms = (pkg.platforms && typeof pkg.platforms === "object")
+                ? (pkg.platforms as Record<string, Record<string, unknown>>)
+                : {};
+              const updatedPkg = {
+                ...pkg,
+                schemaVersion: (pkg.schemaVersion as number) || 2,
+                topicId: String(pkg.topicId || topic.id),
+                topicTitle: String(pkg.topicTitle || topic.title),
+                disclaimer,
+                updatedAt: new Date().toISOString(),
+                platforms: {
+                  ...existingPlatforms,
+                  [spec.id]: {
+                    ...(existingPlatforms[spec.id] || {}),
+                    ...info,
+                  },
+                },
+              };
+              writeFileSync(join(packDir, "package.json"), JSON.stringify(updatedPkg, null, 2) + "\n", "utf8");
               writeFileSync(join(pDir, "发布信息.json"), JSON.stringify({ ...info, disclaimer }, null, 2) + "\n", "utf8");
-              writeFileSync(join(pDir, "发布信息.md"), renderPlatformMarkdown(spec, info, fullPkg), "utf8");
-              writtenFiles.push("发布信息.json", "发布信息.md");
+              writeFileSync(join(pDir, "发布信息.md"), renderPlatformMarkdown(spec, info, updatedPkg), "utf8");
+              writtenFiles.push("发布信息.json", "发布信息.md", "../package.json");
 
               if (spec.needArticle) {
-                writeFileSync(join(pDir, "文章.md"), renderWechatArticleMarkdown(info, fullPkg), "utf8");
+                writeFileSync(join(pDir, "文章.md"), renderWechatArticleMarkdown(info, updatedPkg), "utf8");
                 writtenFiles.push("文章.md");
               }
 
@@ -265,7 +294,8 @@ export function coverStudioPlugin(root: string): Plugin {
                 writtenFiles.push("state.json");
               }
 
-              return sendJson(res, 200, { ok: true, dir: pDir, writtenFiles });
+              const validation = validatePublishPackage(updatedPkg);
+              return sendJson(res, 200, { ok: true, dir: pDir, writtenFiles, validation });
             }
 
             if (route === "/save-png") {
@@ -294,8 +324,15 @@ export function coverStudioPlugin(root: string): Plugin {
               const target = spec ? join(topic.dir, "交付包", spec.dir) : join(topic.dir, "交付包");
               mkdirSync(target, { recursive: true });
               const resolved = resolve(target);
-              if (process.platform === "darwin") spawn("open", [resolved], { detached: true, stdio: "ignore" }).unref();
-              else if (process.platform === "win32") spawn("explorer", [resolved], { detached: true, stdio: "ignore" }).unref();
+              if (process.platform === "darwin") {
+                const child = spawn("open", [resolved], { detached: true, stdio: "ignore" });
+                child.on("error", () => {});
+                child.unref();
+              } else if (process.platform === "win32") {
+                const child = spawn("explorer", [resolved], { detached: true, stdio: "ignore" });
+                child.on("error", () => {});
+                child.unref();
+              }
               return sendJson(res, 200, { ok: true, path: resolved });
             }
 

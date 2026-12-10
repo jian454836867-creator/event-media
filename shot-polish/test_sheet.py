@@ -2,6 +2,7 @@
 
     python3 -m unittest discover -s shot-polish -p 'test_sheet.py' -v
 """
+import os
 import re
 import shutil
 import subprocess
@@ -11,7 +12,22 @@ import unittest
 from pathlib import Path
 
 
-@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),
+def _resolve_tool(name: str):
+    repo = Path(__file__).resolve().parent.parent
+    for cand in (
+        repo / '.local-tools' / 'ffmpeg-full' / name,
+        repo / '.local-tools' / 'bin' / name,
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return shutil.which(name)
+
+
+FFMPEG = _resolve_tool('ffmpeg')
+FFPROBE = _resolve_tool('ffprobe')
+
+
+@unittest.skipUnless(FFMPEG and FFPROBE,
                      'ffmpeg and ffprobe are required')
 class SheetTest(unittest.TestCase):
     def test_short_clips_use_distinct_existing_frames(self):
@@ -21,7 +37,7 @@ class SheetTest(unittest.TestCase):
                 src = Path(tmp) / 'short clip.mkv'
                 dst = Path(tmp) / 'contact sheet.png'
                 subprocess.run([
-                    'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                    FFMPEG, '-v', 'error', '-f', 'lavfi', '-i',
                     'color=red:size=16x16:rate=30', '-frames:v', str(frames),
                     '-c:v', 'ffv1', str(src),
                 ], check=True, capture_output=True)
@@ -39,7 +55,7 @@ class SheetTest(unittest.TestCase):
                 self.assertTrue(all(0 <= p < frames for p in picks), picks)
                 self.assertTrue(dst.is_file(), result.stderr)
                 pixels = subprocess.check_output([
-                    'ffmpeg', '-v', 'error', '-i', str(dst),
+                    FFMPEG, '-v', 'error', '-i', str(dst),
                     '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
                 ])
                 width = 4 * 480

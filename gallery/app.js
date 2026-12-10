@@ -71,6 +71,21 @@ const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, (character)
   '"': '&quot;',
 }[character]));
 
+function safeUrl(raw, { allowRelative = true } = {}) {
+  const value = String(raw ?? '').trim();
+  if (!value) return '';
+  if (/^\/\//.test(value)) return '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
+    try {
+      const parsed = new URL(value);
+      return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : '';
+    } catch {
+      return '';
+    }
+  }
+  return allowRelative ? value : '';
+}
+
 const text = (key) => translations.ui[state.language][key] || key;
 // 入库 14 天内的卡在卡片和分类导航上挂 NEW 徽标（过期自动消失，无需维护）；
 // addedAt 由 sync 脚本在卡首次进 library.json 时写死，之后编辑只动 updatedAt
@@ -157,7 +172,8 @@ document.addEventListener('click', (event) => {
 function mediaMarkup(style, cardIndex) {
   const title = escapeHtml(styleName(style));
   const status = implementationStatusLabel(style);
-  if (!style.media) {
+  const mediaUrl = safeUrl(style.media?.url);
+  if (!style.media || !mediaUrl) {
     return `
       <div class="preview preview-missing">
         <span class="missing-glyph" aria-hidden="true"></span>
@@ -169,13 +185,13 @@ function mediaMarkup(style, cardIndex) {
   if (style.media.type === 'gif') {
     return `
       <figure class="preview">
-        <img class="lazy-media" data-src="${escapeHtml(style.media.url)}" alt="${title}" loading="lazy">
+        <img class="lazy-media" data-src="${escapeHtml(mediaUrl)}" alt="${title}" loading="lazy">
       </figure>`;
   }
 
   return `
     <figure class="preview">
-      <video class="lazy-media" data-src="${escapeHtml(style.media.url)}" muted loop playsinline preload="none"
+      <video class="lazy-media" data-src="${escapeHtml(mediaUrl)}" muted loop playsinline preload="none"
         aria-label="${title}" data-key="${cardIndex}"></video>
       <button class="video-expand" type="button" aria-label="${escapeHtml(text('fullscreen'))} ${title}"
         data-expand-key="${cardIndex}" title="${escapeHtml(text('fullscreen'))}">
@@ -200,7 +216,7 @@ function styleSelectorMarkup(card, selectedIndex) {
 function cardMarkup(card, cardIndex) {
   const selectedIndex = Math.min(state.selectedStyles[card.name] || 0, card.styles.length - 1);
   const style = card.styles[selectedIndex];
-  const sourceUrl = card.sourceUrl || `source/${encodeURIComponent(card.name)}.md`;
+  const sourceUrl = safeUrl(card.sourceUrl) || `source/${encodeURIComponent(card.name)}.md`;
   const status = implementationStatusLabel(style);
   const title = cardName(card);
   const subtitle = state.language === 'zh' ? card.name : '';

@@ -1,16 +1,35 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 
 export const CoverStudioModal: React.FC = () => {
   const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  const requestClose = useCallback(() => {
+    if (dirty && !window.confirm("封面工作台有尚未保存到交付包的改动，确定直接关闭吗？")) {
+      return;
+    }
+    setDirty(false);
+    setOpen(false);
+  }, [dirty]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") requestClose();
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      if (e.data && typeof e.data === "object" && e.data.type === "cover-studio-dirty") {
+        setDirty(Boolean(e.data.dirty));
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [open, requestClose]);
 
   return (
     <>
@@ -33,7 +52,7 @@ export const CoverStudioModal: React.FC = () => {
             padding: 18,
           }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
+            if (e.target === e.currentTarget) requestClose();
           }}
         >
           <div
@@ -73,7 +92,7 @@ export const CoverStudioModal: React.FC = () => {
                 >
                   新标签打开
                 </a>
-                <button className="btn" onClick={() => setOpen(false)}>
+                <button className="btn" onClick={requestClose}>
                   关闭 (Esc)
                 </button>
               </div>

@@ -1,10 +1,11 @@
 // Project public assets: links normally, tracked copies for Windows file EPERM.
 import { createHash } from "node:crypto";
 import {
-  constants, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync,
-  readlinkSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync,
+  constants, copyFileSync, lstatSync, mkdirSync, readFileSync,
+  readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { isJunkFile, readdirClean } from "../../tools/shared/fs-clean.mjs";
 import { linkDir } from "./link.mjs";
 
 const inspect = p => {
@@ -52,12 +53,12 @@ export function syncProjectPublic(publicSrc, pub, manifest, log = () => {}) {
   }
   const removable = new Set(previous.copies
     .filter(c => unchanged(join(pub, c.name), c.fingerprint)).map(c => c.name));
-  const names = inspect(publicSrc) ? readdirSync(publicSrc).filter(e => !e.startsWith(".")) : [];
+  const names = inspect(publicSrc) ? readdirClean(publicSrc).filter(e => !isJunkFile(e) && !e.startsWith(".")) : [];
   const fallbackTextures = join(pub, "textures");
   const live = join(fallbackTextures, "live");
   // Recognize only gen-index's exact, empty-after-cleanup texture fallback.
   const isFallbackTextures = inspect(fallbackTextures)?.isDirectory()
-    && readdirSync(fallbackTextures).length === 1
+    && readdirClean(fallbackTextures).length === 1
     && inspect(live)?.isSymbolicLink()
     && resolve(fallbackTextures, readlinkSync(live)) === resolve(pub, "../../demos/_textures");
 
@@ -75,12 +76,12 @@ export function syncProjectPublic(publicSrc, pub, manifest, log = () => {}) {
   const copies = [];
   const save = () => writeFileSync(manifest, JSON.stringify({ version: 1, copies }, null, 2) + "\n");
   save(); // Forget missing/changed copies; never claim them again.
-  for (const name of readdirSync(pub)) {
+  for (const name of readdirClean(pub)) {
     if (REPO_MANAGED_LINKS.has(name)) continue;
     const dest = join(pub, name);
     if (inspect(dest)?.isSymbolicLink()) unlinkSync(dest);
   }
-  if (isFallbackTextures) { unlinkSync(live); rmdirSync(fallbackTextures); }
+  if (isFallbackTextures) { rmSync(fallbackTextures, { recursive: true, force: true }); }
 
   let linked = 0;
   for (const name of names) {

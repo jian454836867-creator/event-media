@@ -6,7 +6,7 @@ description: Create cinematic product videos from frontend projects or webpages 
 # video-shotcraft：电影感产品视频制作
 
 一个自包含的制作能力库：124 张镜头配方卡（附 demo 实现源码与动态样片
-画廊）、一支已验收的完整宣传片模板、可复用组件、Freesound 音效选材工具与 BGM 备选、六阶段工作流。
+画廊）、一支已验收的完整宣传片模板、可复用组件、Freesound 音效选材工具与 BGM 备选、八阶段工作流（阶段 0–7）。
 当前 focus 是 web/桌面产品宣传片，但镜头卡本身是通用动效词汇——
 也可以单独抽卡做任意视频里的单个镜头。
 
@@ -156,7 +156,7 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
    都不应在方向未定时进入逐镜头实现。
 
 8. **验收贯穿全程 + 交付前独立审查。** 阶段 5 起每个镜头用
-   `npx remotion still` 出关键静帧自检；交付前必须派一个干净上下文的 subagent 做独立终检。审查输入
+   `node tools/qa/sample-stills.mjs` 出关键静帧自检（类型检查与门禁统一跑 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"`，严禁裸跑 `npx tsc` / `npx remotion`）；交付前必须派一个干净上下文的 subagent 做独立终检。审查输入
    包含关键静帧（若用户当次明确要求整片渲染则含成片 MP4）、工程源码、产品简报、需求到执行决策表、当前模式确认或记录的视觉方向/styleframe、功能到镜头映射、
    Gallery 卡名/变体、准确 demo TSX、Gallery 参考样片/抽帧、最终分镜、选中的镜头卡、音频质检与来源清单以及
    审美准则；按 `references/final-review.md`
@@ -166,6 +166,11 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 
 9. **确定性渲染**：禁 `Date.now()`/`Math.random()`，一切伪随机固定
    种子（mulberry32/哈希，seed 从 index 派生），逐帧可复现。
+
+## 联网工序白名单（沙盒执行边界）
+
+- 以下出站联网 CLI **首次调用即显式开启联网权限**（遇离线沙盒 DNS 拦截会以退出码 `78` 秒退）：`tools/paper-research/research.mjs`、`tools/evidence-capture/capture.mjs`、`tools/broll-fetch/fetch.mjs`、`tools/doubao-tts/tts_doubao_engine.py`、`assets/scripts/sfx-source.py`（`search` / `get` 联网子命令，不含纯离线 `vault`）。
+- 常规流水线无需单独执行 `--test-connection`；`prepare.mjs`、`build-cues`、`verify-episode`、`sample-stills`、`pre-deliver-qa` 一律纯离线运行。
 
 ## 工作流
 
@@ -177,8 +182,8 @@ SFX；只有完整分镜确认后才进入最终素材采集。用户从 Gallery
 - **什么时候没必要加（严禁硬塞）**：① 快节奏连珠炮列举多条佐证时（如 10 秒一个国家列举英/智/秘鲁，最多挑最具冲击力的 **1 项**亮一次原件，其余用动态对比卡/翻牌）；② 纯铺垫、过渡转折、常识背景句；③ 密密麻麻全英文且无法特写聚焦到具体 1～2 行数字/结论的整页大论文（观众看不懂）；④ **节奏间距锁**：相邻两张证据截图之间必须间隔 **≥ 25–35 秒（或至少隔开 1 个完整非截图镜头）**，绝不让前后主画面“闪一下就切走”。
 - **画面去噪红线**：**严禁在镜头顶部添加 `CHAPTER 01/02/03`、`PROLOGUE`、`EPILOGUE` 等英文章节胶囊/眉标**，画面直接上干净大标题或主体视觉。
 - **视觉与声画标准**：统一用 `assets/lib/EvidenceShot.tsx`——**只用纯荧光黄半透明笔触**（`multiply` 正片叠底，**严禁红框**）超近景特写扫过具体那 1～2 行核心证据，并通过 `cue()` 绑定 `highlightStartFrame` / `highlights` 做到**口播说到哪里、荧光笔划到哪里**；遇反爬/登录墙时标记需人工补截，严禁伪造假网页截图。
-采用本机豆包口播时，先在 `文案/` 按 `tools/doubao-tts/README.md` 完成热词审音与批量配音（**数字读音红线**：写 `script.json` 的 `tts_text` 时，① 凡是 **≥ 4 位的数量/金额/统计数字** 必须保留英文千分位逗号如 `3,464 款`、`1,054 款`、`15,000 人`，以自动触发豆包引擎 `normalize_tts_grouped_numbers` 转中文基数词；② 凡是 **3 位数 + 款/期/型** 等易被误判为型号的数量词，在 `tts_text` 中直接写中文基数词如 `三百五十四款`，`display_text` 保留阿拉伯数字；③ 年份如 `2022 年` 与编号/国标号不加逗号），待阶段 5 初始化 `工程/src/` 后再按 `tools/narration/README.md` 运行 `prepare.mjs` 生成旁白轨道、字幕清单及 `文案/subtitles.srt`（同步至 `交付包/YouTube/subtitles.srt`），并紧接着运行 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"` 生成 `工程/src/cueMap.ts`。**声画咬合红线**：镜头内的关键数字、对比卡片、清单要点与 `EvidenceShot` 荧光笔划重点严禁全部硬编码在前 150 帧，必须通过 `cue(shotId, '关键词')` + `assets/lib/VoiceSync.tsx`（`VoiceReveal / VoiceNumber / VoiceFocus / useVoiceProgress`）做到「读到哪里、哪里动起来」。
-画面中引用公开数据、学术论文、第三方素材或复原场景时，按 `references/compliance.md` 使用 `assets/lib/SourceCredit.tsx` 挂载防遮挡信源角标（默认左上角 `top:48, left:76`，严禁与底部字幕和动效主体冲突）。
+采用本机豆包口播与**三级分镜嵌套架构（幕 → 母分镜配音段 → 视觉子分镜）**时，先按 **`references/scriptwriter-persona.md`**（实战派主理人掏心窝子复盘人设：碎句气口、数据体感化、生活化降维比喻、绝对禁用词零容忍、禁括号补充/视觉序号/`。。。`）完成纯享口播定稿与顺读自检，按母分镜（`S01..Sxx`，每段 `10s–28s` 讲透一个完整小论点）拆入 `文案/script.json` 并按 `tools/doubao-tts/README.md` 完成热词审音与整段连贯批量配音（**数字读音红线**：写 `script.json` 的 `tts_text` 时，① 凡是 **≥ 4 位的数量/金额/统计数字** 必须保留英文千分位逗号如 `3,464 款`、`1,054 款`、`15,000 人`；② 凡是 **3 位数 + 款/期/型** 在 `tts_text` 中直接写中文基数词如 `三百五十四款`，`display_text` 保留阿拉伯数字；③ 年份如 `2022 年` 与编号/国标号不加逗号），待阶段 5 初始化 `工程/src/` 后运行 `prepare.mjs`（`withNarration()` 原生支持 `1:N` 子分镜无缝覆盖校验，旁白轨保整段录音、镜头轨自动拆为独立子镜）及 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"` 生成 `工程/src/cueMap.ts`。**三级子分镜与声画咬合红线**：母分镜内统一用 `splitShotByCues(parentId, from, duration, specs)` 自动吸附句间停顿气口切分为四类职责纯粹的子分镜（`evidence_video` 用 `PureEvidenceVideo.tsx` 物理禁叠任何数据卡，`3.5s–7.0s`；`bridge_data` 用 `LoopingBgVideo.tsx` 低干扰过桥衬底拆解数据，`5.5s–14.0s`；`evidence_doc` 用 `EvidenceShot.tsx` 明暗双模荧光笔 + 多锚点跟摇，`>= 8.0s` 且相邻间隔 `>= 25s`；`mechanism_canvas` `6.0s–14.0s` 且最多连续 2 镜），子分镜内必须用 `scopedCue(parentId, sub.localOffset, sub.duration)` + `assets/lib/VoiceSync.tsx` 做到「读到哪里、哪里动起来」。
+画面中引用公开数据、学术论文、第三方素材或复原场景时，按 `references/compliance.md` 使用 `assets/lib/SourceCredit.tsx` 挂载自适应微缩防截断信源角标（默认左下角 `bottom: 114, maxWidth: 780`，`pre-deliver-qa.mjs` 静态拦截超宽与素材漂移）。
 
 自主自由创作按 `references/pipeline.md` 从阶段 0 连续执行，不逐阶段等待用户确认。
 共同创作先按 `references/guided-free-creation.md` 完成阶段 0–3 的产品理解、视觉方向、
@@ -247,7 +252,7 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-op
 | 声音设计 | sound-design.md + sfx-sourcing.md（Freesound 选材、下载、许可与来源记录） |
 | 论文与一手数据调研 | `tools/paper-research/README.md`（OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN，输出 `F01..Fnn` 可溯源档案） |
 | 全时长叙事与视觉映射 | `references/narrative-architectures.md`（T1–T4 时长档位矩阵 + 故事→视觉表现形式→150 动效卡映射） |
-| 信源合规与防遮挡角标 | `references/compliance.md` + `assets/lib/SourceCredit.tsx`（左上角默认安全位，防字幕/动效冲突） |
+| 信源合规与防遮挡角标 | `references/compliance.md` + `assets/lib/SourceCredit.tsx`（左下角默认安全位 `bottom: 114, maxWidth: 780`，防字幕/动效冲突） |
 | 豆包口播与旁白字幕 | `tools/doubao-tts/README.md`（热词审音 + 批量配音）+ `tools/narration/README.md`（`prepare.mjs` 旁白轨道、字幕与 `subtitles.srt` 自动导出） |
 | 8 平台发布包与封面 | `workbench/scripts/cover-package.mjs`（8 平台硬校验 + `公众号/文章.md` + `YouTube/subtitles.srt`）+ 工作台顶栏「封面与发布包」 |
 | 前置与渲染后双阶段 QA | `tools/qa/pre-deliver-qa.mjs`（归档前素材/字幕/交付包质检）+ `tools/qa/post-render-qa.mjs`（导出库渲染后音画异常与 3×4 抽帧质检） |
@@ -260,19 +265,20 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-op
 ## 资产使用方式
 
 - `assets/lib/` 组件 **copy 进新项目**后自由修改（不 import 本库）。
-  清单：PageCam（2.5D 页面相机——一切"真实页面"镜头的地基）、ShotFrame（零绝对定位 Flex/Grid 正文安全区骨架：single / split-2col / grid-3card / tree-flow，锁死 bottom>=176px 防压字防压线）、CinematicHook（电影级真实视频开场——2–3 段实拍硬切+电影调色+2.35:1 宽银幕拉开+cue 反差大字，专治开场 PPT 感）、ClipCard（把外部
+  清单：PureEvidenceVideo（`evidence_video` 专用纯净原片组件——`children?: never` 编译期禁叠数据卡，支持横屏全屏与竖屏自动联动 VerticalEmbed + 台标 + SourceCredit）、LoopingBgVideo（`bridge_data` 专用全屏 `1920×1080` 低干扰过桥视频衬底——按 `playable = clipDurationInFrames - startFrom` 交叉淡化续播，根治提前撞 EOF）、EvidenceShot（`evidence_doc` 专用 2.5D 原件特写——多锚点纵向跟摇、依 `bgLuminance` 明暗双模荧光笔、尾部 `-16f` 安全夹紧）、SourceCredit（左下安全区 `maxWidth: 780` 自适应缩字防截断角标）、ChannelBadge、PageCam（2.5D 页面相机）、ShotFrame（零绝对定位 Flex/Grid 正文安全区骨架：single / split-2col / grid-3card / tree-flow，锁死 bottom>=176px 防压字防压线）、CinematicHook（电影级真实视频开场——2–3 段实拍硬切+电影调色+2.35:1 宽银幕拉开+cue 反差大字）、ClipCard（把外部
   视频素材 mp4 包成可被镜头卡运镜骨架驱动的"卡片主角"，含 OffthreadVideo
-  交叉淡化循环——素材短于镜头时无缝续播）、CollageStage（L1 虚化底+透视网格+明暗交替与 L4 暗角/品牌章）、CutoutHero（L2 4px 米白描边实拍抠图与 AI 概念合规标）、TornPaperCard（L3 17 顶点手撕纸边+微倾+胶带+SVG 下划线）、VerticalEmbed（竖屏原片去顶底条居中内嵌+同源模糊压暗打底）、DigitRoll、
+  交叉淡化循环）、CollageStage（L1 虚化底+透视网格+明暗交替与 L4 暗角/品牌章）、CutoutHero（L2 4px 米白描边实拍抠图与 AI 概念合规标）、TornPaperCard（L3 17 顶点手撕纸边+微倾+胶带+SVG 下划线）、VerticalEmbed（竖屏原片去顶底条居中内嵌）、VoiceSync、NarrationCaption、DigitRoll、
   FlashCut、Caption、FlatPanel、VerticalTicker（3D 无限滚动墙）、
-  helpers(rand/shake/camera/motion)。FlatPanel 与 helpers/camera 需要
+  helpers(rand/shake/camera/motion/resolveAssetSrc/subshotMetrics)。FlatPanel 与 helpers/camera 需要
   `three` + `@react-three/fiber` + `@remotion/three` 依赖，其余仅需 remotion。
 - `assets/scripts/capture-template.mjs` 复制后改顶部 CONFIG（BASE/路由/选择器）。
-- **SFX 直接使用 Freesound**：读 `references/sfx-sourcing.md`，用
-  `assets/scripts/sfx-source.py` 搜索、下载到当前视频工程 `public/audio/sfx/`。
-  默认 CC0，允许署名时可选 CC BY；下载时复核详情页许可，自动生成来源清单、
+- **SFX 优先复用本地 CC0 金库，缺项从 Freesound 获取**：读 `references/sfx-sourcing.md`，
+  优先运行 `python3 assets/scripts/sfx-source.py vault` 检索本机常驻 CC0 库
+  `assets/audio/sfx-vault/`，并通过 `sfx-source.py get` 冻结拷贝到当前视频工程
+  `public/audio/sfx/`（自动本地优先命中，未命中再联网 Freesound 下载并自动沉淀回本机金库）。
+  默认 CC0，允许署名时可选 CC BY；联网下载时复核详情页许可，自动生成来源清单、
   署名文件、哈希和音频测量。下载的是 MP3 预览，不能标成原始无损音频。
-  渲染只读工程内固定文件。共享本地 SFX 库已移除；模板历史音频只用于原样运行，
-  新产品即使采用模板也从 Freesound 选音，保留动作语义并重新对齐。
+  渲染只读工程内固定文件；模板历史音频只用于原样运行，新产品即使采用模板也重新选音并对齐。
 - `assets/audio/bgm/` 保留 5 首 BGM 备选，授权见 `assets/audio/ATTRIBUTION.md`；
   SFX 选材规则不替代 BGM 选曲。用户明确指定的音乐或音效始终优先。
 - `demos/` 各卡实现源码：自包含的成片级 demo（共享件在 `demos/_fixtures/`：`Look.tsx` 视觉系统、
@@ -281,7 +287,7 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-op
   换成用户的标志与文案；
   个别 demo 用到 `@remotion/motion-blur`（CameraMotionBlur），需
   `npm i @remotion/motion-blur`，名单见 `demos/README.md`。
-- `template/` 完整可渲染工程：`npm install && npx remotion render
+- `template/` 完整可渲染工程：`npm install && ./node_modules/.bin/remotion render
   src/index.ts AiflPromo out/promo.mp4`。
 - **测试（仓库内自动验证，新增 demo/组件后跑）**：
   - 纯函数单测：`npm test`（仓库根 vitest，覆盖 `assets/lib/helpers` 的

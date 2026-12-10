@@ -8,10 +8,11 @@
 // 同时保证 public/ 下的仓库级链接就位：cardpreviews → gallery/media、
 // bgmlib → assets/audio/bgm、textures/live（demo 纹理兜底 → demos/_textures）。
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, unlinkSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isJunkFile, readdirClean } from "../../tools/shared/fs-clean.mjs";
 import { linkDir, restoreGitSymlink } from "./link.mjs";
 import { activeFilmId, filmManifestPath, migrateFilmDelivery, migrateLegacyLibrary, resolveProjectRoot } from "./film-delivery.mjs";
 
@@ -73,6 +74,7 @@ ensureLink(join(publicDir, "legacy-textures"), "../../demos/_legacy/_textures");
 //   → 文件内未导出的 `const *DUR*|TOTAL|*END = N` → 缺省 150f（clip 可再裁剪/定格，motion-lab 系卡按 clip 长度归一化）
 const DUR_PAT = /export const (\w+_DURATION|\w+_DUR)\s*=\s*([^;\n]+)/;
 const MATERIAL_REQUIRED = new Set(["ClipCardLooping"]); // 需要真实 mp4 素材，无法自动生成
+const DISABLED_SLUGS = new Set(["before-after-slider-scrub"]); // AGENTS.md 永久禁用的拉帘对比模板
 
 /** 静态求值导出的时长常量，避免首屏为了读取整数帧长而同步加载全部 demo 模块 */
 const evalStaticDuration = (src, expr) => {
@@ -136,8 +138,8 @@ const demos = [];
 const meta = {};
 if (!skipDemoScan) {
 const walkDemos = (dir) => {
-  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (e.name.startsWith("_") || e.name.startsWith(".")) continue;
+  for (const e of readdirClean(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (isJunkFile(e.name) || e.name.startsWith("_") || e.name.startsWith(".")) continue;
     const p = join(dir, e.name);
     if (e.isDirectory()) { walkDemos(p); continue; }
     if (!e.name.endsWith(".tsx")) continue;
@@ -147,6 +149,7 @@ const walkDemos = (dir) => {
     if (!new RegExp(`export const ${stem}\\s*:\\s*React\\.FC\\s*=`).test(src)) continue;
     const rel = relative(demosDir, p).replace(/\.tsx$/, "").split(sep).join("/");
     const [category, slug] = rel.split("/");
+    if (DISABLED_SLUGS.has(slug)) continue;
     const m = DUR_PAT.exec(src);
     let durExport = m?.[1];
     let duration = durExport ? evalStaticDuration(src, m?.[2]) : 0;
@@ -238,8 +241,8 @@ for (const d of demos) filesPerSlug.set(d.slug, (filesPerSlug.get(d.slug) ?? 0) 
 // 固化后缀变体 Demo 到画廊 style.key 的映射（原本仅存于 shot-polish/final-notes/*.json）
 const STEM_TO_STYLE_KEY = {
   AxisRescaleShockV2: "axis-rescale-shock",
-  CrashImpactReal: "crash-impact",
-  CrashZoomReal: "crash-zoom",
+  CrashImpactReal: "crash-zoom-punch",
+  CrashZoomReal: "crash-zoom-punch",
   CursorCastEnsemble: "cast-ensemble",
   DiagramCascadeBuild: "diagram-cascade",
   FreezeAnnotateReal: "freeze-annotate",
@@ -291,7 +294,7 @@ const categories = [...new Set(demos.map((d) => meta[d.stem].categoryKey))]
 const ruAll = {};
 const ruDir = join(wb, "i18n/ru");
 if (existsSync(ruDir))
-  for (const f of readdirSync(ruDir).filter((n) => n.endsWith(".json")).sort())
+  for (const f of readdirClean(ruDir).filter((n) => !isJunkFile(n) && n.endsWith(".json")).sort())
     Object.assign(ruAll, JSON.parse(readFileSync(join(ruDir, f), "utf8")));
 const ruUsed = new Set(categories);
 for (const m of Object.values(meta)) {
@@ -322,9 +325,9 @@ const SKIP_TOP = new Set(["cardpreviews", "bgmlib", "legacy-textures"]);
 const media = [];
 const walk = (dir, rel) => {
   let ents;
-  try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  try { ents = readdirClean(dir, { withFileTypes: true }); } catch { return; }
   for (const e of ents.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (e.name.startsWith(".")) continue;
+    if (isJunkFile(e.name) || e.name.startsWith(".")) continue;
     const p = join(dir, e.name);
     const r = rel ? `${rel}/${e.name}` : e.name;
     let st;
@@ -345,12 +348,12 @@ const listAudio = (sub) => {
     const name = rel.split("/").pop();
     if (KIND[extname(name).toLowerCase()] === "audio") out.push({ file: `${sub}/${rel}`, cat, name: name.replace(/\.[^.]+$/, "") });
   };
-  for (const e of readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (e.name.startsWith(".")) continue;
+  for (const e of readdirClean(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (isJunkFile(e.name) || e.name.startsWith(".")) continue;
     let isDir = false;
     try { isDir = statSync(join(base, e.name)).isDirectory(); } catch { continue; }
     if (isDir) {
-      for (const f of readdirSync(join(base, e.name)).sort()) if (!f.startsWith(".")) push(`${e.name}/${f}`, e.name);
+      for (const f of readdirClean(join(base, e.name)).sort()) if (!isJunkFile(f) && !f.startsWith(".")) push(`${e.name}/${f}`, e.name);
     } else push(e.name, "");
   }
   return out;

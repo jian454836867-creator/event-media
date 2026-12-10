@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isJunkFile, purgeJunkFiles, readdirClean } from "../../tools/shared/fs-clean.mjs";
 import { linkDir } from "./link.mjs";
 import { syncProjectPublic } from "./public-assets.mjs";
 import { createTopic, listTopics, topicContaining, topicsRoot } from "./topics.mjs";
@@ -32,8 +33,13 @@ export function resolveProjectRoot(srcDir) {
   return parent;
 }
 
+const safeRealpath = (p) => {
+  try { return realpathSync(p); }
+  catch { return resolve(p); }
+};
+
 const isInside = (parent, file) => {
-  const rel = relative(parent, file);
+  const rel = relative(safeRealpath(parent), safeRealpath(file));
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 };
 
@@ -43,9 +49,9 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
   wb = realpathSync(wb);
   const existingTopic = topicContaining(wb, source);
   const name = title?.trim() || existingTopic?.title || basename(projectDir);
-  const outputRoot = topicsRoot(wb);
+  const outputRoot = safeRealpath(topicsRoot(wb));
   if (!sourceDir || !isInside(source, realpathSync(srcDir)) || isInside(source, outputRoot)
-    || (existingTopic && (source === existingTopic.dir || isInside(deliveryFolder(existingTopic), source)))) {
+    || (existingTopic && (source === safeRealpath(existingTopic.dir) || isInside(deliveryFolder(existingTopic), source)))) {
     throw new Error("成片源码目录必须位于独立的成片工程目录中");
   }
   if (!filmManifestPath(srcDir)) throw new Error("成片交付需要 src/workbench.ts 清单");
@@ -60,8 +66,8 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
       const st = statSync(srcPath);
       if (st.isDirectory()) {
         mkdirSync(dstPath, { recursive: true });
-        for (const ent of readdirSync(srcPath)) {
-          if (ent.startsWith(".") || ent === "node_modules" || ent === "__pycache__" || ent === "out"
+        for (const ent of readdirClean(srcPath)) {
+          if (isJunkFile(ent) || ent.startsWith(".") || ent === "node_modules" || ent === "__pycache__" || ent === "out"
             || /\.(?:pem|key|p12|pfx|tsbuildinfo)$/i.test(ent)) continue;
           const childSrc = join(srcPath, ent);
           const target = realpathSync(childSrc);
@@ -74,7 +80,7 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
           copyTreeFast(target, join(dstPath, ent));
         }
       } else {
-        // APFS 优先零拷贝写时复制克隆（clonefile），跨卷/exFAT 自动回退常规拷贝
+        // APFS 优先零拷贝写时复制克隆（clonefile），不支持时自动回退常规拷贝
         copyFileSync(srcPath, dstPath, constants.COPYFILE_FICLONE);
       }
     };
@@ -103,7 +109,10 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
     } catch { /* non-fatal diagnostic */ }
     const entry = { id, title: name, sourceDir, deliveredAt: new Date().toISOString() };
     writeFileSync(join(stage, "entry.json"), JSON.stringify(entry));
-    renameSync(stage, join(library, id));
+    purgeJunkFiles(stage);
+    const finalDir = join(library, id);
+    renameSync(stage, finalDir);
+    purgeJunkFiles(topic.dir);
     return { ...entry, topicId: topic.id };
   } finally {
     rmSync(stage, { recursive: true, force: true });
@@ -111,7 +120,7 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
 }
 
 const directories = (dir) => {
-  try { return readdirSync(dir); }
+  try { return readdirClean(dir); }
   catch (error) { if (error.code === "ENOENT") return []; throw error; }
 };
 
@@ -187,6 +196,16 @@ export function markFilmFinalized(wb, id) {
   const entryPath = join(dirname(film.projectDir), "entry.json");
   const raw = JSON.parse(readFileSync(entryPath, "utf8"));
   raw.finalizedAt = new Date().toISOString();
+  writeFileSync(entryPath, JSON.stringify(raw));
+  return true;
+}
+
+export function unmarkFilmFinalized(wb, id) {
+  const film = getFilm(wb, id);
+  if (!film) return false;
+  const entryPath = join(dirname(film.projectDir), "entry.json");
+  const raw = JSON.parse(readFileSync(entryPath, "utf8"));
+  delete raw.finalizedAt;
   writeFileSync(entryPath, JSON.stringify(raw));
   return true;
 }

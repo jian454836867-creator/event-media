@@ -253,11 +253,13 @@ export function checkVisualRecipe(candidate) {
   };
 }
 
-/** 小红书去品牌品类泛化替换 */
+/** 小红书去品牌品类泛化替换（按词长降序替换，避免短词截断长品牌名） */
 export function debrandForXiaohongshu(title, namedEntities = [], categoryAlias = '这类热门产品') {
   let out = String(title || '').trim();
   const entities = Array.isArray(namedEntities)
-    ? namedEntities.map((e) => String(e || '').trim()).filter((e) => e.length >= 2)
+    ? [...new Set(namedEntities.map((e) => String(e || '').trim()).filter((e) => e.length >= 2))].sort(
+        (a, b) => b.length - a.length,
+      )
     : [];
   const alias = String(categoryAlias || '这类热门产品').trim() || '这类热门产品';
   let replaced = false;
@@ -349,6 +351,29 @@ export function chineseBigramJaccard(a, b) {
   return union === 0 ? 0 : inter / union;
 }
 
+const TRACKING_QUERY_PARAMS = new Set([
+  'fbclid',
+  'gclid',
+  'yclid',
+  'dclid',
+  'msclkid',
+  'mc_cid',
+  'mc_eid',
+  'spm',
+  'from',
+  'isappinstalled',
+  'ref',
+  'ref_src',
+  'ref_url',
+  'share_token',
+  'vd_source',
+  'buvid',
+  'si',
+  'igshid',
+  'nsukey',
+  'scene',
+]);
+
 export function normalizeCanonicalUrl(url) {
   const s = String(url || '').trim();
   if (!s) return '';
@@ -358,7 +383,15 @@ export function normalizeCanonicalUrl(url) {
   if (arxiv) return `arxiv:${arxiv.toLowerCase().replace(/v\d+$/, '')}`;
   try {
     const u = new URL(s);
-    return `${u.hostname.replace(/^www\./, '').toLowerCase()}${u.pathname.replace(/\/+$/, '')}`;
+    const kept = [];
+    for (const [k, v] of u.searchParams.entries()) {
+      const kl = k.toLowerCase();
+      if (kl.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(kl)) continue;
+      kept.push([kl, v]);
+    }
+    kept.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+    const qs = kept.length > 0 ? `?${kept.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
+    return `${u.hostname.replace(/^www\./, '').toLowerCase()}${u.pathname.replace(/\/+$/, '')}${qs}`;
   } catch {
     return s.toLowerCase();
   }
@@ -407,32 +440,35 @@ export function isDuplicateCandidate(candidate, existingRecords = [], threshold 
   return { duplicate: false };
 }
 
-/** 锁 1：六大叙事模型连续两期防重锁（与最近 1 期相同的叙事模型降权至队尾并标记锁定态） */
+/** 锁 1：六大叙事模型连续两期防重锁（与最近 2 期相同的叙事模型全部降权至队尾并标记锁定态） */
 export function applyNarrativeRotationLock(candidates, recentNarrativeTypes = []) {
   const recent = (Array.isArray(recentNarrativeTypes) ? recentNarrativeTypes : []).filter((n) => Boolean(NARRATIVE_MODELS[n]));
   const lastOne = recent[0] || null;
-  const recentSet = new Set(recent.slice(0, 2));
+  const recentTwo = recent.slice(0, 2);
+  const recentSet = new Set(recentTwo);
 
   const primary = [];
-  const demoted = [];
+  const demotedRecentSecond = [];
+  const demotedLastOne = [];
 
   for (const cand of candidates) {
     const isLastSame = Boolean(lastOne && cand.narrativeType === lastOne);
     const isInRecentTwo = Boolean(recentSet.has(cand.narrativeType));
     const tagged = {
       ...cand,
-      narrativeLocked: isLastSame,
+      narrativeLocked: isInRecentTwo,
       narrativeLockHint: isLastSame
-        ? `与上一期（${NARRATIVE_MODELS[lastOne].label}）相同，已触发连续防重锁自动排至队尾`
+        ? `与上一期（${NARRATIVE_MODELS[lastOne].label}）相同，已触发连续两期防重锁自动排至队尾`
         : isInRecentTwo
-          ? `近两期曾使用（${NARRATIVE_MODELS[cand.narrativeType].label}）`
+          ? `与近两期内使用过的（${NARRATIVE_MODELS[cand.narrativeType].label}）重复，已触发防重锁排至队尾`
           : '',
     };
-    if (isLastSame) demoted.push(tagged);
+    if (isLastSame) demotedLastOne.push(tagged);
+    else if (isInRecentTwo) demotedRecentSecond.push(tagged);
     else primary.push(tagged);
   }
 
-  return [...primary, ...demoted];
+  return [...primary, ...demotedRecentSecond, ...demotedLastOne];
 }
 
 /** 串行执行六关静默校验，返回 { passed, candidate, failedGate, reason } */

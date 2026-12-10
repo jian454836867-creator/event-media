@@ -85,7 +85,8 @@ test("all 66 historical card IDs resolve, without returning to the motion librar
     assert.equal(typeof CARDS[id].component, "function");
     assert.ok(!visible.has(id), `${id} must not be offered for new projects`);
   }
-  assert.equal(CARD_LIST.filter(c => c.id.startsWith("demo:")).length, 150);
+  assert.equal(CARD_LIST.filter(c => c.id.startsWith("demo:")).length, 149);
+  assert.ok(!visible.has("demo:BeforeAfterSliderScrub"), "disabled before-after-slider-scrub must stay excluded");
   assert.equal(CARDS["demo:CounterConfetti"].durationInFrames, 138);
 });
 
@@ -286,4 +287,31 @@ test("colliding SFX reuse a free lane or create one without shifting frames", ()
   tracks = useStore.getState().project.tracks;
   assert.equal(tracks.length, 2);
   assert.equal(tracks.find((track) => track.id === first).clips.find((clip) => clip.id === moving).start, 84);
+});
+
+test("rollSubShotBoundary atomically slides shared boundary within same parent shot and rejects cross-parent", () => {
+  const store = useStore.getState();
+  store.setProject({
+    ...store.project,
+    tracks: [
+      {
+        id: "t_shot",
+        kind: "shot",
+        name: "镜头",
+        clips: [
+          { id: "c_a", cardId: "video-clip", parentId: "S04", shotRole: "evidence_video", start: 0, duration: 150, inOffset: 0, speed: 1, opacity: 1, scale: 1, x: 0, y: 0, props: {} },
+          { id: "c_b", cardId: "video-clip", parentId: "S04", shotRole: "bridge_data", start: 150, duration: 270, inOffset: 0, speed: 1, opacity: 1, scale: 1, x: 0, y: 0, props: {} },
+          { id: "c_c", cardId: "video-clip", parentId: "S05", shotRole: "evidence_doc", start: 420, duration: 240, inOffset: 0, speed: 1, opacity: 1, scale: 1, x: 0, y: 0, props: {} },
+        ],
+      },
+    ],
+  });
+  assert.equal(store.rollSubShotBoundary("c_a", "c_b", 30), true);
+  const [a, b] = useStore.getState().project.tracks[0].clips;
+  assert.equal(a.duration, 180);
+  assert.equal(b.start, 180);
+  assert.equal(b.duration, 240);
+  assert.equal(a.duration + b.duration, 420);
+  // 跨母分镜（S04 vs S05）必须拒绝联动
+  assert.equal(store.rollSubShotBoundary("c_b", "c_c", 15), false);
 });

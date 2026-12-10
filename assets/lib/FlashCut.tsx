@@ -4,7 +4,9 @@ import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 /** Bright-field cut: a warm-white bloom that flashes over the hard cut. */
 export const FlashCut: React.FC<{ duration?: number }> = ({ duration = 10 }) => {
   const frame = useCurrentFrame();
-  const o = interpolate(frame, [0, duration * 0.4, duration], [0, 0.85, 0], {
+  if (duration <= 0) return null;
+  const safeDur = Math.max(1, duration);
+  const o = interpolate(frame, [0, safeDur * 0.4, safeDur], [0, 0.85, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });

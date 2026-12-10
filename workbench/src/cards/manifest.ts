@@ -1,5 +1,6 @@
 import type React from "react";
 import type { PropField } from "./types";
+import type { SubShotRole } from "../types";
 
 /** 成片工程接入清单——工程在 `src/workbench.ts` 里 `export const WORKBENCH: WorkbenchManifest`，
  *  工作台据此把成片拆成多轨 clip（镜头 / 转场 / 字幕 / 叠加层 / 音效 / 音乐）。
@@ -11,6 +12,12 @@ export type ManifestUnit = {
   themeKey?: string;
   /** 唯一 id（镜头 id / 转场序号…），导入后作为 clip 标签的一部分 */
   id: string;
+  /** 所属母分镜 ID（1:N 子分镜拆分时透传至时间轴，如 "S04"） */
+  parentId?: string;
+  /** 四类视觉子分镜角色（用于时间轴语义色标与时长护栏提示） */
+  shotRole?: SubShotRole;
+  /** 所属第一级幕/章节 ID（可选） */
+  actId?: string;
   /** 时间轨上显示名（缺省 id） */
   label?: string;
   /** 绝对起帧 */

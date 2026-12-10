@@ -1,5 +1,6 @@
 // origin: template/src/aifl/live/PageCam.tsx（模板片同源组件）
-import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, Easing } from 'remotion';
+import { AbsoluteFill, Img, interpolate, useCurrentFrame, Easing } from 'remotion';
+import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type CamKey = {
   frame: number;
@@ -55,9 +56,11 @@ export const PageCam: React.FC<{
   const cy = lerp(a.cy, b.cy, t);
   const zoom = lerp(a.zoom, b.zoom, t);
 
+  const resolvedSrc = resolveAssetSrc(src);
   const filters: string[] = [];
   if (blur > 0) filters.push(`blur(${blur}px)`);
   if (saturate !== 1) filters.push(`saturate(${saturate})`);
+  const filterCss = filters.length ? filters.join(' ') : undefined;
 
   // Does any key request 3D? If not, keep the original flat markup exactly.
   const has3D = keys.some((k) => k.rotX !== undefined || k.rotY !== undefined || k.rotZ !== undefined || k.persp !== undefined);
@@ -70,10 +73,10 @@ export const PageCam: React.FC<{
             position: 'absolute', width: 1920, height: pageH,
             transform: `translate(${960 - cx * zoom}px, ${540 - cy * zoom}px) scale(${zoom})`,
             transformOrigin: '0 0',
-            filter: filters.length ? filters.join(' ') : undefined,
+            filter: filterCss,
           }}
         >
-          <Img src={staticFile(src)} style={{ position: 'absolute', width: 1920, height: pageH }} />
+          <Img src={resolvedSrc} style={{ position: 'absolute', width: 1920, height: pageH }} />
           {children}
         </div>
       </AbsoluteFill>
@@ -121,10 +124,9 @@ export const PageCam: React.FC<{
             transform: `translate(${960 / zoom - cx}px, ${540 / zoom - cy}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
             transformOrigin: `${cx}px ${cy}px`,
             transformStyle: 'preserve-3d',
-            filter: filters.length ? filters.join(' ') : undefined,
           }}
         >
-          <Img src={staticFile(src)} style={{ position: 'absolute', width: 1920, height: pageH }} />
+          <Img src={resolvedSrc} style={{ position: 'absolute', width: 1920, height: pageH, filter: filterCss }} />
           {children}
         </div>
       </div>
@@ -138,7 +140,7 @@ export const PageCam: React.FC<{
             left: 0,
             right: 0,
             top: 0,
-            height: Math.max(0, dof.focusY),
+            height: Math.max(0, Math.min(1080, dof.focusY)),
             backdropFilter: `blur(${dof.strength}px)`,
             WebkitBackdropFilter: `blur(${dof.strength}px)`,
             maskImage: 'linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%)',

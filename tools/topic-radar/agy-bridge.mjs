@@ -9,10 +9,10 @@
  *    直接唤醒 Agent 继续完成 写稿 → 分镜 → 配音 → 渲染 → 交付到成片库。
  */
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, openSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BRIDGE_FILE } from './sync-bridge.mjs';
+import { BRIDGE_FILE, findAgyBin } from './sync-bridge.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
@@ -25,6 +25,26 @@ export function buildAgyCliArgs({ conversationId = '', prompt = '', projectId = 
   if (conversationId) args.push('--resume', conversationId);
   args.push('--print', prompt);
   return args;
+}
+
+function isExecutableFile(p) {
+  if (!p) return false;
+  try {
+    const st = statSync(p);
+    if (!st.isFile()) return false;
+    accessSync(p, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveExecutableAgyBin(explicitBin, env = process.env) {
+  const candidate = String(explicitBin || '').trim();
+  if (candidate && candidate !== 'agy' && isExecutableFile(candidate)) {
+    return candidate;
+  }
+  return findAgyBin(env);
 }
 
 export function readAgyBridge(bridgeFile = BRIDGE_FILE, env = process.env) {
@@ -40,11 +60,7 @@ export function readAgyBridge(bridgeFile = BRIDGE_FILE, env = process.env) {
   const lsAddress = String(env.ANTIGRAVITY_LS_ADDRESS || fileData.lsAddress || '').trim();
   const csrfToken = String(env.ANTIGRAVITY_CSRF_TOKEN || fileData.csrfToken || '').trim();
   const projectId = String(env.ANTIGRAVITY_PROJECT_ID || fileData.projectId || '').trim();
-  const agyBin = String(
-    env.AGY_BIN ||
-      fileData.agyBin ||
-      (existsSync(join(env.HOME || '', '.local', 'bin', 'agy')) ? join(env.HOME || '', '.local', 'bin', 'agy') : 'agy'),
-  ).trim();
+  const agyBin = resolveExecutableAgyBin(env.AGY_BIN || fileData.agyBin, env);
 
   return {
     lsAddress,
@@ -53,7 +69,7 @@ export function readAgyBridge(bridgeFile = BRIDGE_FILE, env = process.env) {
     agyBin,
     updatedAt: fileData.updatedAt || '',
     hasHttpBridge: Boolean(lsAddress && csrfToken),
-    hasAgyCli: agyBin === 'agy' || existsSync(agyBin),
+    hasAgyCli: Boolean(agyBin),
   };
 }
 
@@ -94,12 +110,19 @@ async function callConversationService(method, body, bridge, fetchImpl = fetch) 
 function spawnAgyNewConversation({ prompt, bridge }) {
   const args = buildAgyCliArgs({ prompt, projectId: bridge.projectId, outputFormat: 'json' });
   const logFd = openSync(RESUME_LOG_FILE, 'a');
-  const child = spawn(bridge.agyBin, args, {
-    cwd: REPO_ROOT,
-    stdio: ['ignore', logFd, logFd],
-    detached: true,
-  });
-  child.unref();
+  try {
+    const child = spawn(bridge.agyBin, args, {
+      cwd: REPO_ROOT,
+      stdio: ['ignore', logFd, logFd],
+      detached: true,
+    });
+    child.on('error', () => {
+      // 吞掉异步 spawn 错误，防止未捕获异常打崩 Vite 主进程
+    });
+    child.unref();
+  } finally {
+    try { closeSync(logFd); } catch { /* ignore */ }
+  }
   return {
     conversationId: '',
     via: 'agy-cli-fallback',
@@ -213,12 +236,19 @@ export function resumeAgentConversation({ conversationId, prompt, bridgeFile = B
     projectId: bridge.projectId,
   });
   const logFd = openSync(RESUME_LOG_FILE, 'a');
-  const child = spawn(bridge.agyBin, args, {
-    cwd: REPO_ROOT,
-    stdio: ['ignore', logFd, logFd],
-    detached: true,
-  });
-  child.unref();
+  try {
+    const child = spawn(bridge.agyBin, args, {
+      cwd: REPO_ROOT,
+      stdio: ['ignore', logFd, logFd],
+      detached: true,
+    });
+    child.on('error', () => {
+      // 吞掉异步 spawn 错误，防止未捕获异常打崩 Vite 主进程
+    });
+    child.unref();
+  } finally {
+    try { closeSync(logFd); } catch { /* ignore */ }
+  }
 
   return {
     ok: true,

@@ -1,5 +1,6 @@
 {
   "name": "video-shotcraft-tests",
+  "type": "module",
   "private": true,
   "description": "Unit tests for assets/lib/helpers pure functions",
   "scripts": {

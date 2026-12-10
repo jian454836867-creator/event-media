@@ -55,10 +55,10 @@ export const PLATFORM_SPECS = [
   {
     id: 'youtube',
     name: 'YouTube',
-    maxChars: 40,
+    maxChars: 100,
     debrand: false,
     needChapters: true,
-    hint: '≤40字，高信息密度中文标题，附章节时间戳沉淀长尾搜索',
+    hint: '≤100字，高信息密度中英文标题，附章节时间戳沉淀长尾搜索',
   },
   {
     id: 'zhihu',
@@ -285,6 +285,13 @@ export const DURATION_TIERS = [
     wordBudget: '150–260 字',
     evidenceDepth: '1–3 条核心一手锚点（F01–F03）',
     structureName: '4 拍结构',
+    subShotPolicy: {
+      parentShotRange: '4–5 个（S01–S05）',
+      subShotRange: '6–8 个',
+      maxSubsPerParent: 2,
+      maxEvidenceDocs: 1,
+      strategy: '禁三拍全套（防切碎）：主段采用 evidence_video (4s) + bridge_data (8s) 双子镜快切；全片最多亮 0–1 次 evidence_doc (8s)',
+    },
   },
   {
     id: 'T2',
@@ -294,6 +301,12 @@ export const DURATION_TIERS = [
     wordBudget: '450–1,200 字',
     evidenceDepth: '4–8 条论文/行业信源（F01–F08）',
     structureName: '5 幕结构',
+    subShotPolicy: {
+      parentShotRange: '8–12 个（S01–S10）',
+      subShotRange: '16–24 个',
+      maxSubsPerParent: 3,
+      strategy: '机制幕走 evidence_video → mechanism_canvas；数据突破幕走 evidence_video → bridge_data → evidence_doc 标准三子镜',
+    },
   },
   {
     id: 'T3',
@@ -303,6 +316,12 @@ export const DURATION_TIERS = [
     wordBudget: '1,500–3,000 字',
     evidenceDepth: '8–15 条交叉证据链（论文+行业+账目/时间线）',
     structureName: '6 幕调查链',
+    subShotPolicy: {
+      parentShotRange: '14–22 个（S01–S20）',
+      subShotRange: '32–50 个',
+      maxSubsPerParent: 3,
+      strategy: '靠独立纯净 evidence_video 子镜稳保去重真实动态 >= 50%；靠 bridge_data 隔开静态原件与机制画布，消灭连续 3 模板',
+    },
   },
   {
     id: 'T4',
@@ -312,6 +331,13 @@ export const DURATION_TIERS = [
     wordBudget: '3,000+ 字',
     evidenceDepth: '15+ 条全量事实与来源台账（source-ledger.md）',
     structureName: '序幕 + 3 独立章节 + 终章',
+    subShotPolicy: {
+      parentShotRange: '25–40 个（按章分组）',
+      subShotRange: '60–90 个',
+      maxSubsPerParent: 3,
+      requireChapters: true,
+      strategy: '四级嵌套（章→母分镜→子分镜）：每章自成「纯证据视频悬念→过桥拆账+原件交叉→机制总图→空镜换气」闭环并自动导出章节时间戳',
+    },
   },
 ];
 
@@ -340,21 +366,25 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2') {
         act: '01 反差钩子（0–5s）',
         writablePoint: `直接抛「${hotTitle}」里的 ${numA} 反常识反差，零废话切入。`,
         visualPlan: `新闻/公报原件微倾角特写 + ${c1} 大字数字冲击`,
+        recommendedSubShotRoles: ['evidence_video'],
       },
       {
         act: '02 一击实证（5–35s）',
         writablePoint: `用${narrativeLabel}视角甩出 ${acadLabel} 的核心锚点（${numB}），把机制一锤定音。`,
         visualPlan: `一手原件/论文图表高亮裁切 + ${c2} 核心指标对比`,
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
       },
       {
         act: '03 反转 / 边界护栏（35–48s）',
         writablePoint: `补齐公开证据边界与适用前提（不夸大、不无依据定性），建立专业信任感。`,
         visualPlan: `证据边界与反例提示弹窗（spotlight-hero-card 风格）`,
+        recommendedSubShotRoles: ['evidence_doc'],
       },
       {
         act: '04 一句话定调收尾（48–55s）',
         writablePoint: `收束独有观点：${thesis.slice(0, 48)}`,
         visualPlan: `单句结论金句 + 频道字标静止 hold ≥ 1.5s`,
+        recommendedSubShotRoles: ['bridge_data'],
       },
     ];
   }
@@ -365,26 +395,31 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2') {
         act: '01 具象切口（0–12s）',
         writablePoint: `从近 72h 热议的「${hotTitle}」切入，用 ${numA} 直接刺破大众日常体感误区。`,
         visualPlan: `热点原件截图 + ${c1} 反差开场`,
+        recommendedSubShotRoles: ['evidence_video', 'evidence_video'],
       },
       {
         act: '02 第一层机制（12–60s）',
         writablePoint: `锚定 ${acadLabel}，用${narrativeLabel}视角讲清“它表面上是怎么运作的”。`,
         visualPlan: `一手文献/官方文件原文标红 + ${c3} 机制拆解`,
+        recommendedSubShotRoles: ['evidence_video', 'mechanism_canvas'],
       },
       {
         act: '03 关键突破 / 核心对比（60–130s）',
         writablePoint: `把 ${numA} 与 ${numB} 放到同一标尺下对照，展示量级变化与结构落差。`,
-        visualPlan: `公开参数/数据逐行对比 + ${c2} 前后对比滑块`,
+        visualPlan: `公开参数/数据左右并排独立对比卡 + ${c2} 双栏对照`,
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
       },
       {
         act: '04 代价、争议与边界（130–190s）',
         writablePoint: `呈现反方视角、样本限制与缺失材料边界（${cand?.missingEvidenceNote || '严守公开证据口径'}）。`,
         visualPlan: `争议对照双栏卡 + 证据证明力来源标注`,
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
       },
       {
         act: '05 实操判断与收束（190–240s）',
         writablePoint: `给出普通人可直接带走的 3 条自查/避坑标准，落脚到独有观点。`,
         visualPlan: `3 条口诀清单（每条纯阅读 ≥3s）+ 频道定版`,
+        recommendedSubShotRoles: ['mechanism_canvas', 'bridge_data'],
       },
     ];
   }

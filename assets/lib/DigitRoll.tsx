@@ -11,7 +11,7 @@ export const DigitRoll: React.FC<{
   color?: string;
 }> = ({ value, delay = 0, fontSize = 30, color = 'oklch(52% 0.115 65)' }) => {
   const frame = useCurrentFrame();
-  const lineH = fontSize * 1.15;
+  const lineH = Math.round(fontSize * 1.15);
   return (
     <span style={{ display: 'inline-flex', overflow: 'hidden', height: lineH, verticalAlign: 'bottom' }}>
       {value.split('').map((ch, i) => {

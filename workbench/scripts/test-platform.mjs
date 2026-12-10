@@ -316,7 +316,7 @@ test("a failed renderer cleans temporary files and the queue continues in order"
   }
 });
 
-test("dual default export renders 4K_60fps and 1080P_30fps and removes topic from pending list on success", async (t) => {
+test("dual default export renders 4K_30fps and 1080P_30fps and removes topic from pending list on success", async (t) => {
   const { wb, children, queue, addFilm } = exportHarness(t);
   const a = addFilm("抖音官方Cli");
   assert.equal(listFinals(wb).length, 1);
@@ -324,9 +324,9 @@ test("dual default export renders 4K_60fps and 1080P_30fps and removes topic fro
   const batch = queue.start([a.topic.id], { dual: true });
   assert.equal(batch.jobs.length, 2);
 
-  // Job 0: 4K 60fps master
-  assert.equal(children[0].props.project.fps, 60);
-  fs.writeFileSync(children[0].output, "4k60");
+  // Job 0: 4K 30fps native master (D1 Plan A: no 60fps 0.5x speed freeze)
+  assert.equal(children[0].props.project.fps, 30);
+  fs.writeFileSync(children[0].output, "4k30");
   children[0].emit("close", 0);
   await tick();
   // Still pending until both variants finish
@@ -342,7 +342,7 @@ test("dual default export renders 4K_60fps and 1080P_30fps and removes topic fro
   assert.deepEqual(
     batch.jobs.map((j) => j.output),
     [
-      `${a.topic.id}_抖音官方Cli_4K_60fps.mp4`,
+      `${a.topic.id}_抖音官方Cli_4K_30fps.mp4`,
       `${a.topic.id}_抖音官方Cli_1080P_30fps.mp4`,
     ],
   );
@@ -406,7 +406,8 @@ async function runParity(t, platform, available) {
   const mocks = {
     "@remotion/bundler": { bundle: async () => { result.bundles++; return "fixture"; } },
     "@remotion/renderer": {
-      selectComposition: async ({ id }) => ({ id }),
+      openBrowser: async () => ({ close: async () => {} }),
+      selectComposition: async ({ id }) => ({ id, durationInFrames: 1200 }),
       renderStill: async () => { result.renders++; },
     },
     "node:child_process": { spawnSync: (command, args) => {

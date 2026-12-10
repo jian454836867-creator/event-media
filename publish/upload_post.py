@@ -51,7 +51,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 API_BASE = "https://api.upload-post.com"
@@ -77,9 +77,9 @@ TITLE_MAX = {"youtube": 100, "tiktok": 2200}
 # （RemoteDisconnected）等；ConnectionError 覆盖 ConnectionResetError。
 NETWORK_ERRORS = (urllib.error.URLError, socket.timeout, ConnectionError, TimeoutError,
                   http.client.HTTPException)
-# 只有这些是"服务端受理前明确拒绝"：可以直接判失败。其余（5xx、网关错误、
-# 超时、2xx 却无有效 JSON）都算"不确定"，文件可能已被受理，绝不能重发。
-DEFINITIVE_REJECTIONS = {400, 401, 403, 422, 429}
+# 只有这些是"服务端受理前明确拒绝"：可以直接判失败。其余（429 限流、5xx、网关错误、
+# 超时、2xx 却无有效 JSON）都算"不确定"，文件可能已被受理，绝不能盲目重发。
+DEFINITIVE_REJECTIONS = {400, 401, 403, 422}
 PROBE_ATTEMPTS = 6          # 不确定时按同一 request_id 探查的次数（×POLL_INTERVAL_SECS）
 NOT_FOUND_GRACE_POLLS = 6   # 已受理后 status 仍 not_found 的容忍次数（记录可能稍晚写入）
 MAX_POLL_ERRORS = 6         # 轮询期间连续出错的容忍次数
@@ -339,9 +339,14 @@ def summarize_results(status: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 校验与输出
+MAX_SCHEDULE_DAYS = 365
+
+
 def parse_schedule(value: str, tz: str | None) -> str:
     raw = value.strip()
     dt = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
+    now_utc = datetime.now(timezone.utc)
+    max_utc = now_utc + timedelta(days=MAX_SCHEDULE_DAYS)
     if tz:
         from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
         try:
@@ -352,14 +357,19 @@ def parse_schedule(value: str, tz: str | None) -> str:
             dt_local = dt.replace(tzinfo=zi)
         else:
             dt_local = dt.astimezone(zi)
-        if dt_local.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+        dt_utc = dt_local.astimezone(timezone.utc)
+        if dt_utc <= now_utc:
             raise ValueError("in the past")
+        if dt_utc > max_utc:
+            raise ValueError(f"more than {MAX_SCHEDULE_DAYS} days ahead")
         return dt_local.replace(tzinfo=None).strftime("%Y-%m-%dT%H:%M:%S")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     dt = dt.astimezone(timezone.utc)
-    if dt <= datetime.now(timezone.utc):
+    if dt <= now_utc:
         raise ValueError("in the past")
+    if dt > max_utc:
+        raise ValueError(f"more than {MAX_SCHEDULE_DAYS} days ahead")
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -390,8 +400,13 @@ def validate_args(args) -> str | None:
     if args.schedule:
         try:
             args.schedule = parse_schedule(args.schedule, args.timezone)
-        except ValueError:
-            return f"--schedule must be a future ISO8601 timestamp: {args.schedule}"
+        except ValueError as exc:
+            msg = str(exc)
+            if msg.startswith("unknown timezone:"):
+                return f"--timezone invalid ({msg})"
+            if "days ahead" in msg:
+                return f"--schedule must be within {MAX_SCHEDULE_DAYS} days ahead: {args.schedule}"
+            return f"--schedule must be a future ISO8601 timestamp ({msg}): {args.schedule}"
     if args.thumbnail and not Path(args.thumbnail).exists():
         return f"--thumbnail not found: {args.thumbnail}"
     if args.description_file and not Path(args.description_file).exists():

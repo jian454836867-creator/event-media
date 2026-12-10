@@ -106,6 +106,9 @@ export const buildProjectFromManifest = (m: WorkbenchManifest = MANIFEST!): Proj
         ...baseClip(),
         id: uid("clip"),
         cardId: cardIdOfUnit(u),
+        ...(u.parentId ? { parentId: u.parentId } : {}),
+        ...(u.shotRole ? { shotRole: u.shotRole } : {}),
+        ...(u.actId ? { actId: u.actId } : {}),
         start: Math.max(0, Math.round(u.from)),
         duration: Math.max(2, Math.min(Math.round(u.duration), m.total - Math.max(0, Math.round(u.from)))),
         props:
@@ -123,10 +126,11 @@ export const buildProjectFromManifest = (m: WorkbenchManifest = MANIFEST!): Proj
     .map((k) => unitTrack(k.slice(0, -1) as "transition" | "caption" | "overlay", NAMES[k]))
     .filter((t): t is TrackData => !!t);
 
+  const shotTrack = unitTrack("shot", t("track.shots"));
   const tracks: TrackData[] = [
     // tracks[0] 为最上层，对应原片 z 序：转场 > 字幕 > 叠加层 > 镜头（缺省序，清单 order 可改）
     ...upper,
-    unitTrack("shot", t("track.shots"))!,
+    ...(shotTrack ? [shotTrack] : []),
     ...(m.voiceover?.length ? packAudio(m.voiceover.filter((cue) => cue.from < m.total), t("track.voiceover"), 1, m.total, "voiceover") : []),
     ...(m.bgm?.length ? packAudio(m.bgm, t("track.music"), m.total, m.total, "bgm") : []),
     ...(m.sfx?.length ? packAudio(m.sfx, t("track.sfx"), 90, m.total) : []),

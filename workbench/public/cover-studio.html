@@ -305,6 +305,9 @@
 
       <!-- Tab 2: Copy & Article -->
       <div id="tabCopy" class="tab-body hidden">
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px;">
+          <button id="btnStageFromCopy" class="primary" title="暂存当前平台文案与封面">保存当前平台</button>
+        </div>
         <div class="copy-grid">
           <div id="ytSrtBanner" class="srt-banner hidden">
             <div>
@@ -554,12 +557,24 @@
     try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list)); } catch {}
   }
 
+  let hasUnsavedChanges = false;
+  function markDirty(val = true) {
+    if (hasUnsavedChanges === Boolean(val)) return;
+    hasUnsavedChanges = Boolean(val);
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'cover-studio-dirty', dirty: hasUnsavedChanges }, window.location.origin);
+      }
+    } catch {}
+  }
+
   function draftStorageKey(topicId, platId) {
     return `wb-cover-draft-v2:${topicId}:${platId}`;
   }
   function saveLocalDraft(platId = activePlatformId) {
     if (!activeTopicId || !platId || !runtime[platId]) return;
     const st = runtime[platId];
+    markDirty(true);
     try {
       localStorage.setItem(
         draftStorageKey(activeTopicId, platId),
@@ -567,6 +582,7 @@
           ratio: st.ratio,
           exportRatios: st.exportRatios,
           byRatio: st.byRatio,
+          clearedRatios: [...(st.clearedRatios || [])],
           updatedAt: Date.now(),
         }),
       );
@@ -671,14 +687,17 @@
       exportRatios: Array.isArray(saved?.exportRatios) && saved.exportRatios.length ? [...saved.exportRatios] : [...spec.defaultRatios],
       byRatio,
       baseImages: {},
+      clearedRatios: new Set(Array.isArray(saved?.clearedRatios) ? saved.clearedRatios : []),
     };
     runtime[platId] = st;
 
-    // Load saved base images if present
+    // Load saved base images if present (skip ratios explicitly cleared by user)
     const savedAssets = pData._savedAssets || {};
     for (const [ratioKey, url] of Object.entries(savedAssets)) {
       const ratio = ratioKey.replace('x', ':');
+      if (st.clearedRatios.has(ratio)) continue;
       loadImageFromUrl(url).then((imgObj) => {
+        if (st.clearedRatios.has(ratio)) return;
         st.baseImages[ratio] = { url, imgObj };
         if (platId === activePlatformId && st.ratio === ratio) renderCanvas();
       }).catch(() => {});
@@ -699,14 +718,18 @@
   function renderTopicSelect() {
     const sel = $('topicSelect');
     if (topics.length === 0) {
-      sel.innerHTML = '<option value="">全部选题已完成封面落盘</option>';
+      sel.innerHTML = '<option value="">暂无选题</option>';
       sel.disabled = true;
       return;
     }
     sel.disabled = false;
-    sel.innerHTML = topics
-      .map((t) => `<option value="${t.id}" ${t.id === activeTopicId ? 'selected' : ''}>${t.id} · ${escapeHtml(t.title)}</option>`)
-      .join('');
+    const pending = topics.filter((t) => !t.allCoversCommitted);
+    const done = topics.filter((t) => t.allCoversCommitted);
+    const optHtml = (t) => `<option value="${t.id}" ${t.id === activeTopicId ? 'selected' : ''}>${t.id} · ${escapeHtml(t.title)}${t.allCoversCommitted ? '（已完成）' : ''}</option>`;
+    const parts = [];
+    if (pending.length) parts.push(`<optgroup label="待制作 (${pending.length})">${pending.map(optHtml).join('')}</optgroup>`);
+    if (done.length) parts.push(`<optgroup label="已完成（可返工 · ${done.length}）">${done.map(optHtml).join('')}</optgroup>`);
+    sel.innerHTML = parts.join('');
     if (activeTopicId && topics.some((t) => t.id === activeTopicId)) {
       sel.value = activeTopicId;
     }
@@ -719,11 +742,12 @@
     platforms = data.platforms || [];
     const params = new URLSearchParams(location.search);
     const queryTopic = params.get('topicId');
+    const pendingTopics = topics.filter((t) => !t.allCoversCommitted);
     activeTopicId = (queryTopic && topics.some((t) => t.id === queryTopic))
       ? queryTopic
       : (data.activeTopicId && topics.some((t) => t.id === data.activeTopicId))
         ? data.activeTopicId
-        : (topics[0]?.id || '');
+        : (pendingTopics[0]?.id || topics[0]?.id || '');
 
     renderTopicSelect();
 
@@ -741,6 +765,7 @@
     activeTopicId = topicId;
     Object.keys(runtime).forEach((k) => delete runtime[k]);
     stagedPlatforms = {};
+    markDirty(false);
     const res = await fetch(`/api/cover-studio/package?topicId=${encodeURIComponent(topicId)}`);
     const data = await res.json();
     if (!res.ok) { toast(data.error || '加载选题失败', 'err'); return; }
@@ -803,7 +828,22 @@
     });
   }
 
+  function stashCurrentCopyEdits() {
+    if (!pkgData || !activePlatformId || !pkgData.platforms) return;
+    const prev = pkgData.platforms[activePlatformId];
+    if (!prev) return;
+    try {
+      const info = collectPublishInfo();
+      pkgData.platforms[activePlatformId] = { ...prev, ...info };
+      const disc = $('fieldDisclaimer')?.value?.trim();
+      if (disc) pkgData.disclaimer = disc;
+    } catch {}
+  }
+
   function selectPlatform(platId) {
+    if (activePlatformId && activePlatformId !== platId) {
+      stashCurrentCopyEdits();
+    }
     activePlatformId = platId;
     const spec = getSpec(platId);
     const st = ensureRuntime(platId);
@@ -873,12 +913,14 @@
 
   function updateCounters() {
     const spec = getSpec(activePlatformId);
-    const titleLen = $('fieldTitle').value.trim().length;
+    const titleLen = Array.from($('fieldTitle').value.trim()).length;
     const tc = $('titleCounter');
     tc.textContent = `${titleLen} / ${spec.titleMax}`;
     tc.classList.toggle('over', titleLen > spec.titleMax);
     const stageBtn = $('btnStagePlatform');
     if (stageBtn) stageBtn.disabled = titleLen > spec.titleMax;
+    const copyStageBtn = $('btnStageFromCopy');
+    if (copyStageBtn) copyStageBtn.disabled = titleLen > spec.titleMax;
     syncCommitButton();
 
     if (spec.needArticle) {
@@ -1295,6 +1337,7 @@
       const dataUrl = String(reader.result || '');
       const imgObj = await loadImageFromUrl(dataUrl);
       const st = ensureRuntime(activePlatformId);
+      st.clearedRatios?.delete(st.ratio);
       st.baseImages[st.ratio] = { dataUrl, imgObj };
       saveLocalDraft();
       renderCanvas();
@@ -1343,9 +1386,13 @@
     const spec = getSpec(activePlatformId);
     const st = ensureRuntime(activePlatformId);
     const info = collectPublishInfo();
-    if (info.title.length > spec.titleMax) {
-      toast(`${spec.name} 标题超过 ${spec.titleMax} 字硬上限`, 'err');
+    const titleLen = Array.from(info.title || '').length;
+    if (titleLen > spec.titleMax) {
+      toast(`${spec.name} 标题超过 ${spec.titleMax} 字硬上限（当前 ${titleLen} 字）`, 'err');
       return;
+    }
+    if (pkgData?.platforms?.[activePlatformId]) {
+      pkgData.platforms[activePlatformId] = { ...pkgData.platforms[activePlatformId], ...info };
     }
 
     const ratiosToExport = [...new Set([...(spec.defaultRatios || []), st.ratio])].filter((r) => Boolean(RATIOS[r]));
@@ -1383,6 +1430,7 @@
       disclaimer: $('fieldDisclaimer').value.trim(),
       covers,
       baseImages,
+      clearedRatios: [...(st.clearedRatios || [])],
       state: stateToSave,
     };
 
@@ -1423,6 +1471,7 @@
             disclaimer: entry.disclaimer,
             covers: entry.covers,
             baseImages: entry.baseImages,
+            clearedRatios: entry.clearedRatios || [],
             state: entry.state,
           }),
         });
@@ -1442,25 +1491,18 @@
       const finishedId = activeTopicId;
       stagedPlatforms = {};
       committingAll = false;
+      markDirty(false);
 
-      // 8 平台全部落盘后，将已完成的选题从顶部选题列表原地移除
-      topics = topics.filter((t) => t.id !== finishedId);
-      const nextTopicId = topics[0]?.id || '';
+      // 8 平台全部落盘后，标记为已完成并移入「已完成（可返工）」分组，保留随时返工入口
+      topics = topics.map((t) => (t.id === finishedId ? { ...t, allCoversCommitted: true } : t));
+      const nextPending = topics.find((t) => !t.allCoversCommitted);
+      const nextTopicId = nextPending?.id || finishedId;
       activeTopicId = nextTopicId;
       renderTopicSelect();
 
-      toast(`全部 ${total} 个平台封面已落盘，已将 ${finishedId} 移出待办选题列表！`);
+      toast(`全部 ${total} 个平台封面与 package.json 已落盘！${nextPending ? `已切换至下一待办选题 ${nextPending.id}` : '可在顶部下拉「已完成（可返工）」随时微调'}`);
 
-      if (nextTopicId) {
-        await loadTopic(nextTopicId);
-      } else {
-        Object.keys(runtime).forEach((k) => delete runtime[k]);
-        pkgData = null;
-        const badge = $('topicBadge');
-        badge.textContent = '全部选题已完成';
-        badge.className = 'status-pill ok';
-        renderPlatformList();
-      }
+      await loadTopic(nextTopicId);
     } catch (err) {
       committingAll = false;
       syncCommitButton();
@@ -1517,6 +1559,13 @@
   $('btnClearImg').addEventListener('click', () => {
     const st = ensureRuntime(activePlatformId);
     delete st.baseImages[st.ratio];
+    if (!st.clearedRatios) st.clearedRatios = new Set();
+    st.clearedRatios.add(st.ratio);
+    const ratioKey = st.ratio.replace(':', 'x');
+    if (pkgData?.platforms?.[activePlatformId]?._savedAssets) {
+      delete pkgData.platforms[activePlatformId]._savedAssets[ratioKey];
+    }
+    saveLocalDraft();
     renderCanvas();
     toast('已清除当前比例底图');
   });
@@ -1528,6 +1577,11 @@
   });
 
   $('btnStagePlatform').addEventListener('click', stageCurrentPlatform);
+  $('btnStageFromCopy')?.addEventListener('click', stageCurrentPlatform);
+  $('tabCopy')?.addEventListener('input', () => {
+    stashCurrentCopyEdits();
+    markDirty(true);
+  });
 
   // Drag & drop base image
   const stage = $('canvasStage');
@@ -1540,8 +1594,12 @@
     if (f) setBaseImageFile(f);
   });
 
-  // Clipboard paste image
+  // Clipboard paste image (ignore when focus is inside text inputs/textareas to prevent hijacking rich-text copy-paste)
   window.addEventListener('paste', (e) => {
+    const active = document.activeElement;
+    if (active && (['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) || active.isContentEditable)) {
+      return;
+    }
     const items = e.clipboardData?.items || [];
     for (const item of items) {
       if (item.type.startsWith('image/')) {

@@ -39,10 +39,17 @@ export function formatChapterTime(frame, fps = 30) {
 
 export function buildChaptersFromNarration(narrationJson, labels = {}) {
   const fps = narrationJson?.fps || 30;
+  const structured = Array.isArray(narrationJson?.chapters) ? narrationJson.chapters : [];
+  if (structured.length >= 2) {
+    return structured.map((c, i) => ({
+      time: i === 0 ? '00:00' : (c.time || formatChapterTime(c.from, fps)),
+      title: labels[c.id] || c.title || `章节 ${i + 1}`,
+    }));
+  }
   const shots = Array.isArray(narrationJson?.shots) ? narrationJson.shots : [];
   return shots.map((s, i) => ({
     time: i === 0 ? '00:00' : formatChapterTime(s.from, fps),
-    title: labels[s.id] || s.label || `章节 ${s.id}`,
+    title: labels[s.id] || s.chapterTitle || s.label || `章节 ${s.id}`,
   }));
 }
 
@@ -64,10 +71,11 @@ export function validatePublishPackage(pkg) {
       continue;
     }
     const title = String(p.title || '').trim();
+    const titleLen = Array.from(title).length;
     if (!title) {
       errors.push(`${spec.name} 缺少主推标题 title`);
-    } else if (title.length > spec.titleMax) {
-      errors.push(`${spec.name} 主推标题超长：${title.length} 字 > 硬上限 ${spec.titleMax} 字`);
+    } else if (titleLen > spec.titleMax) {
+      errors.push(`${spec.name} 主推标题超长：${titleLen} 字 > 硬上限 ${spec.titleMax} 字`);
     }
 
     const altTitles = Array.isArray(p.altTitles) ? p.altTitles.map((x) => String(x || '').trim()).filter(Boolean) : [];
@@ -75,8 +83,9 @@ export function validatePublishPackage(pkg) {
       errors.push(`${spec.name} 缺少备选标题 altTitles（至少 1 条）`);
     } else {
       altTitles.forEach((at, idx) => {
-        if (at.length > spec.titleMax) {
-          errors.push(`${spec.name} 备选标题 #${idx + 1} 超长：${at.length} 字 > 硬上限 ${spec.titleMax} 字`);
+        const atLen = Array.from(at).length;
+        if (atLen > spec.titleMax) {
+          errors.push(`${spec.name} 备选标题 #${idx + 1} 超长：${atLen} 字 > 硬上限 ${spec.titleMax} 字`);
         }
       });
     }
@@ -103,9 +112,11 @@ export function validatePublishPackage(pkg) {
     if (spec.needArticle) {
       const summary = String(p.summary || '').trim();
       const article = String(p.article || '').trim();
+      const summaryLen = Array.from(summary).length;
+      const articleLen = Array.from(article).length;
       if (!summary) errors.push(`${spec.name} 缺少摘要 summary`);
-      if (summary.length > 120) warnings.push(`${spec.name} 摘要偏长（${summary.length} 字，建议 ≤120 字）`);
-      if (article.length < 120) errors.push(`${spec.name} 缺少完整公众号文章 article（当前 ${article.length} 字，需 ≥120 字）`);
+      if (summaryLen > 120) warnings.push(`${spec.name} 摘要偏长（${summaryLen} 字，建议 ≤120 字）`);
+      if (articleLen < 120) errors.push(`${spec.name} 缺少完整公众号文章 article（当前 ${articleLen} 字，需 ≥120 字）`);
     }
 
     if (spec.id === 'xiaohongshu' && /(?:最强|第一|全网唯一|百分百)/.test(title)) {
@@ -264,6 +275,10 @@ export function writePublishPackage(topicDir, rawPkg, { allowWarnings = true } =
     }
     if (spec.id === 'youtube' && hasSrt) {
       fs.copyFileSync(srtSource, path.join(pDir, 'subtitles.srt'));
+    }
+    if (spec.needChapters && Array.isArray(p.chapters) && p.chapters.length >= 2) {
+      const chaptersTxt = p.chapters.map((c) => `${c.time} ${c.title}`).join('\n') + '\n';
+      fs.writeFileSync(path.join(pDir, 'chapters.txt'), chaptersTxt, 'utf8');
     }
     writtenPlatforms.push(spec.dir);
   }

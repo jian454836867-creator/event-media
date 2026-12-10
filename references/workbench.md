@@ -73,8 +73,8 @@ export const WORKBENCH = {
 的 props 读取，清单 schema 直接引用同一对象——属性面板里改的就是屏幕上的值，缓动 / 时值 / 相机键不暴露。
 demo 里的场景常量（`CONFIG` / 顶部 `const`）照这个模式提成 `DEFAULTS + Partial<typeof DEFAULTS>` 即可接入。
 
-**同源原则**：清单里的每张表都从 Main.tsx `import`（`SHOTS` / `CAPTIONS` / `SFX` / 字卡文案表），
-不要手抄第二份。范例：`template/src/workbench.ts` + `template/src/aifl/Main.tsx`
+**同源原则与 `1:N` 三级子分镜拆轨**：清单里的每张表都从 Main.tsx `import`（`SHOTS` / `CAPTIONS` / `SFX` / 字卡文案表），
+不要手抄第二份。采用豆包旁白时，`withNarration(film, plan, NarrationCaption)` 原生支持 **母分镜整段配音 + `1:N` 子分镜拆轨**：`plan.shots` 保持 `S01..S10` 母分镜窗口以维持整段连贯旁白音轨，而 `film.shots` 可传入由 `cueMap.ts` 中 `splitShotByCues('S04', S04.from, S04.duration, specs)` 切出的 `S04-A, S04-B, S04-C` 有序子分镜（首尾无缝覆盖母分镜 `[from, from + duration)` 即通过校验；多个子分镜若复用同一组件引用须显式传 `durationProp: 'duration'` 与独立 `cardId`）。范例：`template/src/workbench.ts` + `template/src/aifl/Main.tsx`
 （`AIFL_SHOTS` / `TITLE_CARDS` / `CAPTIONS` / `SFX` / `FLASH_CUTS` / `sfxDuration` 全部 `export`，
 渲染与清单同一份数据）。
 

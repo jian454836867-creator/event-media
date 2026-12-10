@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type TrackQuota = {
   trackId: string;
@@ -231,6 +231,7 @@ async function postApi<T>(route: string, body: Record<string, unknown>): Promise
 }
 
 const charLen = (s: string) => Array.from((s || "").trim()).length;
+const effectiveMaxChars = (plat: PlatformSpec) => (plat.id === "youtube" ? Math.max(plat.maxChars, 100) : plat.maxChars);
 
 export const TopicRadarModal: React.FC = () => {
   const [open, setOpen] = useState(false);
@@ -266,25 +267,49 @@ export const TopicRadarModal: React.FC = () => {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiBaseUrl, setApiBaseUrl] = useState("");
   const [apiModel, setApiModel] = useState("");
+  const showApiPanelRef = useRef(false);
+  const stateEpochRef = useRef(0);
+  const dismissedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    showApiPanelRef.current = showApiPanel;
+  }, [showApiPanel]);
+
+  const applyServerState = useCallback((next: RadarState) => {
+    const dismissed = dismissedIdsRef.current;
+    const filtered = dismissed.size
+      ? { ...next, candidates: (next.candidates ?? []).filter((c) => !dismissed.has(c.id)) }
+      : next;
+    setState(filtered);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("wb-topic-radar-theme", theme);
   }, [theme]);
 
   const loadState = useCallback(async () => {
+    const epochBefore = stateEpochRef.current;
     const res = await fetch("/api/topic-radar/state", { cache: "no-store" });
     const data = await parseJsonResponse<RadarState & { error?: string }>(res);
     if (!res.ok) throw new Error(data.error || `无法连接找选题服务 (HTTP ${res.status})`);
-    setState(data);
-    setApiProvider(data.apiStatus.provider || "deepseek");
-    setApiBaseUrl(data.apiStatus.baseUrl || "");
-    setApiModel(data.apiStatus.model || "");
+    if (stateEpochRef.current === epochBefore) {
+      applyServerState(data);
+    }
+    if (!showApiPanelRef.current) {
+      setApiProvider(data.apiStatus.provider || "deepseek");
+      setApiBaseUrl(data.apiStatus.baseUrl || "");
+      setApiModel(data.apiStatus.model || "");
+    }
     return data;
-  }, []);
+  }, [applyServerState]);
 
   useEffect(() => {
     if (!open) return;
     void loadState().catch((e) => setError(e instanceof Error ? e.message : "加载失败"));
+  }, [open, loadState]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (recheckModal) setRecheckModal(null);
@@ -295,22 +320,40 @@ export const TopicRadarModal: React.FC = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, loadState, recheckModal, showApiPanel, viewMode]);
+  }, [open, recheckModal, showApiPanel, viewMode]);
 
   // 当有正在运行的 Antigravity Agent 会话时，每 3 秒自动轮询运行状态与最新写盘候选
   useEffect(() => {
-    if (!open || !activeAgentConvId || activeAgentState === "RUN_STATE_IDLE") return;
+    if (!open || !activeAgentConvId || activeAgentState === "RUN_STATE_IDLE" || activeAgentState === "RUN_STATE_UNKNOWN_STOPPED") return;
+    let unknownCount = 0;
+    let cancelled = false;
     const poll = async () => {
+      const epochBefore = stateEpochRef.current;
       try {
         const res = await fetch(
           `/api/topic-radar/agent-status?conversationId=${encodeURIComponent(activeAgentConvId)}`,
           { cache: "no-store" },
         );
-        if (!res.ok) return;
+        if (!res.ok || cancelled) return;
         const data = await parseJsonResponse<{ agent: { runState: string }; state: RadarState }>(res);
-        setState(data.state);
-        setActiveAgentState(data.agent.runState);
-        if (data.agent.runState === "RUN_STATE_IDLE") {
+        if (cancelled) return;
+        if (stateEpochRef.current === epochBefore) {
+          applyServerState(data.state);
+        }
+        const runState = data.agent?.runState || "RUN_STATE_UNKNOWN";
+        if (runState === "RUN_STATE_UNKNOWN") {
+          unknownCount += 1;
+          if (unknownCount >= 3) {
+            setActiveAgentState("RUN_STATE_UNKNOWN_STOPPED");
+            setNotice("Agent 会话状态未知（可能已结束或桥接未连接），已自动停止轮询，可手动点击刷新查看结果。");
+            return;
+          }
+          setActiveAgentState(runState);
+          return;
+        }
+        unknownCount = 0;
+        setActiveAgentState(runState);
+        if (runState === "RUN_STATE_IDLE") {
           setNotice("Agent 已完成找选题并写回完整候选卡（含 8 平台标题与封面生图提示词），请挑选立项！");
         }
       } catch {
@@ -318,8 +361,11 @@ export const TopicRadarModal: React.FC = () => {
       }
     };
     const timer = window.setInterval(() => void poll(), 3000);
-    return () => window.clearInterval(timer);
-  }, [open, activeAgentConvId, activeAgentState]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [open, activeAgentConvId, activeAgentState, applyServerState]);
 
   const filteredCandidates = useMemo(() => {
     let list = state?.candidates ?? [];
@@ -514,8 +560,12 @@ export const TopicRadarModal: React.FC = () => {
 
   const handleDismiss = (candId: string) =>
     runAction("正在略过并写入去重锁...", async () => {
+      dismissedIdsRef.current.add(candId);
+      stateEpochRef.current += 1;
+      setState((prev) => (prev ? { ...prev, candidates: prev.candidates.filter((c) => c.id !== candId) } : prev));
       const res = await postApi<{ state: RadarState }>("dismiss", { candidateId: candId });
-      setState(res.state);
+      stateEpochRef.current += 1;
+      applyServerState(res.state);
     });
 
   const handleFeedback = (topicId: string, outcome: "win" | "flat" | "drop") =>
@@ -1408,7 +1458,7 @@ export const TopicRadarModal: React.FC = () => {
                                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 11 }}>
                                     <strong>{plat.name}</strong>
                                     <span style={{ marginLeft: "auto", color: palette.muted }}>
-                                      {charLen(val)}/{plat.maxChars}
+                                      {charLen(val)}/{effectiveMaxChars(plat)}
                                     </span>
                                     <button
                                       onClick={() => copyText(key, val)}
@@ -1927,7 +1977,8 @@ export const TopicRadarModal: React.FC = () => {
                         {(state?.platforms ?? []).map((plat) => {
                           const currentVal = selectedCandidate.platformTitles?.[plat.id] ?? "";
                           const len = charLen(currentVal);
-                          const over = len > plat.maxChars;
+                          const limit = effectiveMaxChars(plat);
+                          const over = len > limit;
                           const isPrimary = preferredPlatform === plat.id;
 
                           return (
@@ -2002,7 +2053,7 @@ export const TopicRadarModal: React.FC = () => {
                                     fontVariantNumeric: "tabular-nums",
                                   }}
                                 >
-                                  {len}/{plat.maxChars}
+                                  {len}/{limit}
                                 </span>
                                 <button
                                   onClick={(e) => {

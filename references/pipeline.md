@@ -29,8 +29,8 @@
 1. **最终设计 spec 与分镜共同构成制作放行。** 分镜表长在设计 spec 里
    （`| # | 时间 | 镜头 | 关键动效 |` 四列）；确认放行不重新打开已确认的
    业务或创意问题，只补实现必要的未决项。
-2. **验收贯穿全程，不是最后一个阶段。** 每个镜头任务以 `npx remotion still`
-   静帧肉眼验收收尾（产物按版本归档 `out/qa/`），每轮反馈修改后整片重渲。
+2. **验收贯穿全程，不是最后一个阶段。** 每个镜头任务以 `node tools/qa/verify-episode.mjs` / `node tools/qa/sample-stills.mjs`
+   单 Chromium 静帧肉眼验收收尾（产物每次清空并写入 `out/qa/`，严禁裸跑 `npx remotion still`）。
    阶段 7 只是把这套贯穿动作升级为对照 aesthetic-rules.md 的正式自检报告。
 
 另注顺序弹性：styleframe 可以先用 HTML 与少量安全预检素材；重要的是**逐镜头
@@ -168,11 +168,11 @@ tokens、启动方式和数据风险。先按 `references/narrative-architecture
 
 ---
 
-### 采用本机豆包旁白时
+### 采用本机豆包旁白与三级子分镜时
 
-将定稿旁白按分镜 ID 写入选题的 `文案/script.json`。
-1. **阶段 3 末（锁定镜头时长）**：按[热词审校流程](../tools/doubao-tts/README.md#按期审音与热词表)运行 `hotwords.mjs scan` / `verify-pronunciation`，再执行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（**此时不传 `--shotcraft-project`**，因为阶段 5 才建 `工程/src/`），产出 48kHz 单段 WAV、服务级词轴与 `review/audio_qa_report.json`，按实测时长锁定镜头帧数。
-2. **阶段 5 初始化 `工程/src/` 后**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30`，生成 `public/narration/*.wav`、`src/narration.workbench.ts`、`src/narration.generated.json` 以及 `文案/subtitles.srt`（同步至 `交付包/YouTube/subtitles.srt`），通过 `withNarration()` 注入旁白与字幕轨。工作台预览和导出共用自动侧链闪避曲线（不要在工程里再手写一次 BGM 压低）。需要标注一手信源或复原声明的镜头，按 `references/compliance.md` 使用 `assets/lib/SourceCredit.tsx` 挂载左上角防遮挡角标。
+将定稿旁白按母分镜 ID（`S01..Sxx`，每段 `10s–28s` 讲透一个小论点）写入选题的 `文案/script.json`。
+1. **阶段 3 末（锁定母分镜配音时长）**：按[热词审校流程](../tools/doubao-tts/README.md#按期审音与热词表)运行 `hotwords.mjs scan` / `verify-pronunciation`，再显式开启联网权限执行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（无需单独跑 `--test-connection`，**此时也不传 `--shotcraft-project`**），产出整段连贯的 48kHz 单段 WAV、服务级词轴与 `review/audio_qa_report.json`。
+2. **阶段 5 初始化 `工程/src/` 后（气口切分子分镜与拆轨）**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30` 与 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"` 生成 `src/narration.generated.json` 和 `src/cueMap.ts`。在母分镜内调用 `splitShotByCues(parentId, from, duration, specs)` 按台词停顿气口切分为 1–3 个职责纯粹的子分镜（`evidence_video` 用 `PureEvidenceVideo.tsx`、`bridge_data` 用 `LoopingBgVideo.tsx`、`evidence_doc` 用 `EvidenceShot.tsx`、`mechanism_canvas` 用画布组件），子镜内用 `scopedCue(parentId, sub.localOffset, sub.duration)` 驱动本地帧动效，`withNarration()` 自动校验 `1:N` 无缝区间覆盖并在工作台展开独立子分镜轨。需要标注一手信源的镜头，使用 `assets/lib/SourceCredit.tsx` 挂载左下角自适应防截断角标（`bottom: 114, maxWidth: 780`）。
 
 ## 阶段 4：最终素材采集
 
@@ -232,12 +232,12 @@ tokens、启动方式和数据风险。先按 `references/narrative-architecture
 2. **PageCam 是一切"真实页面"镜头的地基**：整页纹理 + 关键帧 2.5D 相机 +
    页面空间 overlay，children 按页面 CSS px 定位、与 layout.json 共坐标系。
 3. **静帧验收（最高频动作）**：每镜头在计划里写死 2 个验收帧号，
-   完成即跑 `npx remotion still src/index.ts <Comp> out/qa/<name>.png
-   --frame=<N>`，自己肉眼检查构图/穿帮/文字锐度后才算完成。
-   静帧产物按迭代版本归档 `out/qa/`，用户贴帧反馈时可直接对号。
-4. **默认不跑整片渲染**：常规制作以 `npx remotion still` 关键静帧自检与 `tsc --noEmit` 为准，
-   **不在每轮修改后执行耗时的整片 MP4 渲染**；仅在用户明确要求直接出 MP4 时才运行
-   `npx remotion render src/index.ts <Comp> out/promo.mp4` 并用 `ffmpeg` 抽帧回看。
+   完成即跑 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"` 或
+   `node tools/qa/sample-stills.mjs --topic "项目输出/<编号>" --frames ...`
+   （单 Chromium 批量抽帧输出至 `out/qa/`，严禁裸跑 `npx remotion still`），自己肉眼检查构图/穿帮/文字锐度后才算完成。
+4. **默认不跑整片渲染**：常规制作以 `verify-episode.mjs` / `sample-stills.mjs` 关键静帧自检与零依赖严格类型检查为准，
+   **不在每轮修改后执行耗时的整片 MP4 渲染**；仅在用户明确要求直接出 MP4 时才通过底座
+   `workbench/node_modules/.bin/remotion render` 出片并用 `ffmpeg` 抽帧回看。
 5. 像素级自检备小工具：裁剪放大看文字锐度（crop）、两帧像素 diff、
    量元素 bbox 对构图。
 6. **确定性渲染铁律**：禁 `Date.now()` / `Math.random()` / 无参 `new Date()`。
@@ -288,8 +288,9 @@ tokens、启动方式和数据风险。先按 `references/narrative-architecture
 
 **具体操作**（细节与判例见 `references/sound-design.md`）：
 
-1. 读 `references/sound-design.md` 与 `references/sfx-sourcing.md`，根据分镜里的
-   动作、材质、时长和音色从 Freesound 搜索 SFX。新项目不从模板或共享本地库挑音。
+1. 读 `references/sound-design.md` 与 `references/sfx-sourcing.md`，优先运行
+   `python3 assets/scripts/sfx-source.py vault` 从本机常驻 CC0 音效库 `assets/audio/sfx-vault/` 秒取复用；
+   仅缺特殊拟音时再从 Freesound 联网 `search`/`get`（下载后自动入库，严禁从其他单集工程私拷无溯源音效）。
    默认 CC0，允许署名时可选 CC BY；相关性与声源匹配优先，下载量/评分人数仅作辅助。
 2. 用 `assets/scripts/sfx-source.py get` 下载到工程 `public/audio/sfx/`，核对详情页许可，
    保存 `audio-manifest.json` 与 `FREESOUND-CREDITS.md`。脚本下载的是 MP3 预览，
@@ -335,8 +336,8 @@ CC BY 素材的署名随交付提供，发布时进入说明或成片署名。
 
 **具体操作**：
 
-1. **关键静帧全镜抽查（默认免整片渲染）**：用 `npx remotion still` 抽取全部镜头的关键帧（每镜头至少覆盖入场/峰值/落定），结合 `tsc --noEmit`、豆包 `audio_qa_report.json`、`narration.generated.json` 和 Freesound `audio-manifest.json` 准备终检材料。
-   - 仅当用户**当次明确要求直接渲染 MP4** 时，才执行 `npx remotion render` 产出带 BGM / 无 BGM 两版（无 BGM 版通过 `props-nobgm.json` `{"bgm":false}` 同源产出）。
+1. **关键静帧全镜抽查（默认免整片渲染）**：用 `node tools/qa/verify-episode.mjs` / `node tools/qa/sample-stills.mjs` 抽取全部镜头的关键帧（每镜头覆盖峰值/3D 翻转 `0.7 * dur` 立体斜态），结合零依赖 `tsc`、豆包 `audio_qa_report.json`、`narration.generated.json`、`pre-deliver-qa.mjs` 和 Freesound `audio-manifest.json` 准备终检材料。
+   - 仅当用户**当次明确要求直接渲染 MP4** 时，才通过工作台导出库或底座 `workbench/node_modules/.bin/remotion render` 产出带 BGM / 无 BGM 两版（无 BGM 版通过 `props-nobgm.json` `{"bgm":false}` 同源产出）。
    - 常规流程中，工程通过 `withNarration` 接入旁白与 `bgm` 清单后，用户审核完毕可在工作台「导出库」一键勾选渲染（含「同时导出无 BGM 版」）。
 2. **独立终检（必做）**：派一个干净上下文的 subagent 做第三方审查。
    不给它制作过程中的辩解、修改历史或“应该通过”的暗示，只提供：关键静帧（若当次已渲染 MP4 则一并提供）、工程源码、音频 QA/来源清单、创作模式、产品简报、需求到执行决策表、确认或记录的视觉方向/tokens、styleframe 或跳过理由、

@@ -107,7 +107,7 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
       candidateId,
       preferredPlatform,
       durationTier,
-      conversationId: '',
+      conversationId,
       customTitle,
       overrideTitles,
       wbRoot: root,
@@ -131,19 +131,22 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
         tags: ['topic-radar', result.topic.id, durationTier],
         model: 'pro',
       });
-      if (created.conversationId) {
-        await renameAgentConversation(created.conversationId, {
-          title: `${result.topic.id} · ${result.topic.title}`,
-          tags: ['topic-radar', result.topic.id, durationTier],
-          pinned: true,
-        });
+      const effectiveConvId = created.conversationId || conversationId;
+      if (effectiveConvId) {
+        if (created.conversationId) {
+          await renameAgentConversation(created.conversationId, {
+            title: `${result.topic.id} · ${result.topic.title}`,
+            tags: ['topic-radar', result.topic.id, durationTier],
+            pinned: true,
+          });
+        }
         const metaPath = join(result.topic.dir, '选题.json');
         const meta = readJson(metaPath) || {};
         const startedAt = new Date().toISOString();
-        writeJson(metaPath, { ...meta, conversationId: created.conversationId, status: 'in_production', startedAt });
+        writeJson(metaPath, { ...meta, conversationId: effectiveConvId, status: 'in_production', startedAt });
         const brief = readJson(result.files.briefPath);
         if (brief) {
-          writeJson(result.files.briefPath, { ...brief, conversationId: created.conversationId, status: 'in_production', startedAt });
+          writeJson(result.files.briefPath, { ...brief, conversationId: effectiveConvId, status: 'in_production', startedAt });
         }
       } else {
         const metaPath = join(result.topic.dir, '选题.json');
@@ -152,7 +155,7 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
       }
       agentResumed = {
         ok: created.ok,
-        conversationId: created.conversationId,
+        conversationId: effectiveConvId,
         via: 'dedicated-topic-session',
         reason: undefined,
       };

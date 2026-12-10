@@ -149,15 +149,16 @@ export const SheenSweepRetry: React.FC = () => {
         }}
       />
 
-      {/* 主角卡：3D 斜放 */}
-      <div style={{ position: 'absolute', inset: 0, perspective: 2400, perspectiveOrigin: `${CX}px ${CY - 120}px` }}>
-        <div
-          style={{
-            position: 'absolute', left: CX - W / 2, top: CY - H / 2, width: W, height: H, opacity: appear,
-            transformStyle: 'preserve-3d',
-            transform: `translateY(${lift.toFixed(2)}px) rotateX(${rotX.toFixed(3)}deg) rotateY(${rotY.toFixed(3)}deg) scale(${scale.toFixed(4)})`,
-          }}
-        >
+      {/* 主角卡：3D 斜放（opacity 置于 preserve-3d 容器外层，避免 Chromium 扁平化 3D 上下文） */}
+      <div style={{ position: 'absolute', inset: 0, opacity: appear }}>
+        <div style={{ position: 'absolute', inset: 0, perspective: 2400, perspectiveOrigin: `${CX}px ${CY - 120}px` }}>
+          <div
+            style={{
+              position: 'absolute', left: CX - W / 2, top: CY - H / 2, width: W, height: H,
+              transformStyle: 'preserve-3d',
+              transform: `translateY(${lift.toFixed(2)}px) rotateX(${rotX.toFixed(3)}deg) rotateY(${rotY.toFixed(3)}deg) scale(${scale.toFixed(4)})`,
+            }}
+          >
           {/* 金属厚边：8 层叠出约 6px 厚度，越往后越暗 */}
           {Array.from({ length: 8 }, (_, i) => (
             <div
@@ -222,6 +223,7 @@ export const SheenSweepRetry: React.FC = () => {
                 />
               </>
             )}
+          </div>
           </div>
         </div>
       </div>

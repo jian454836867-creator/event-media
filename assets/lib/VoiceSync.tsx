@@ -65,23 +65,27 @@ export const VoiceReveal: React.FC<VoiceRevealProps> = ({
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const baseIdle = idleOpacity ?? (mode === 'brighten' ? 0.22 : 0);
-  const p = frame < at ? 0 : spring({ frame: frame - at, fps, config: { damping: 15, stiffness: 170, mass: 0.85 } });
+  // 阻尼弹簧调校至 13–23f 内丝滑收敛，动完即静止无长拖尾
+  const p = frame < at ? 0 : spring({ frame: frame - at, fps, config: { damping: 24, stiffness: 180, mass: 0.85 } });
 
   const opacity = baseIdle + (1 - baseIdle) * Math.min(1, p * 1.15);
-  let transform = 'none';
+  let motionTransform = '';
   if (mode === 'pop') {
     const sc = 0.86 + 0.14 * p;
-    transform = `scale(${sc.toFixed(4)})`;
+    motionTransform = `scale(${sc.toFixed(4)})`;
   } else if (mode === 'slideUp') {
     const ty = (1 - p) * slideDistance;
-    transform = `translateY(${ty.toFixed(2)}px)`;
+    motionTransform = `translateY(${ty.toFixed(2)}px)`;
   } else {
     const sc = 0.985 + 0.015 * p;
-    transform = `scale(${sc.toFixed(4)})`;
+    motionTransform = `scale(${sc.toFixed(4)})`;
   }
 
+  const { transform: extraTransform, ...restStyle } = style ?? {};
+  const transform = extraTransform ? `${motionTransform} ${extraTransform}` : motionTransform || 'none';
+
   return (
-    <div style={{ opacity, transform, ...style }}>
+    <div style={{ opacity, ...restStyle, transform }}>
       {children}
     </div>
   );
@@ -108,7 +112,10 @@ export interface VoiceNumberProps {
 }
 
 function formatNumber(n: number, decimals: number, comma: boolean): string {
-  const fixed = decimals > 0 ? n.toFixed(decimals) : String(Math.round(n));
+  // 防止负值滚数初始帧出现 "-0" 或 "-0.0%" 负零
+  const zeroThreshold = decimals > 0 ? 0.5 * Math.pow(10, -decimals) : 0.5;
+  const clean = Math.abs(n) < Math.max(1e-9, zeroThreshold) ? 0 : n;
+  const fixed = decimals > 0 ? clean.toFixed(decimals) : String(Math.round(clean));
   if (!comma) return fixed;
   const [intPart, fracPart] = fixed.split('.');
   const withComma = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -150,15 +157,19 @@ export const VoiceNumber: React.FC<VoiceNumberProps> = ({
     ? idleText
     : `${prefix}${formatNumber(value * progress, decimals, comma)}${suffix}`;
 
+  const { transform: extraTransform, ...restStyle } = style ?? {};
+  const motionTransform = `scale(${punch.toFixed(4)})`;
+  const transform = extraTransform ? `${motionTransform} ${extraTransform}` : motionTransform;
+
   return (
     <span
       style={{
         display: 'inline-block',
         fontVariantNumeric: 'tabular-nums',
         opacity: isIdle ? 0.28 : 1,
-        transform: `scale(${punch.toFixed(4)})`,
-        transformOrigin: 'left center',
-        ...style,
+        transformOrigin: 'center center',
+        ...restStyle,
+        transform,
       }}
     >
       {display}
@@ -204,13 +215,17 @@ export const VoiceFocus: React.FC<VoiceFocusProps> = ({
   const opacity = idleOpacity + (1 - idleOpacity) * focus;
   const scale = 1 + (activeScale - 1) * focus;
 
+  const { transform: extraTransform, ...restStyle } = style ?? {};
+  const motionTransform = `scale(${scale.toFixed(4)})`;
+  const transform = extraTransform ? `${motionTransform} ${extraTransform}` : motionTransform;
+
   return (
     <div
       style={{
         opacity,
-        transform: `scale(${scale.toFixed(4)})`,
         boxShadow: focus > 0.05 ? `0 0 ${Math.round(28 * focus)}px ${accentColor}` : undefined,
-        ...style,
+        ...restStyle,
+        transform,
       }}
     >
       {children}

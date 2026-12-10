@@ -22,6 +22,11 @@ test('extractExactNumbersFromText extracts years, percentages, commas, and scien
   assert.ok(nums.includes('94.2%'));
   assert.ok(nums.includes('1,250'));
   assert.ok(nums.some((n) => n.includes('10^6')));
+  // ISO 日期不应拆出 -12 / -07 伪负数
+  const dateNums = extractExactNumbersFromText('Published 2026-12-07 with -3.5% drop.');
+  assert.ok(dateNums.includes('2026'));
+  assert.ok(dateNums.includes('-3.5%'));
+  assert.ok(!dateNums.includes('-12') && !dateNums.includes('-07'));
 });
 
 test('extractArxivId and extractDoi parse URLs and bare identifiers', () => {
@@ -29,6 +34,15 @@ test('extractArxivId and extractDoi parse URLs and bare identifiers', () => {
   assert.equal(extractArxivId('arXiv:2401.12345'), '2401.12345');
   assert.equal(extractArxivId('2303.08774'), '2303.08774');
   assert.equal(extractDoi('https://doi.org/10.1038/s41586-021-03819-2.'), '10.1038/s41586-021-03819-2');
+  // SICI DOI 括号配对不截断，外部包裹括号正确剥离
+  assert.equal(
+    extractDoi('(see https://doi.org/10.1002/(SICI)1097-4571(199205)43:4<284::AID-ASI3>3.0.CO;2-0).'),
+    '10.1002/(SICI)1097-4571(199205)43:4<284::AID-ASI3>3.0.CO;2-0',
+  );
+  assert.equal(
+    extractDoi('(https://doi.org/10.1002/abc(123))'),
+    '10.1002/abc(123)',
+  );
 });
 
 test('isCandidateRelevant matches English academic queries and Chinese core terms', () => {

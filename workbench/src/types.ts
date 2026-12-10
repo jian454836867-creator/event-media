@@ -1,11 +1,18 @@
 /** 工程数据模型：Project → Track → Clip。所有时间量以时间轴帧为单位（默认 30fps）。 */
 
+/** 四类视觉子分镜角色 */
+export type SubShotRole = "evidence_video" | "bridge_data" | "evidence_doc" | "mechanism_canvas";
+
 export interface ClipData {
   id: string;
   cardId: string;
   /** Imported narration metadata for shared preview/render music ducking. */
   audioRole?: "voiceover" | "bgm";
   voiceLevels?: number[];
+  /** 三级子母分镜元数据（可选，向后兼容旧工程存档） */
+  parentId?: string;
+  shotRole?: SubShotRole;
+  actId?: string;
   /** 时间轴上的起点（帧） */
   start: number;
   /** 时间轴上占据的长度（帧）——可短于/长于卡片原始时长（裁剪/定格延长） */

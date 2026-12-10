@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSubtitleCuesForShot, cleanTtsPauseMarks } from '../subtitle-splitter.mjs';
-import { withNarration } from '../workbench-adapter.ts';
+import { buildSubtitleCuesForShot, cleanTtsPauseMarks, splitTextByPunctuationRule } from '../subtitle-splitter.mjs';
+import { CAPTION_SCHEMA, computeNarrationDuckGain, validateShotPartition, withNarration } from '../workbench-adapter.ts';
 import { buildDuckingGain } from '../../../workbench/src/preview/ducking.ts';
 
 test('ordinal commas like 第一，天上不会掉馅饼 are preserved while quantifier pause commas are stripped', () => {
@@ -57,7 +57,94 @@ test('manifest preserves locked shots, rejects drift or duplicate narration, and
   ] };
   const curve = buildDuckingGain(project);
   assert.equal(curve(9), 1);
-  assert.ok(curve(25) < 0.3);
+  assert.ok(curve(25) < 0.5 && curve(25) >= 0.44);
   assert.ok(curve(90) > 0.85);
   assert.equal(buildDuckingGain({ ...project, tracks: project.tracks.slice(1) })(25), 1);
+
+  assert.equal(CAPTION_SCHEMA.find((f) => f.key === 'size')?.default, 46);
+  assert.equal(CAPTION_SCHEMA.find((f) => f.key === 'bottom')?.default, 24);
+  assert.ok(Math.abs(computeNarrationDuckGain(plan, 25) - curve(25)) < 1e-4);
+  assert.ok(Math.abs(computeNarrationDuckGain(plan, 90) - curve(90)) < 1e-4);
+});
+
+test('withNarration unlocks 1:N sub-shot partition while blocking gaps, overlaps, cross-parent bleed, and bad IDs', () => {
+  const plan = {
+    fps: 30,
+    total: 990,
+    shots: [
+      { id: 'S01', from: 0, duration: 330 },
+      { id: 'S02', from: 330, duration: 660 },
+    ],
+    voiceover: [
+      { from: 0, duration: 320, src: 'narration/S01.wav', volume: 1, label: 'S01', voiceLevels: [] },
+      { from: 330, duration: 650, src: 'narration/S02.wav', volume: 1, label: 'S02', voiceLevels: [] },
+    ],
+    captions: [
+      { id: 'cap-1', from: 0, duration: 150, text: '第一句' },
+      { id: 'cap-2', from: 330, duration: 240, text: '第二句' },
+    ],
+  };
+
+  // 1) Mixed 1:1 (S01) + 1:3 sub-shots (S02-A, S02-B, S02-C) seamlessly covering [0, 330) and [330, 990)
+  const subShots = [
+    { id: 'S01', from: 0, duration: 330 },
+    { id: 'S02-A', parentId: 'S02', from: 330, duration: 150 },
+    { id: 'S02-B', from: 480, duration: 270 },
+    { id: 'S02-C', from: 750, duration: 240 },
+  ];
+  const manifest = withNarration({ fps: 30, total: 990, shots: subShots }, plan, () => null);
+  assert.equal(manifest.shots.length, 4);
+  assert.equal(manifest.voiceover.length, 2, '旁白轨必须保持 2 段整段连贯录音');
+
+  // 2) Gap inside S02 (480 -> 482 leaves 2f black gap) -> rejected
+  assert.throws(
+    () =>
+      withNarration(
+        {
+          fps: 30,
+          total: 990,
+          shots: [
+            { id: 'S01', from: 0, duration: 330 },
+            { id: 'S02-A', from: 330, duration: 150 },
+            { id: 'S02-B', from: 482, duration: 508 },
+          ],
+        },
+        plan,
+        () => null,
+      ),
+    /缝隙或重叠/,
+  );
+
+  // 3) Sub-shot crossing parent boundary [330, 990) -> rejected
+  const crossRes = validateShotPartition(
+    [
+      { id: 'S01-A', from: 0, duration: 200 },
+      { id: 'S01-B', from: 200, duration: 200 }, // ends at 400 > 330
+      { id: 'S02', from: 400, duration: 590 },
+    ],
+    plan.shots,
+  );
+  assert.equal(crossRes.ok, false);
+  assert.match(crossRes.reason ?? '', /越过母分镜 S01/);
+
+  // 4) Wrong prefix / missing parentId on multi-split -> rejected
+  const wrongPrefix = validateShotPartition(
+    [
+      { id: 'S01', from: 0, duration: 330 },
+      { id: 'S02-A', from: 330, duration: 330 },
+      { id: 'S03-B', from: 660, duration: 330 },
+    ],
+    plan.shots,
+  );
+  assert.equal(wrongPrefix.ok, false);
+  assert.match(wrongPrefix.reason ?? '', /S02-/);
+});
+
+test('splitTextByPunctuationRule never merges English+Chinese into >22 raw characters', () => {
+  const mixed = 'OpenAI GPT-4o mini, Anthropic Claude 3.5 Sonnet, 评测对比结果正式发布。';
+  const chunks = splitTextByPunctuationRule(mixed);
+  assert.ok(chunks.length >= 2);
+  for (const c of chunks) {
+    assert.ok(Array.from(c).length <= 22, `Chunk exceeded 22 raw chars: "${c}" (${Array.from(c).length})`);
+  }
 });

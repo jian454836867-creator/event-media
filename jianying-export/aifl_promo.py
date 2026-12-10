@@ -141,13 +141,19 @@ def build() -> str:
         script.add_segment(draft.TextSegment(text, rng, **CAPTION_STYLE), "字幕")
 
     # SFX：剪映同轨段不可重叠 → 贪心分道
+    total_us = f2us(TOTAL_F)
     sfx_segs = []
     for from_f, src, volume in SFX:
         mat = draft.AudioMaterial(os.path.join(AUDIO_DIR, src))
         start_f = from_f + AUDIO_LAG_F
-        dur_us = min(f2us(sfx_cap_frames(from_f, src)), mat.duration,
-                     f2us(TOTAL_F) - f2us(start_f))
-        sfx_segs.append((f2us(start_f), dur_us, mat, volume))
+        start_us = f2us(start_f)
+        remaining_us = total_us - start_us
+        if remaining_us <= 0:
+            continue
+        dur_us = min(f2us(sfx_cap_frames(from_f, src)), mat.duration, remaining_us)
+        if dur_us <= 0:
+            continue
+        sfx_segs.append((start_us, dur_us, mat, volume))
     lanes, placed = [], []
     for start, dur, mat, volume in sorted(sfx_segs, key=lambda s: s[0]):
         lane = next((i for i, end in enumerate(lanes) if end <= start), len(lanes))

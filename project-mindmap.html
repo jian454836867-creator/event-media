@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1020">
+<title>event-media-v3｜项目思维导图</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#111a2b;--panel2:#151f33;--text:#e7edf7;--muted:#9aa9bf;--line:#28364d;--blue:#60a5fa;--purple:#c084fc;--amber:#fbbf24;--orange:#fb923c;--green:#34d399;--cyan:#38bdf8;--red:#fb7185;--slate:#94a3b8}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:radial-gradient(1200px 700px at 30% -10%,#17233b 0%,var(--bg) 62%);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{padding:24px}
+.app{max-width:1840px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 16px}
+h1{font-size:25px;line-height:1.2;letter-spacing:.01em;margin:0 0 7px;font-weight:650}
+.kicker{color:#8dbaf1;font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:700}
+.subtitle{color:var(--muted);max-width:900px;margin:0}
+.meta{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.pill{border:1px solid #2d3b52;background:#121b2d;color:#bdcbe0;padding:5px 9px;border-radius:999px;font-size:11px;white-space:nowrap}
+.toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 0 12px;border-top:1px solid #202c40;border-bottom:1px solid #202c40}
+.toolbar label{color:var(--muted);font-size:12px}
+input,select,button{font:inherit;color:var(--text);background:#111a2b;border:1px solid #34445e;border-radius:8px;min-height:36px;padding:7px 10px}
+input{width:min(320px,55vw)}
+select{min-width:150px}
+button{cursor:pointer}
+button:hover,select:hover,input:hover{border-color:#6784ac}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+.toolbar .spacer{flex:1}
+.small-btn{min-width:38px;padding-inline:10px}
+#status{color:var(--muted);font-size:12px;min-width:150px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:stretch}
+.canvas-wrap{position:relative;min-width:0;height:min(76vh,900px);min-height:590px;overflow:hidden;background:linear-gradient(145deg,rgba(17,26,43,.93),rgba(12,18,32,.96));border:1px solid #25344b;border-radius:14px;box-shadow:0 18px 60px #02061766}
+#map{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#map.is-panning{cursor:grabbing}
+#map .grid{fill:url(#grid)}
+.edge{fill:none;stroke-width:1.8;opacity:.72;vector-effect:non-scaling-stroke;transition:opacity .18s,stroke-width .18s}
+.edge.flow{stroke:#7dd3fc;stroke-width:2.7;opacity:.94}
+.edge.output{stroke:#6ee7b7}
+.edge.guard{stroke:#fb7185;stroke-dasharray:6 5}
+.edge.support{stroke:#8fa1ba;stroke-dasharray:2 5;opacity:.48}
+.edge.structure{stroke:#52627a;stroke-width:1.15;opacity:.28}
+.edge.is-dim{opacity:.07}
+.edge.is-active{opacity:1;stroke-width:3.2}
+.edge-label{font-size:10px;fill:#c7d4e7;paint-order:stroke;stroke:#0c1424;stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.node{cursor:pointer;transition:opacity .16s,filter .16s}
+.node rect{fill:#111b2d;stroke:#32425c;stroke-width:1.35;rx:12;vector-effect:non-scaling-stroke}
+.node.stage rect{fill:#18253a;stroke:#6ba6e8;stroke-width:1.7}
+.node.root rect{fill:#193052;stroke:#8bc1ff;stroke-width:2}
+.node.cross rect{fill:#151e2d;stroke:#73839c;stroke-dasharray:5 4}
+.node.topic rect{stroke:#60a5fa}.node.research rect{stroke:#a78bfa}.node.script rect{stroke:#fbbf24}.node.narration rect{stroke:#fb923c}.node.media rect{stroke:#34d399}.node.remotion rect{stroke:#38bdf8}.node.qa rect{stroke:#fb7185}.node.delivery rect{stroke:#c084fc}.node.infra rect{stroke:#94a3b8}
+.node.stage.topic rect{fill:#162640}.node.stage.research rect{fill:#211d3b}.node.stage.script rect{fill:#2c271c}.node.stage.narration rect{fill:#2b211b}.node.stage.media rect{fill:#142a28}.node.stage.remotion rect{fill:#142b39}.node.stage.qa rect{fill:#301d2b}.node.stage.delivery rect{fill:#281d37}
+.node .title{fill:#f1f5fb;font-weight:650;font-size:13px;text-anchor:middle;pointer-events:none}
+.node.stage .title{font-size:14px}
+.node .sub{fill:#9fb0c8;font-size:10px;text-anchor:middle;pointer-events:none}
+.node.root .title{font-size:16px}
+.node.is-muted{opacity:.13}
+.node.is-selected rect{stroke:#f8fafc;stroke-width:2.8;filter:drop-shadow(0 0 8px #93c5fd66)}
+.node.is-connected rect{stroke-width:2}
+.node:hover rect{fill:#1b2a40}
+.stage-number{fill:#7e96b7;font-size:10px;text-anchor:middle;font-weight:700}
+.panel{background:linear-gradient(160deg,#121c2e,#0e1728);border:1px solid #25344b;border-radius:14px;padding:17px;min-height:590px;display:flex;flex-direction:column}
+.panel h2{font-size:17px;margin:0 0 4px}
+.panel .eyebrow{color:#8fbaf0;font-size:10px;text-transform:uppercase;letter-spacing:.13em;font-weight:700}
+.panel .panel-title{font-size:19px;font-weight:700;margin:8px 0 8px;line-height:1.3}
+.panel p{color:#c1cde0;margin:0 0 14px}
+.info-block{border-top:1px solid #26364e;padding:12px 0}
+.info-block h3{font-size:11px;color:#90a4c0;text-transform:uppercase;letter-spacing:.09em;margin:0 0 6px}
+.info-block p{font-size:12px;margin:0;color:#d4deeb}
+.info-block ul{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.info-block li{color:#d4deeb;font-size:12px;overflow-wrap:anywhere}
+.info-block li::before{content:"↳";color:#79baff;margin-right:7px}
+.file-list a{color:#a8d2ff;text-decoration:none;border-bottom:1px dotted #5b7da5}
+.file-list a:hover{color:#fff}
+.empty-state{color:#9aa9bf;font-size:12px;margin-top:auto;padding-top:16px}
+.legend{display:flex;flex-wrap:wrap;gap:13px;padding:11px 2px 0;color:var(--muted);font-size:11px}
+.legend span{display:flex;align-items:center;gap:6px}
+.swatch{width:20px;height:3px;background:#7dd3fc;border-radius:3px}
+.swatch.output{background:#6ee7b7}
+.swatch.guard{height:0;background:none;border-top:2px dashed #fb7185}
+.swatch.support{height:0;background:none;border-top:2px dotted #8fa1ba}
+.swatch.structure{height:0;background:none;border-top:1px solid #52627a}
+.hint{color:#7f91aa;font-size:11px;margin-top:8px}
+.footer{display:flex;justify-content:space-between;gap:12px;color:#7788a1;font-size:11px;padding:12px 2px}
+.noscript{color:#fecaca}
+@media(max-width:1050px){body{padding:16px}.layout{grid-template-columns:1fr}.canvas-wrap{height:70vh;min-height:540px}.panel{min-height:0}.empty-state{margin-top:0}}
+@media(max-width:620px){body{padding:10px}.app{width:100%}header{display:block}.meta{justify-content:flex-start;margin-top:10px}.toolbar{align-items:stretch}.toolbar input{width:100%;flex:1 1 100%}.toolbar select{flex:1;min-width:130px}.toolbar .spacer{display:none}.canvas-wrap{height:65vh;min-height:460px}.footer{display:block}.footer span{display:block;margin-top:4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <div class="kicker">EVENT MEDIA V3 · SYSTEM MAP</div>
+      <h1>端到端视频生产系统</h1>
+      <p class="subtitle">从选题、证据和脚本，到逐句配音、镜头工程、质量门禁、工作台精修与多平台交付。箭头表示输入产出、质量拦截和流程依赖；点选节点查看职责与源码入口。</p>
+    </div>
+    <div class="meta">
+      <span class="pill">项目快照 · 2026-12-09</span>
+      <span class="pill">8 个主阶段</span>
+      <span class="pill">双阶段 QA</span>
+      <span class="pill">单集工程 1:N 子镜头</span>
+    </div>
+  </header>
+
+  <div class="toolbar" aria-label="思维导图控制">
+    <label for="search">查找</label>
+    <input id="search" type="search" placeholder="搜功能、文件或关系…" autocomplete="off">
+    <label for="domain">功能域</label>
+    <select id="domain">
+      <option value="all">全部功能域</option>
+      <option value="topic">选题与立项</option>
+      <option value="research">事实与证据</option>
+      <option value="script">叙事与分镜</option>
+      <option value="narration">配音与时间轴</option>
+      <option value="media">素材与声音</option>
+      <option value="remotion">Remotion 工程</option>
+      <option value="qa">质量门禁</option>
+      <option value="delivery">工作台与交付</option>
+      <option value="infra">横切基础设施</option>
+    </select>
+    <label for="relations">关系</label>
+    <select id="relations">
+      <option value="all">全部关系</option>
+      <option value="flow">主流程</option>
+      <option value="output">产物与输入</option>
+      <option value="guard">质量拦截</option>
+      <option value="support">支撑依赖</option>
+      <option value="structure">功能归属</option>
+    </select>
+    <span class="spacer"></span>
+    <button class="small-btn" id="zoomOut" aria-label="缩小">−</button>
+    <button class="small-btn" id="zoomIn" aria-label="放大">＋</button>
+    <button id="fit">适合画布</button>
+    <button id="download">下载 SVG</button>
+    <span id="status" aria-live="polite">正在载入功能图…</span>
+  </div>
+
+  <main class="layout">
+    <section aria-label="项目功能关系图">
+      <div class="canvas-wrap" id="canvasWrap">
+        <svg id="map" viewBox="0 0 1620 1000" role="img" aria-labelledby="svgTitle svgDesc">
+          <title id="svgTitle">event-media-v3 项目功能与因果关系图</title>
+          <desc id="svgDesc">从选题与立项开始，经过研究、脚本、配音、素材、Remotion 工程和质量门禁，再进入工作台和交付。</desc>
+          <defs>
+            <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="1" fill="#31415a" opacity=".34"></circle>
+            </pattern>
+            <marker id="arrow-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#7dd3fc"></path></marker>
+            <marker id="arrow-output" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#6ee7b7"></path></marker>
+            <marker id="arrow-guard" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#fb7185"></path></marker>
+            <marker id="arrow-support" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#8fa1ba"></path></marker>
+          </defs>
+          <rect class="grid" x="0" y="0" width="1620" height="1000"></rect>
+          <g id="edges"></g>
+          <g id="nodes"></g>
+        </svg>
+      </div>
+      <div class="legend" aria-label="关系图例">
+        <span><i class="swatch"></i>主流程</span>
+        <span><i class="swatch output"></i>产物 / 输入</span>
+        <span><i class="swatch guard"></i>质量门禁</span>
+        <span><i class="swatch support"></i>支撑依赖</span>
+        <span><i class="swatch structure"></i>功能归属</span>
+      </div>
+      <div class="hint">操作：滚轮缩放 · 拖拽平移 · 选择节点看详情 · 搜索与筛选只改变当前视图</div>
+    </section>
+
+    <aside class="panel" id="details" aria-live="polite">
+      <div class="eyebrow">节点详情</div>
+      <div class="panel-title" id="detailTitle">event-media-v3</div>
+      <p id="detailSummary">一套用 Remotion 实现的端到端程序化视频生产流水线。依靠事实档案、词轴时间线、组件规则和自动 QA，把内容生产连接到工作台出片。</p>
+      <div class="info-block"><h3>因果链</h3><p id="detailCause">数据从选题流向研究与制作，再通过 QA 门禁进入交付；每个阶段产物成为下一阶段输入。</p></div>
+      <div class="info-block"><h3>输入</h3><ul id="detailInputs"><li>选题需求与制作规范</li></ul></div>
+      <div class="info-block"><h3>输出</h3><ul id="detailOutputs"><li>可复核的交付包与成片</li></ul></div>
+      <div class="info-block"><h3>源码入口</h3><ul class="file-list" id="detailFiles"><li><a href="README_CN.md">README_CN.md</a></li></ul></div>
+      <div class="empty-state" id="relationState">选择任意节点，可查看它的前置条件、产物、门禁和相关源码。</div>
+    </aside>
+  </main>
+
+  <div class="footer">
+    <span>结构来源：README_CN.md、references/pipeline.md、workbench/GUIDE.md、AGENTS.md 与当前源码目录。</span>
+    <span>离线单文件 · 不读取密钥 · 关系类型可筛选</span>
+  </div>
+</div>
+<noscript><p class="noscript">请启用浏览器 JavaScript 以使用节点搜索、筛选和因果关系高亮。</p></noscript>
+
+<script>
+(function(){
+  'use strict';
+  var centers=[100,305,510,715,920,1125,1330,1525];
+  var stages=[
+    ['s-topic','topic','01 · 选题与立项','雷达发现 → 候选 → 建题'],
+    ['s-research','research','02 · 事实与证据','研究档案 → 原件取证'],
+    ['s-script','script','03 · 叙事与分镜','脚本 → 母分镜 → 子镜头'],
+    ['s-narration','narration','04 · 配音与时间轴','审音 → TTS → 词轴字幕'],
+    ['s-media','media','05 · 素材与声音','证据视频 · B-roll · SFX/BGM'],
+    ['s-remotion','remotion','06 · Remotion 工程','组件库 → 单集工程 → 预览'],
+    ['s-qa','qa','07 · 质量门禁','类型 / 内容 / 画面 / 音频'],
+    ['s-delivery','delivery','08 · 工作台与交付','定稿 → 渲染 → 发布归档']
+  ];
+  var nodes=[];
+  function node(id,group,x,y,title,sub,summary,cause,inputs,outputs,files,kind){
+    nodes.push({id:id,group:group,x:x,y:y,w:172,h:70,title:title,sub:sub,summary:summary,cause:cause,inputs:inputs||[],outputs:outputs||[],files:files||[],kind:kind||'feature'});
+  }
+  node('root','infra',810,37,'event-media-v3','端到端程序化视频生产平台','围绕可追溯事实、可复用镜头、单段旁白、可视化精修和自动质量门禁组成的视频生产系统。','选题和来源生成可审计内容；编排与工具生成可渲染工程；QA 决定能否进入出片与发布。',['选题方向、制作规则、受众与发布目标'],['Remotion 工程、旁白字幕、审核报告、成片与平台交付包'],['README_CN.md','references/pipeline.md','AGENTS.md'],'root');
+  stages.forEach(function(s,i){node(s[0],s[1],centers[i],150,s[2],s[3],'这是端到端生产链的第 '+(i+1)+' 个主阶段。', '本阶段承接前序产物，输出后序所需资料。',[],[],[], 'stage');});
+
+  node('topic-tracks','topic',100,300,'赛道与配额','tracks.mjs · 定时分配','维护内容赛道、叙事模型、标题公式、时长档位与推荐镜头卡。','稳定赛道配额让雷达把扫描资源投向不同内容方向。',['平台规格、赛道权重、历史反馈'],['发现关键词、候选题、T1–T4 时长档位'],['tools/topic-radar/tracks.mjs']);
+  node('topic-curation','topic',100,440,'发现与候选筛选','radar · LLM curate','多源采集热点，按相关性、重复度、时效性与制作适配筛选。','候选经过筛选后，才进入人工选题或自动立项。',['关键词、热点信号、赛道配额'],['候选列表、风险提示、叙事建议'],['tools/topic-radar/radar.mjs','tools/topic-radar/llm-curate.mjs']);
+  node('topic-promote','topic',100,580,'立项与目录初始化','promote.mjs · 手动建题','候选立项后创建统一选题目录、制作 brief、封面提示和合规台账。','建题把候选从“想法”变成流程可读写的项目实体。',['选题标题、首选平台、时长档位'],['文案/、素材/、工程/、交付包/、成片/'],['tools/topic-radar/promote.mjs','workbench/scripts/new-topic.mjs'],'output');
+  node('topic-feedback','topic',100,720,'回标与反馈加权','win / flat / drop','回填选题结果并调整赛道有效权重，冷却近期反馈，抑制重复出题。','结果反馈改变后续扫描配额与候选排序，形成选题闭环。',['发布表现、人工回标'],['赛道权重与后续发现优先级'],['tools/topic-radar/radar.mjs','tools/topic-radar/gates.mjs']);
+
+  node('paper-research','research',305,300,'论文与公开信源','arXiv · OpenAlex · Crossref','检索论文、DOI、数据与新闻线索，抽取引用、样本、年份和数字。','研究候选汇入 research-dossier，成为脚本事实引用的可查依据。',['选题关键词、论文 ID、DOI'],['来源记录、研究事实、精确数字、引用链接'],['tools/paper-research/research.mjs','tools/paper-research/README.md'],'output');
+  node('evidence-capture','research',305,440,'原件网页取证','Chrome · 页面锚点','按事实关键词定位网页原句，截图保存 focusBox、anchorBoxes 与亮度信息。','原件截图把文字事实连到可见证据，供 EvidenceShot 精确高亮。',['research-dossier.json 中的事实与 URL'],['素材/evidence/manifest.json、截图和行级坐标'],['tools/evidence-capture/capture.mjs']);
+  node('dossier','research',305,580,'事实档案 SSOT','research-dossier.json','单一事实源保存事实编号、出处、原文、样本、研究限制和数字口径。','脚本、镜头出处、SourceCredit、QA 与交付引用必须回到同一档案。',['检索结果、网页原件、人工核查'],['可追溯事实 ID 与统一表述'],['AGENTS.md','references/compliance.md','tools/paper-research/research.mjs'],'guard');
+  node('evidence-manifest','research',305,720,'证据素材清单','manifest.json · 来源坐标','登记媒体来源、锚点坐标、页面尺寸、素材性质和保存文件。','清单让“引用了什么”与“画面上显示什么”能双向对账。',['网页截图、原件图、媒体来源'],['可精确定位的 EvidenceShot 与资产台账'],['tools/evidence-capture/capture.mjs','tools/qa/pre-deliver-qa.mjs'],'output');
+
+  node('narrative-tiers','script',510,300,'叙事档位 T1–T4','30 秒 → 10 分钟+','按片长选择结构、字数预算、证据深度与分幕方式。','档位先锁定节奏预算，再约束脚本展开和资料覆盖量。',['平台目标、受众、时长'],['叙事结构、分幕与口播预算'],['references/narrative-architectures.md','tools/topic-radar/tracks.mjs']);
+  node('persona','script',510,440,'口播人设与文案规则','实战派复盘口吻','脚本采用碎句、数据体感化比喻；避开禁用表达和视觉序号。','persona 约束进入脚本写作，也由 TTS 前 lint 与交付 QA 再次检查。',['叙事结构、事实档案、文案人格'],['script.json 母分镜台词与视觉意图'],['references/scriptwriter-persona.md','SKILL.md'],'guard');
+  node('script','script',510,580,'剧本与分镜脚本','script.json · research-dossier','每个 Sxx 母分镜包含完整口播，绑定来源与事实；视觉按 1:N 子镜头细化。','事实先决定可讲内容；脚本再决定镜头时长、证据类型和字幕节奏。',['research-dossier.json、选题 brief、叙事档位'],['母分镜台词、镜头规划、source IDs'],['references/pipeline.md','references/narrative-architectures.md','AGENTS.md'],'output');
+  node('subshots','script',510,720,'三级嵌套镜头','幕 → 母分镜 → 视觉子镜','母分镜 10–28 秒；按时长拆 evidence_video、bridge_data、evidence_doc 或 mechanism_canvas。','拆分让一段连续旁白对应多段换镜，并按角色套用纯粹性和时长规则。',['script.json、旁白词轴、asset-coverage'],['有类型、有时长、有父子关系的 Shot*.tsx 子镜头'],['AGENTS.md','tools/shared/investigation-rules.mjs','references/narrative-architectures.md'],'guard');
+
+  node('pronunciation','narration',715,300,'逐字审音签章','hotwords · pronunciation.json','先扫描多音字、英文和数字念法，再逐项审音与验签，锁定本期发音词表。','签章确认后才允许 TTS 使用一致的口语读法。',['script.json、全局 pronunciation 词表'],['当期 pronunciation.json、审音签章'],['tools/doubao-tts/hotwords.mjs','tools/doubao-tts/pronunciation-guard.mjs'],'guard');
+  node('tts','narration',715,440,'豆包 TTS 3.0 合成','缓存 · 并发 · 响度质检','为母分镜生成连续口播 WAV、逐词 alignment、数字展开和发音命中记录。','script + 已审词表生成声音和逐字时间坐标；缓存按内容键复用。',['script.json、审音签章、TTS 配置'],['分镜 WAV、alignment_Sxx.json、音频 QA 报告'],['tools/doubao-tts/tts_doubao_engine.py','tools/doubao-tts/README.md'],'output');
+  node('narration-plan','narration',715,580,'旁白轨与字幕计划','prepare.mjs · 48 kHz','将音频和词轴变成 narration.generated.json、voiceLevels、SRT 与字幕窗口。','旁白轨保持母分镜整段连续；子镜头只展开视觉轨，不切断录音。',['分镜 WAV、alignment、script.json、fps'],['narration.generated.json、subtitles.srt、workbench 音轨数据'],['tools/narration/prepare.mjs','tools/narration/audio-assets.mjs'],'output');
+  node('cue-map','narration',715,720,'cueMap 与局部 cue','build-cues · scopedCue','把对齐词转换为可复用帧触发点，并按父镜头局部偏移切分子镜窗口。','准确词轴使卡片、图表、取证高亮与画面转场贴合口播。',['alignment_Sxx.json、旁白起始帧、脚本锚点词'],['cueMap.ts、splitShotByCues、scopedCue'],['tools/cue-sync/build-cues.mjs','tools/cue-sync/tests/build-cues.test.mjs'],'output');
+
+  node('broll','media',920,300,'实拍 B-roll 获取','Pixabay / Pexels API','按镜头查询视频，筛时长、下载到本地、ffmpeg 统一分辨率和帧率。','环境素材负责换气和衬底，不能伪装成案件证据。',['英文动作词、素材 API 密钥'],['本地 media 文件与来源说明'],['tools/broll-fetch/fetch.mjs','AGENTS.md'],'guard');
+  node('pure-evidence','media',920,440,'证据镜头素材','视频 / 文档 / 图片','真实证据视频保持画面纯净；证据文档用 EvidenceShot 按 manifest 坐标高亮。','按素材身份选择组件，避免用普通 B-roll 替代一手证据。',['evidence manifest、原件视频/截图'],['PureEvidenceVideo、EvidenceShot 的输入素材'],['assets/lib/PureEvidenceVideo.tsx','assets/lib/EvidenceShot.tsx','AGENTS.md'],'guard');
+  node('sfx','media',920,580,'音效来源与授权','Freesound · CC0 / CC-BY','本地音效金库记录作者、许可、下载来源、摘要与处理变更。','明确许可与编辑痕迹才能随成片合规交付。',['Freesound 许可数据、音频'],['audio-manifest.json、FREESOUND-CREDITS.md'],['assets/scripts/sfx-source.py','assets/audio/sfx-vault/audio-manifest.json']);
+  node('bgm','media',920,720,'BGM 与声音混音','24 帧淡入淡出 · 旁白闪避','BGM 带首尾淡入淡出；旁白音量数据驱动侧链曲线，控制背景声。','混音规则避免 BGM 抢人声，音频真峰值与 LUFS 在交付前复核。',['BGM 轨、voiceLevels、响度目标'],['平滑 BGM 曲线、无削波音轨'],['tools/narration/workbench-adapter.ts','tools/qa/post-render-qa.mjs','AGENTS.md'],'guard');
+
+  node('shot-library','remotion',1125,300,'镜头卡与示例库','152+ 动效配方','demos 与 references/shots 提供可复用镜头卡，配套标签、预览和导入索引。','镜头卡把视觉规则沉淀为可组合的代码资产。',['选题视觉意图、媒体、卡片 props'],['可复用镜头组件与工作台预览目录'],['demos/README.md','workbench/scripts/gen-index.mjs','gallery/api/library.json']);
+  node('components','remotion',1125,440,'共享组件层','Evidence / Frame / Video','提供 SourceCredit、ChannelBadge、ShotFrame、EvidenceShot、LoopingBgVideo 等复用组件。','共享组件集中实现安全区、视频续播、来源角标和局部帧窗口规则。',['设计规范、媒体 URL、cueMap'],['统一的镜头视觉行为与可验证约束'],['assets/lib/','assets/lib/helpers/','AGENTS.md']);
+  node('manifest','remotion',1125,580,'单集工程清单','工程/src/workbench.ts','登记 fps、画布、轨道、镜头、旁白、字幕、BGM、SFX 与默认主题。','清单连接 Remotion 主合成与工作台可编辑时间轴。',['Shot*.tsx、narration.generated.json、媒体'],['Remotion composition、可导入工程数据'],['tools/narration/workbench-adapter.ts','workbench/src/projectImport.ts']);
+  node('adapter','remotion',1125,720,'旁白与 1:N 适配器','withNarration · 镜头分区','校验子镜头连续覆盖母分镜，保持旁白整段，并注入字幕与闪避曲线。','分区校验保护子镜头无缝覆盖和配音母段完整性。',['母分镜计划、子镜头时间窗口'],['渲染画面、字幕轨和旁白轨'],['tools/narration/workbench-adapter.ts','tools/narration/prepare.mjs'],'guard');
+
+  node('verify','qa',1330,300,'单集工程核验','verify-episode.mjs','借用工作台 TypeScript 依赖检查单集；核验适配器镜像、cue 命中并抽取关键帧。','在归档前先让类型、词元、关键帧问题暴露。',['工程/src、底座依赖、narration.generated'],['TS 检查结果、cue 风险和 out/qa 静帧'],['tools/qa/verify-episode.mjs','AGENTS.md'],'guard');
+  node('predeliver','qa',1330,440,'交付前硬门禁','pre-deliver-qa.mjs','核对事实引用、媒体清单、子镜头纯度、SourceCredit 宽度、字幕、音频 QA 与交付包。','阻断源码、素材台账、研究档案和输出口径不一致的工程。',['工程/src、research-dossier、asset-coverage、音频报告'],['P0 阻断、P2 建议、pre-deliver-qa.json'],['tools/qa/pre-deliver-qa.mjs','tools/shared/investigation-rules.mjs'],'guard');
+  node('postrender','qa',1330,580,'渲染后机检','post-render-qa.mjs','扫描解码错误、黑帧段、长静音、缺音轨和峰值；输出联系表与报告。','成片再次通过音画检查，QA 状态跟随导出历史。',['最终 MP4、FFmpeg/ffprobe'],['*.qa.json、*.contact.jpg、报告状态'],['tools/qa/post-render-qa.mjs','workbench/scripts/render-queue.mjs'],'guard');
+  node('ci','qa',1330,720,'CI 与回归矩阵','GitHub Actions','持续跑类型、工作台、主题、Legacy 镜头、工具单测、上传脚本与 demo 静帧冒烟。','回归矩阵防止组件、流水线和发布脚本的改动互相破坏。',['提交 diff、锁文件与依赖'],['PR 检查、构建失败定位'],['.github/workflows/pr-checks.yml','workbench/package.json']);
+
+  node('workbench','delivery',1535,300,'可视化剪辑工作台','多轨时间轴 · 成片库','导入归档工程，进行预览、字幕联动、镜头与音频轨精修。','归档快照让 Remotion 工程进入可视化调整与人工定稿阶段。',['src/workbench.ts、素材 public/、主题'],['可编辑时间轴、项目定稿'],['workbench/src/App.tsx','workbench/src/store.ts','workbench/GUIDE.md']);
+  node('final','delivery',1535,440,'保存定稿与归档','定稿.json · subtitles.srt','记录编辑快照，维持工程来源锁；更新 SRT 与平台字幕。','定稿锁住正式渲染输入，避免跨选题覆写和字幕漂移。',['工作台时间轴、当前成片 ID'],['定稿.json、字幕副本、可渲染任务'],['workbench/scripts/render-queue.mjs','workbench/film-library-plugin.ts'],'output');
+  node('render-queue','delivery',1535,580,'串行渲染队列','超时熔断 · 4K/1080P','按保存定稿串行渲染、监测帧推进，支持取消、清理和输出命名。','渲染成功后运行 post-render QA，再把结果写入导出历史。',['定稿项目、源码、素材、目标规格'],['MP4、任务状态、导出历史'],['workbench/scripts/render-queue.mjs'],'output');
+  node('cover-package','delivery',1535,720,'封面与平台发布包','8 平台 · 文章 · YouTube 字幕','生成多平台封面说明、标题、简介、章节、公众号文章和 YouTube 字幕。','封面工作室微调后，硬校验阻止缺失章节、免责声明或平台字段。',['定稿、narration、标题与封面提示'],['交付包/、平台文案、文章与字幕'],['workbench/public/cover-studio.html','workbench/scripts/cover-package.mjs','tools/qa/pre-deliver-qa.mjs'],'output');
+
+  node('outputs','delivery',1525,860,'成片与发布交接','MP4 · QA · 剪映草稿 · 上传','输出成片、质检报告、联系表和平台资料；可转剪映草稿或发布脚本。','后处理 QA 与发布资料齐备后，内容进入成片库和平台交接流程。',['渲染 MP4、*.qa.json、封面与平台交付包'],['成片/、jianying-export 草稿、publish 上传流程'],['jianying-export/','publish/upload_post.py','workbench/scripts/film-delivery.mjs'],'output');
+
+  node('infra-cache','infra',260,950,'热冷存储分层','内置 APFS · 外置输出盘','TS、渲染、配音与抓证缓存优先落内置盘；成片与选题可指定输出根。','热缓存降低外接盘 I/O；统一路径解析让工作台和 CLI 指向同一选题。',['EVENT_MEDIA_CACHE_DIR、EVENT_MEDIA_OUTPUT_ROOT'],['可复用 cache、稳定项目输出目录'],['tools/shared/cache-paths.mjs','AGENTS.md'],'cross');
+  node('infra-files','infra',600,950,'文件一致性与清理','原子写入 · 元数据清扫','共享原子写、干净目录枚举与 AppleDouble / .DS_Store 清扫。','防半写缓存、跨盘影子文件与索引重复。',['生成器、缓存、工程目录'],['完整 JSON、稳定索引、干净交付目录'],['tools/shared/fs-clean.mjs','workbench/scripts/gen-index.mjs']);
+  node('infra-network','infra',940,950,'联网边界与密钥','网络白名单 · 快速失败 78','研究、取证、B-roll、TTS 明确需要网络；缓存命中和本地 QA 可离线运行。','网络工序清楚失败原因，避免把沙盒 DNS 拦截误当成内容问题。',['本机 .env 与必要网络能力'],['可复现的联网失败状态与离线工序'],['AGENTS.md','tools/broll-fetch/fetch.mjs','tools/paper-research/research.mjs'],'guard');
+  node('infra-gallery','infra',1280,950,'镜头库与文档索引','Gallery · SEO · i18n','同步镜头卡元数据，生成分类索引、sitemap、搜索说明和本地预览。','生产能力经文档和画廊暴露给创作者，索引从源卡片生成。',['demos、references/shots、卡片数据'],['Gallery、工作台 demo 索引、SEO 文件'],['gallery/sync-from-cards.py','gallery/build-seo.py','workbench/scripts/gen-index.mjs']);
+  node('infra-platforms','infra',1525,950,'平台与桌面输出','剪映 · 上传 · PR 检查','剪映草稿导出支持 macOS/Windows；发布工具与 CI 脚本完成平台交接和回归。','同一成片可接到不同编辑器、发布渠道和持续集成流程。',['视频、字幕、封面和许可信息'],['剪映项目、上传任务、CI 检查'],['jianying-export/','publish/','.github/workflows/pr-checks.yml']);
+
+  var edges=[];
+  function edge(from,to,type,label,curve){edges.push({from:from,to:to,type:type,label:label||'',curve:curve||0});}
+  for(var i=0;i<stages.length-1;i++) edge(stages[i][0],stages[i+1][0],'flow','主流程 · '+(i+1)+' → '+(i+2));
+  stages.forEach(function(s){edge('root',s[0],'structure','系统内主阶段',0);});
+  var membership={
+    's-topic':['topic-tracks','topic-curation','topic-promote','topic-feedback'],
+    's-research':['paper-research','evidence-capture','dossier','evidence-manifest'],
+    's-script':['narrative-tiers','persona','script','subshots'],
+    's-narration':['pronunciation','tts','narration-plan','cue-map'],
+    's-media':['broll','pure-evidence','sfx','bgm'],
+    's-remotion':['shot-library','components','manifest','adapter'],
+    's-qa':['verify','predeliver','postrender','ci'],
+    's-delivery':['workbench','final','render-queue','cover-package','outputs']
+  };
+  Object.keys(membership).forEach(function(parent){
+    membership[parent].forEach(function(child,index){edge(parent,child,'structure','阶段功能',index%2?16:-16);});
+  });
+  edge('topic-promote','paper-research','output','立项目录承载研究档案');
+  edge('paper-research','dossier','output','候选来源 → 事实台账');
+  edge('evidence-capture','evidence-manifest','output','截图坐标与原件留痕');
+  edge('dossier','script','guard','事实来源决定可讲内容');
+  edge('dossier','evidence-manifest','support','事实 ID 与证据素材对账');
+  edge('narrative-tiers','script','support','结构与时长预算');
+  edge('persona','script','guard','口播风格约束');
+  edge('script','pronunciation','output','脚本进入审音');
+  edge('pronunciation','tts','guard','签章通过才合成');
+  edge('tts','narration-plan','output','语音与词轴 → 旁白计划');
+  edge('narration-plan','cue-map','support','词级时间坐标');
+  edge('script','cue-map','support','查询锚点词');
+  edge('cue-map','subshots','output','停顿气口吸附切点');
+  edge('broll','pure-evidence','guard','环境素材不得冒充证据');
+  edge('evidence-manifest','pure-evidence','output','坐标和来源绑定原件镜头');
+  edge('sfx','predeliver','guard','许可、credits 与处理记录');
+  edge('bgm','predeliver','guard','淡入淡出和混音检查');
+  edge('pure-evidence','components','support','按角色绑定 Evidence 组件');
+  edge('shot-library','manifest','output','镜头卡编入单集工程');
+  edge('components','manifest','support','共享视觉组件');
+  edge('cue-map','manifest','output','画面动效词轴触发');
+  edge('narration-plan','adapter','output','整段旁白 + 字幕计划');
+  edge('subshots','adapter','guard','验证 1:N 连续覆盖母分镜');
+  edge('adapter','manifest','output','注入旁白与工作台轨道');
+  edge('manifest','verify','guard','单集工程先编译核验');
+  edge('verify','predeliver','guard','静帧与代码检查前置');
+  edge('predeliver','workbench','guard','阻断问题清零再归档');
+  edge('manifest','workbench','output','归档成片工程快照');
+  edge('workbench','final','output','人工预览与精修');
+  edge('final','render-queue','output','定稿锁定渲染输入');
+  edge('render-queue','postrender','output','渲染完成后逐片质检');
+  edge('postrender','outputs','guard','通过状态与报告一并交接');
+  edge('final','cover-package','output','定稿章节与发布元数据');
+  edge('cover-package','outputs','output','8 平台文案和字幕');
+  edge('outputs','topic-feedback','support','发布表现回填选题雷达');
+  edge('infra-cache','render-queue','support','渲染临时文件走热盘');
+  edge('infra-files','manifest','support','清理影子文件、原子写缓存');
+  edge('infra-network','paper-research','support','联网检索与缓存复用');
+  edge('infra-network','evidence-capture','support','浏览器联网取证');
+  edge('infra-network','broll','support','素材 API 与本地下载');
+  edge('infra-network','tts','support','授权 TTS API');
+  edge('infra-gallery','shot-library','support','镜头元数据与预览索引');
+  edge('infra-platforms','outputs','support','剪映与上传交接');
+
+  var domain=document.getElementById('domain');
+  var relation=document.getElementById('relations');
+  var search=document.getElementById('search');
+  var status=document.getElementById('status');
+  var nodeLayer=document.getElementById('nodes');
+  var edgeLayer=document.getElementById('edges');
+  var svg=document.getElementById('map');
+  var selected='root';
+  var activeRelation=null;
+  var currentQuery='';
+  var allNodes={};
+  nodes.forEach(function(n){allNodes[n.id]=n;});
+  var color={topic:'#60a5fa',research:'#a78bfa',script:'#fbbf24',narration:'#fb923c',media:'#34d399',remotion:'#38bdf8',qa:'#fb7185',delivery:'#c084fc',infra:'#94a3b8'};
+  var edgeNames={flow:'主流程',output:'产物与输入',guard:'质量拦截',support:'支撑依赖',structure:'功能归属'};
+
+  function esc(s){return String(s||'').replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function svgNode(n){
+    var cls='node '+n.group+' '+(n.kind==='stage'?'stage ':'')+(n.kind==='root'?'root ':'')+(n.kind==='cross'?'cross ':'');
+    var x=n.x-n.w/2,y=n.y-n.h/2;
+    var accent=color[n.group]||'#94a3b8';
+    var titleSize=n.title.length>13?11.4:13;
+    return '<a href="#'+esc(n.id)+'" class="node-link" data-node="'+esc(n.id)+'" aria-label="'+esc(n.title+'，'+n.sub)+'"><g class="'+cls.trim()+'" data-id="'+esc(n.id)+'">'+
+      '<rect x="'+x+'" y="'+y+'" width="'+n.w+'" height="'+n.h+'" rx="'+(n.kind==='stage'?15:12)+'" style="--node-color:'+accent+'"></rect>'+
+      '<text class="title" x="'+n.x+'" y="'+(n.y-3)+'" style="font-size:'+titleSize+'px">'+esc(n.title)+'</text>'+
+      '<text class="sub" x="'+n.x+'" y="'+(n.y+17)+'">'+esc(n.sub)+'</text></g></a>';
+  }
+  function anchor(n,side){
+    if(side==='left') return {x:n.x-n.w/2,y:n.y};
+    if(side==='right') return {x:n.x+n.w/2,y:n.y};
+    if(side==='top') return {x:n.x,y:n.y-n.h/2};
+    if(side==='center') return {x:n.x,y:n.y};
+    return {x:n.x,y:n.y+n.h/2};
+  }
+  function edgePath(e){
+    var a=allNodes[e.from],b=allNodes[e.to];
+    if(!a||!b)return '';
+    var p1,p2;
+    if(e.type==='flow'){
+      p1=anchor(a,'right');p2=anchor(b,'left');
+      return 'M '+p1.x+' '+p1.y+' C '+(p1.x+25)+' '+p1.y+' '+(p2.x-25)+' '+p2.y+' '+p2.x+' '+p2.y;
+    }
+    if(e.type==='structure'&&a.kind==='root'){
+      p1=anchor(a,'bottom');p2=anchor(b,'top');
+      return 'M '+p1.x+' '+p1.y+' C '+p1.x+' '+(p1.y+50)+' '+p2.x+' '+(p2.y-45)+' '+p2.x+' '+p2.y;
+    }
+    if(e.type==='structure'){
+      p1=anchor(a,'bottom');p2=anchor(b,'top');
+      var my=(p1.y+p2.y)/2;
+      var bend=e.curve||0;
+      return 'M '+p1.x+' '+p1.y+' C '+(p1.x+bend)+' '+my+' '+(p2.x+bend)+' '+my+' '+p2.x+' '+p2.y;
+    }
+    var side=a.x<=b.x?'right':'left';
+    p1=anchor(a,side);p2=anchor(b,side==='right'?'left':'right');
+    var dx=p2.x-p1.x;
+    var bend=Math.max(25,Math.abs(dx)*.34);
+    var sign=dx>=0?1:-1;
+    return 'M '+p1.x+' '+p1.y+' C '+(p1.x+bend*sign)+' '+p1.y+' '+(p2.x-bend*sign)+' '+p2.y+' '+p2.x+' '+p2.y;
+  }
+  function render(){
+    edgeLayer.innerHTML=edges.map(function(e,i){
+      return '<path class="edge '+e.type+'" data-edge="'+i+'" data-from="'+esc(e.from)+'" data-to="'+esc(e.to)+'" data-type="'+esc(e.type)+'" d="'+edgePath(e)+'" marker-end="url(#arrow-'+(e.type==='structure'?'support':e.type)+')"><title>'+esc(edgeNames[e.type]+(e.label?' · '+e.label:''))+'</title></path>';
+    }).join('');
+    nodeLayer.innerHTML=nodes.map(svgNode).join('');
+    applyFilters();
+    updateDetails(selected);
+  }
+  function searchable(n){
+    return [n.title,n.sub,n.summary,n.cause,n.id].concat(n.inputs||[],n.outputs||[],n.files||[]).join(' ').toLowerCase();
+  }
+  function applyFilters(){
+    var g=domain.value,q=currentQuery;
+    var visible={};
+    nodes.forEach(function(n){
+      var ok=(g==='all'||g===n.group)&&(!q||searchable(n).indexOf(q)>=0);
+      visible[n.id]=ok;
+      var el=nodeLayer.querySelector('[data-id="'+n.id+'"]');
+      if(el) el.classList.toggle('is-muted',!ok);
+    });
+    edgeLayer.querySelectorAll('.edge').forEach(function(el){
+      var i=Number(el.getAttribute('data-edge')),e=edges[i];
+      var ok=visible[e.from]&&visible[e.to]&&(relation.value==='all'||relation.value===e.type);
+      el.classList.toggle('is-dim',!ok);
+    });
+    var count=nodes.filter(function(n){return visible[n.id];}).length;
+    status.textContent=count+' / '+nodes.length+' 个节点 · '+edges.filter(function(e){return visible[e.from]&&visible[e.to]&&(relation.value==='all'||relation.value===e.type);}).length+' 条关系';
+  }
+  function updateDetails(id){
+    var n=allNodes[id];
+    if(!n)return;
+    selected=id;
+    document.getElementById('detailTitle').textContent=n.title;
+    document.getElementById('detailSummary').textContent=n.summary;
+    document.getElementById('detailCause').textContent=n.cause;
+    function list(el,items){
+      el.innerHTML=(items&&items.length?items:['—']).map(function(item){return '<li>'+esc(item)+'</li>';}).join('');
+    }
+    list(document.getElementById('detailInputs'),n.inputs);
+    list(document.getElementById('detailOutputs'),n.outputs);
+    var fileEl=document.getElementById('detailFiles');
+    fileEl.innerHTML=(n.files&&n.files.length?n.files:['—']).map(function(f){
+      if(f==='—')return '<li>—</li>';
+      return '<li><a href="'+esc(f)+'" target="_blank" rel="noopener">'+esc(f)+'</a></li>';
+    }).join('');
+    var inEdges=edges.filter(function(e){return e.to===id;});
+    var outEdges=edges.filter(function(e){return e.from===id;});
+    var rel=[];
+    if(inEdges.length) rel.push('前置：'+inEdges.slice(0,4).map(function(e){return allNodes[e.from].title+'（'+edgeNames[e.type]+'）';}).join('、'));
+    if(outEdges.length) rel.push('后续：'+outEdges.slice(0,4).map(function(e){return allNodes[e.to].title+'（'+edgeNames[e.type]+'）';}).join('、'));
+    document.getElementById('relationState').textContent=rel.length?rel.join('。')+'。':'这是系统总览节点。';
+    nodeLayer.querySelectorAll('.node').forEach(function(el){
+      var nodeId=el.getAttribute('data-id');
+      el.classList.toggle('is-selected',nodeId===id);
+      el.classList.toggle('is-connected',inEdges.some(function(e){return e.from===nodeId;})||outEdges.some(function(e){return e.to===nodeId;}));
+    });
+    edgeLayer.querySelectorAll('.edge').forEach(function(el){
+      var i=Number(el.getAttribute('data-edge')),e=edges[i];
+      var active=e.from===id||e.to===id;
+      el.classList.toggle('is-active',active);
+      if(activeRelation!==null) el.classList.toggle('is-active',i===activeRelation);
+    });
+  }
+  nodeLayer.addEventListener('click',function(ev){
+    var a=ev.target.closest('[data-node]');
+    if(!a)return;
+    ev.preventDefault();
+    activeRelation=null;
+    updateDetails(a.getAttribute('data-node'));
+  });
+  edgeLayer.addEventListener('click',function(ev){
+    var el=ev.target.closest('[data-edge]');
+    if(!el)return;
+    activeRelation=Number(el.getAttribute('data-edge'));
+    var e=edges[activeRelation];
+    document.getElementById('detailTitle').textContent=allNodes[e.from].title+' → '+allNodes[e.to].title;
+    document.getElementById('detailSummary').textContent=e.label||edgeNames[e.type];
+    document.getElementById('detailCause').textContent='关系类型：'+edgeNames[e.type]+'。'+(e.label||'');
+    function relationList(id,items){document.getElementById(id).innerHTML=items.map(function(item){return '<li>'+esc(item)+'</li>';}).join('');}
+    relationList('detailInputs',['起点：'+allNodes[e.from].title]);
+    relationList('detailOutputs',['终点：'+allNodes[e.to].title]);
+    var relationFiles=[].concat(allNodes[e.from].files||[],allNodes[e.to].files||[]).filter(function(file,index,arr){return arr.indexOf(file)===index;});
+    document.getElementById('detailFiles').innerHTML=relationFiles.map(function(file){return '<li><a href="'+esc(file)+'" target="_blank" rel="noopener">'+esc(file)+'</a></li>';}).join('')||'<li>—</li>';
+    document.getElementById('relationState').textContent='点选关系线可查看这条箭头的因果含义；选中端点可查看节点职责。';
+    edgeLayer.querySelectorAll('.edge').forEach(function(path,i){path.classList.toggle('is-active',i===activeRelation);});
+  });
+  domain.addEventListener('change',applyFilters);
+  relation.addEventListener('change',applyFilters);
+  search.addEventListener('input',function(){currentQuery=search.value.trim().toLowerCase();applyFilters();});
+  var base={x:0,y:0,w:1620,h:1000};
+  var view={x:0,y:0,w:1620,h:1000};
+  function readView(){return {x:view.x,y:view.y,w:view.w,h:view.h};}
+  function setView(v){
+    var minW=350,maxW=2200;
+    var w=Math.max(minW,Math.min(maxW,v.w)),h=w*1000/1620;
+    view={x:v.x,y:v.y,w:w,h:h};
+    svg.setAttribute('viewBox',[view.x,view.y,view.w,view.h].map(function(x){return Number(x).toFixed(2);}).join(' '));
+  }
+  function zoom(mult,px,py){
+    var rect=svg.getBoundingClientRect(),cx=view.x+((px-rect.left)/rect.width)*view.w,cy=view.y+((py-rect.top)/rect.height)*view.h;
+    var w=view.w*mult,h=view.h*mult,rx=(cx-view.x)/view.w,ry=(cy-view.y)/view.h;
+    setView({x:cx-w*rx,y:cy-h*ry,w:w});
+  }
+  document.getElementById('zoomIn').addEventListener('click',function(){var r=svg.getBoundingClientRect();zoom(.82,r.left+r.width/2,r.top+r.height/2);});
+  document.getElementById('zoomOut').addEventListener('click',function(){var r=svg.getBoundingClientRect();zoom(1.22,r.left+r.width/2,r.top+r.height/2);});
+  document.getElementById('fit').addEventListener('click',function(){view={x:base.x,y:base.y,w:base.w,h:base.h};svg.setAttribute('viewBox','0 0 1620 1000');});
+  svg.addEventListener('wheel',function(ev){ev.preventDefault();zoom(ev.deltaY<0?.9:1.1,ev.clientX,ev.clientY);},{passive:false});
+  var pan=null;
+  svg.addEventListener('pointerdown',function(ev){
+    if(ev.target.closest('[data-node]')||ev.target.closest('[data-edge]'))return;
+    pan={x:ev.clientX,y:ev.clientY,vx:view.x,vy:view.y};
+    svg.classList.add('is-panning');svg.setPointerCapture(ev.pointerId);
+  });
+  svg.addEventListener('pointermove',function(ev){
+    if(!pan)return;
+    var rect=svg.getBoundingClientRect();
+    var dx=(ev.clientX-pan.x)*view.w/rect.width,dy=(ev.clientY-pan.y)*view.h/rect.height;
+    setView({x:pan.vx-dx,y:pan.vy-dy,w:view.w});
+  });
+  svg.addEventListener('pointerup',function(){pan=null;svg.classList.remove('is-panning');});
+  svg.addEventListener('pointercancel',function(){pan=null;svg.classList.remove('is-panning');});
+  document.getElementById('download').addEventListener('click',function(){
+    var copy=svg.cloneNode(true);copy.setAttribute('xmlns','http://www.w3.org/2000/svg');copy.setAttribute('width','1620');copy.setAttribute('height','1000');copy.setAttribute('viewBox','0 0 1620 1000');
+    var style=document.createElementNS('http://www.w3.org/2000/svg','style');
+    style.textContent='.edge{fill:none;stroke-width:2;opacity:.8}.edge.flow{stroke:#7dd3fc;stroke-width:3}.edge.output{stroke:#6ee7b7}.edge.guard{stroke:#fb7185;stroke-dasharray:6 5}.edge.support{stroke:#8fa1ba;stroke-dasharray:2 5}.edge.structure{stroke:#52627a;stroke-width:1.2;opacity:.45}.node rect{fill:#111b2d;stroke:#52627a;stroke-width:1.5}.node.stage rect{fill:#18253a;stroke:#6ba6e8;stroke-width:2}.node.root rect{fill:#193052;stroke:#8bc1ff;stroke-width:2.5}.node.cross rect{fill:#151e2d;stroke:#73839c;stroke-dasharray:5 4}.node.topic rect{stroke:#60a5fa}.node.research rect{stroke:#a78bfa}.node.script rect{stroke:#fbbf24}.node.narration rect{stroke:#fb923c}.node.media rect{stroke:#34d399}.node.remotion rect{stroke:#38bdf8}.node.qa rect{stroke:#fb7185}.node.delivery rect{stroke:#c084fc}.node.infra rect{stroke:#94a3b8}.node .title{fill:#f1f5fb;font:600 13px sans-serif;text-anchor:middle}.node.stage .title{font-size:14px}.node.root .title{font-size:16px}.node .sub{fill:#9fb0c8;font:10px sans-serif;text-anchor:middle}';
+    copy.insertBefore(style,copy.firstChild);
+    var blob=new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml;charset=utf-8'});
+    var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='event-media-v3-mindmap.svg';a.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);
+  });
+  render();
+})();
+</script>
+</body>
+</html>
+

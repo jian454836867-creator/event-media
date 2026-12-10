@@ -103,10 +103,17 @@ export const PageCam2D: React.FC<{
             transform: `translate(${960 / zoom - cx}px, ${540 / zoom - cy}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
             transformOrigin: `${cx}px ${cy}px`,
             transformStyle: 'preserve-3d',
-            filter: blur > 0 ? `blur(${blur}px)` : undefined,
           }}
         >
-          <Img src={staticFile(src)} style={{ position: 'absolute', width: 1920, height: pageH }} />
+          <Img
+            src={staticFile(src)}
+            style={{
+              position: 'absolute',
+              width: 1920,
+              height: pageH,
+              filter: blur > 0 ? `blur(${blur}px)` : undefined,
+            }}
+          />
           {children}
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Easing, interpolate, useCurrentFrame } from 'remotion';
+import { Easing, getRemotionEnvironment, interpolate, useCurrentFrame } from 'remotion';
+import { computeSourceCreditLayout } from './helpers/subshotMetrics';
 
 export type SourceCreditProps = {
   /** 出处名称，如 "NeurIPS 2017 · arXiv:1706.03762" 或 "抖音开放平台官方文档" */
@@ -8,46 +9,76 @@ export type SourceCreditProps = {
   date?: string;
   /** 可选性质标记，如 "AI 示意" | "脱敏演示" | "一手论文" */
   tag?: string;
-  /** 停靠位置：默认左上角避开底部字幕与右上角频道标；左上角有标题时切 bottom-left（位于字幕安全区上方） */
+  /** 停靠位置：默认 bottom-left（bottom: 114，位于字幕安全区上方，避开左上角标题与 AI 标）；需要时可切 top-left */
   placement?: 'top-left' | 'bottom-left';
-  /** 镜头总帧数，用于尾部 8f 平滑淡出 */
+  /** 镜头总帧数，用于尾部平滑淡出 */
   duration?: number;
 };
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
+export { computeSourceCreditLayout } from './helpers/subshotMetrics';
+
 /**
- * 极克制来源角标组件（防画面冲突）：
- * - 默认停靠左上角安全区（top: 48, left: 76），bottom-left 锁定在 bottom: 114（避开卡片与底部 46px 字幕）
- * - 仅 8f 淡入淡出，无发光无弹跳，不抢主画面动效
+ * 极克制来源角标组件（带视觉像素防截断自适应微缩 + 预览态超宽红框告警）：
+ * - 默认停靠左下安全区（bottom: 114, left: 76, maxWidth: 780），严格位于 46px 字幕上方
+ * - 估算 tag + "来源：" + source + date 总视觉像素宽度：临近 750px 时平滑微缩字号至 17–19.5px，绝不静默截断末尾年份
+ * - 若缩至 17px 仍超出 780px，在预览态（非最终渲染）高亮红框告警，配合 pre-deliver-qa 静态阻断
  */
 export const SourceCredit: React.FC<SourceCreditProps> = ({
   source,
   date,
   tag,
-  placement = 'top-left',
+  placement = 'bottom-left',
   duration = 150,
 }) => {
   const frame = useCurrentFrame();
   if (!source.trim()) return null;
 
-  const fadeIn = interpolate(frame, [6, 14], [0, 1], { ...CLAMP, easing: Easing.out(Easing.quad) });
-  const fadeOut = 1 - interpolate(frame, [Math.max(16, duration - 10), Math.max(24, duration - 2)], [0, 1], {
-    ...CLAMP,
-    easing: Easing.in(Easing.quad),
-  });
+  const safeDur = Math.max(1, duration);
+  const fadeLen = Math.min(8, Math.max(1, Math.floor(safeDur / 3)));
+  const inStart = safeDur > 20 ? 6 : 0;
+  const inEnd = Math.min(safeDur, inStart + fadeLen);
+  const fadeIn =
+    inStart < inEnd
+      ? interpolate(frame, [inStart, inEnd], [0, 1], { ...CLAMP, easing: Easing.out(Easing.quad) })
+      : 1;
+  const outEnd = Math.max(inEnd, safeDur - (safeDur > 20 ? 2 : 0));
+  const outStart = Math.max(inEnd, outEnd - fadeLen);
+  const fadeOut =
+    outStart < outEnd
+      ? 1 - interpolate(frame, [outStart, outEnd], [0, 1], { ...CLAMP, easing: Easing.in(Easing.quad) })
+      : 1;
   const opacity = Math.min(fadeIn, fadeOut) * 0.78;
   if (opacity <= 0.005) return null;
+
+  const layout = computeSourceCreditLayout({
+    source,
+    date,
+    tag,
+    maxWidth: 780,
+    baseFontSize: 20,
+    minFontSize: 17,
+  });
+
+  let isPreviewWarning = false;
+  if (layout.overflows) {
+    try {
+      isPreviewWarning = !getRemotionEnvironment().isRendering;
+    } catch {
+      isPreviewWarning = false;
+    }
+  }
 
   const posStyle: React.CSSProperties =
     placement === 'bottom-left'
       ? { left: 76, bottom: 114 }
       : { left: 76, top: 48 };
 
-  const label = [source.trim(), date?.trim()].filter(Boolean).join(' · ');
-
   return (
     <div
+      data-source-credit-width={layout.estimatedWidth}
+      data-source-credit-overflow={layout.overflows ? 'true' : 'false'}
       style={{
         position: 'absolute',
         ...posStyle,
@@ -58,14 +89,16 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
         maxWidth: 780,
         padding: '7px 14px',
         borderRadius: 8,
-        background: 'rgba(11, 13, 18, 0.72)',
-        border: '1px solid rgba(255, 255, 255, 0.12)',
+        background: isPreviewWarning ? 'rgba(127, 29, 29, 0.90)' : 'rgba(11, 13, 18, 0.72)',
+        border: isPreviewWarning
+          ? '2px solid rgba(248, 113, 113, 0.96)'
+          : '1px solid rgba(255, 255, 255, 0.12)',
         fontFamily: '"PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif',
-        fontSize: 20,
+        fontSize: layout.fontSize,
         fontWeight: 500,
         lineHeight: 1.2,
         color: 'rgba(226, 232, 240, 0.92)',
-        opacity,
+        opacity: isPreviewWarning ? 1 : opacity,
         pointerEvents: 'none',
         whiteSpace: 'nowrap',
         overflow: 'hidden',
@@ -87,7 +120,10 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
           {tag}
         </span>
       )}
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>来源：{label}</span>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {isPreviewWarning ? `[超宽 ${layout.estimatedWidth}px>780px] ` : ''}
+        {layout.fullText}
+      </span>
     </div>
   );
 };

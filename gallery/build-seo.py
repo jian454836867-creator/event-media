@@ -114,7 +114,7 @@ lines = [
     'cinematic product promo videos with Remotion. It ships '
     f'{lib["stats"]["cardCount"]} shot recipe cards covering '
     f'{lib["stats"]["styleCount"]} styles with {lib["stats"]["previewCount"]} motion '
-    'previews, reusable Remotion components, Freesound SFX sourcing, a six-stage production '
+    'previews, reusable Remotion components, Freesound SFX sourcing, an eight-stage production '
     'methodology, and a production-ready 36.2-second promo template (Ink Press).',
     '',
     'Each shot recipe card documents a motion technique: purpose, energy level, '
@@ -125,7 +125,7 @@ lines = [
     '',
     f'- [README]({REPO}#readme): what the skill does, quick start, showcase videos',
     f'- [SKILL.md]({REPO}/blob/main/SKILL.md): agent entry point and core production rules',
-    f'- [Production pipeline]({REPO}/blob/main/references/pipeline.md): six-stage workflow',
+    f'- [Production pipeline]({REPO}/blob/main/references/pipeline.md): eight-stage workflow',
     f'- [Ink Press template]({REPO}/blob/main/template/TEMPLATE.md): complete 36.2s promo template',
     f'- [Shot library]({SITE}/): browse all shot cards and motion previews',
     '',

@@ -45,12 +45,16 @@ def ensure_sample_clip():
     if clip_path.exists() and clip_path.stat().st_size > 0:
         return False
     clip_path.parent.mkdir(parents=True, exist_ok=True)
-    local_ff = ROOT / '.local-tools' / 'bin' / ('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg')
-    ff = str(local_ff) if local_ff.is_file() else 'ffmpeg'
+    exe = 'ffmpeg.exe' if os.name == 'nt' else 'ffmpeg'
+    ff = next(
+        (str(p) for p in (ROOT / '.local-tools' / 'ffmpeg-full' / exe, ROOT / '.local-tools' / 'bin' / exe) if p.is_file()),
+        'ffmpeg',
+    )
     r = subprocess.run(
         [ff, '-y', '-f', 'lavfi', '-i', 'color=c=0x1e293b:s=320x320:r=30:d=2',
          '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
          '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', str(clip_path)],
+        stdin=subprocess.DEVNULL,
         capture_output=True, text=True,
     )
     return r.returncode == 0 and clip_path.exists()
@@ -110,6 +114,8 @@ def ensure_textures():
     IMG_EXT = {'.png', '.jpg', '.jpeg', '.webp'}
     copied = 0
     for f in TEXTURES_SRC.iterdir():
+        if f.name.startswith('._'):
+            continue
         if f.is_file() and f.suffix.lower() in IMG_EXT and not (TEXTURES_DST / f.name).exists():
             shutil.copy2(f, TEXTURES_DST / f.name)
             copied += 1
@@ -134,6 +140,7 @@ def bundle_smoke_root(bundle_dir):
     r = subprocess.run(
         ['npx', 'remotion', 'bundle', 'src/smoke-root.tsx', '--out-dir', str(bundle_dir)],
         cwd=TEMPLATE,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
     )
@@ -214,6 +221,7 @@ process.exit(failed.length ? 1 : 0);
     r = subprocess.run(
         ['node', str(runner_file), str(bundle_dir), str(out_dir), str(tasks_file), str(concurrency)],
         cwd=TEMPLATE,
+        stdin=subprocess.DEVNULL,
     )
     failed_file = out_dir / 'failed.json'
     if failed_file.exists():

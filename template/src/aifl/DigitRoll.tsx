@@ -14,7 +14,7 @@ export const DigitRoll: React.FC<{
   const paperStyle = theme.id === 'ink-press';
 
   const frame = useCurrentFrame();
-  const lineH = fontSize * 1.15;
+  const lineH = Math.round(fontSize * 1.15);
   return (
     <span style={{ fontFamily: paperStyle ? undefined : theme.font, display: 'inline-flex', overflow: 'hidden', height: lineH, verticalAlign: 'bottom' }}>
       {value.split('').map((ch, i) => {

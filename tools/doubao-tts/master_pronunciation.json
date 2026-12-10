@@ -2,7 +2,9 @@
   "_meta": {
     "schema_version": "2.0.0",
     "description": "全局通用多音字词组级纠偏与学术/工程专有名词朗读主词典（按词长降序匹配，仅作用于发给TTS的tts_text，屏幕字幕display_text严禁替换）。零单期硬编码。",
-    "equal_length_rule": "中文专名/多音字优先保持等字长同音替换；英文缩写按自然中文读法或音译（允许不等长，词轴按完整词元映射）。"
+    "equal_length_rule": "中文专名/多音字优先保持等字长同音替换；英文缩写按自然中文读法或音译（允许不等长，词轴按完整词元映射）。",
+    "updated_at": "2026-12-10T00:09:00.782Z",
+    "promotion_threshold": 2
   },
   "entries": {
     "同行盲评": "同航盲评",
@@ -112,6 +114,8 @@
     "PDF": "P D F",
     "HTML": "H T M L",
     "DOM": "D O M",
-    "WebGL": "Web G L"
+    "WebGL": "Web G L",
+    "HR": "H R",
+    "CES": "C E S"
   }
 }

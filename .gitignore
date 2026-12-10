@@ -45,8 +45,8 @@ PRODUCT.md
 /tools/doubao-tts/.pronunciation_usage_stats.json
 /tools/doubao-tts/master_pronunciation.json.lock
 
-# 每期选题工程、素材、定稿和渲染产物
-/项目输出/
+# 每期选题工程、素材、定稿和渲染产物（不带尾斜杠以同时忽略外置盘软链）
+/项目输出
 
 # 全赛道找选题本地运行态与 API 密钥配置
 /tools/topic-radar/.radar-state.json

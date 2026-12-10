@@ -11,14 +11,24 @@
  * 凭证加载顺序：环境变量 PEXELS_API_KEY / PIXABAY_API_KEY > tools/broll-fetch/.env
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mediaToolEnv, resolveMediaBinary } from '../narration/audio-assets.mjs';
+import { mediaToolEnv } from '../narration/audio-assets.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
+import { writeFileAtomic } from '../shared/fs-clean.mjs';
+import { resolveMediaBin } from '../shared/media-bin.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ENV_FILE = join(HERE, '.env');
+export const SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78;
+
+export function isSandboxNetworkError(err) {
+  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'ECONNREFUSED') return true;
+  const msg = String(err?.message || err || '');
+  return /\b(?:ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ENETUNREACH|ECONNREFUSED)\b/i.test(msg);
+}
 
 export function loadBrollKeys(envFile = DEFAULT_ENV_FILE, env = process.env) {
   const fileVals = {};
@@ -105,8 +115,21 @@ export async function searchPexelsVideos(query, { apiKey, perPage = 8, orientati
     .filter(Boolean);
 }
 
+export function probeVideoDurationSec(videoPath) {
+  const ffprobe = resolveMediaBin('ffprobe');
+  const env = mediaToolEnv(process.env);
+  const r = spawnSync(
+    ffprobe,
+    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', videoPath],
+    { env, encoding: 'utf8' },
+  );
+  if (r.status !== 0) return null;
+  const val = Number(String(r.stdout || '').trim());
+  return Number.isFinite(val) && val > 0 ? Number(val.toFixed(2)) : null;
+}
+
 export function normalizeBrollVideo(inputPath, outputPath, { durationSec = 5, width = 1920, height = 1080, fps = 30 } = {}) {
-  const ffmpeg = resolveMediaBinary('ffmpeg');
+  const ffmpeg = resolveMediaBin('ffmpeg');
   const env = mediaToolEnv(process.env);
   mkdirSync(dirname(outputPath), { recursive: true });
   const vf = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=${fps},format=yuv420p`;
@@ -150,6 +173,7 @@ export async function fetchBrollClip({
   }
 
   let results = [];
+  const providerErrors = [];
   const tryOrder =
     provider === 'pexels'
       ? ['pexels', 'pixabay']
@@ -159,17 +183,22 @@ export async function fetchBrollClip({
           ? ['pexels', 'pixabay']
           : ['pixabay', 'pexels'];
 
+  let lastSandboxErr = null;
   for (const p of tryOrder) {
     if (p === 'pexels' && keys.pexelsKey) {
       try {
         results = await searchPexelsVideos(query, { apiKey: keys.pexelsKey, orientation, fetchImpl });
-      } catch {
+      } catch (err) {
+        if (isSandboxNetworkError(err)) lastSandboxErr = err;
+        providerErrors.push(`pexels: ${err instanceof Error ? err.message : String(err)}`);
         results = [];
       }
     } else if (p === 'pixabay' && keys.pixabayKey) {
       try {
         results = await searchPixabayVideos(query, { apiKey: keys.pixabayKey, orientation, fetchImpl });
-      } catch {
+      } catch (err) {
+        if (isSandboxNetworkError(err)) lastSandboxErr = err;
+        providerErrors.push(`pixabay: ${err instanceof Error ? err.message : String(err)}`);
         results = [];
       }
     }
@@ -177,10 +206,24 @@ export async function fetchBrollClip({
   }
 
   if (results.length === 0) {
+    if (lastSandboxErr) {
+      throw new Error(`视频素材 API 网络被沙盒拦截：${providerErrors.join('；')}（query="${query}"）`, {
+        cause: lastSandboxErr.cause || lastSandboxErr,
+      });
+    }
+    if (providerErrors.length > 0) {
+      throw new Error(`视频素材 API 调用失败：${providerErrors.join('；')}（query="${query}"）`);
+    }
     throw new Error(`未检索到匹配的可商用实拍视频：query="${query}"`);
   }
 
-  const picked = results[Math.min(Math.max(0, pickIndex), results.length - 1)];
+  // 过滤过短素材（< 1.5s），优先保留满足目标时长的候选
+  const minUsableSec = 1.5;
+  const longEnough = results.filter((r) => !Number.isFinite(r.duration) || r.duration === 0 || r.duration >= minUsableSec);
+  if (longEnough.length === 0) {
+    throw new Error(`检索结果全部过短（< ${minUsableSec}s），已过滤：query="${query}"`);
+  }
+  const picked = longEnough[Math.min(Math.max(0, pickIndex), longEnough.length - 1)];
   const cacheDir = ensureHotDir('broll-raw');
   const rawCached = join(cacheDir, `${picked.provider}_${picked.videoId}.mp4`);
 
@@ -188,7 +231,7 @@ export async function fetchBrollClip({
     const dl = await fetchImpl(picked.downloadUrl, { signal: AbortSignal.timeout(45000) });
     if (!dl.ok) throw new Error(`下载视频失败 (HTTP ${dl.status}): ${picked.downloadUrl}`);
     const buf = Buffer.from(await dl.arrayBuffer());
-    writeFileSync(rawCached, buf);
+    writeFileAtomic(rawCached, buf);
   }
 
   const safeName = String(name || `broll_${picked.videoId}`).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -196,6 +239,11 @@ export async function fetchBrollClip({
   mkdirSync(outDir, { recursive: true });
   const finalPath = join(outDir, `${safeName}.mp4`);
   normalizeBrollVideo(rawCached, finalPath, { durationSec });
+
+  const actualDurationSec = probeVideoDurationSec(finalPath);
+  if (actualDurationSec !== null && actualDurationSec < minUsableSec) {
+    throw new Error(`标准化后素材实测时长过短（${actualDurationSec}s < ${minUsableSec}s）：${finalPath}`);
+  }
 
   const projPublicBroll = join(topicDir, '工程', 'public', 'broll');
   if (existsSync(join(topicDir, '工程', 'public'))) {
@@ -213,11 +261,12 @@ export async function fetchBrollClip({
     sourceUrl: picked.sourceUrl,
     license: picked.license,
     query,
-    durationSec: Number(durationSec),
+    requestedDurationSec: Number(durationSec),
+    durationSec: actualDurationSec ?? Number(durationSec),
     downloadedAt: new Date().toISOString(),
   };
   manifest.clips = [...(manifest.clips || []).filter((c) => c.name !== safeName), record];
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
   return { ok: true, path: finalPath, record };
 }
@@ -241,45 +290,55 @@ function parseArgs(argv) {
 
 const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
-  const args = parseArgs(process.argv.slice(2));
-  const topicDir = args['topic-dir'] ? resolve(String(args['topic-dir'])) : '';
-  if (!topicDir) {
-    console.error('用法：node tools/broll-fetch/fetch.mjs --topic-dir "项目输出/<编号>" --query "<英文动作词>" --name "S01_hook_1" [--duration 4]');
-    process.exit(2);
-  }
-
-  if (args.plan) {
-    const planPath = resolve(topicDir, String(args.plan));
-    const plan = JSON.parse(readFileSync(planPath, 'utf8'));
-    const items = Array.isArray(plan) ? plan : Array.isArray(plan.items) ? plan.items : [];
-    const results = [];
-    for (const item of items) {
-      const r = await fetchBrollClip({
-        topicDir,
-        query: item.query,
-        name: item.name,
-        durationSec: Number(item.durationSec || item.duration || 5),
-        provider: item.provider || 'auto',
-        orientation: item.orientation || 'horizontal',
-        pickIndex: Number(item.pickIndex || 0),
-      });
-      results.push(r.record);
-    }
-    console.log(JSON.stringify({ ok: true, count: results.length, clips: results }, null, 2));
-  } else {
-    if (!args.query) {
-      console.error('缺少 --query 参数（请提供英文动作关键词，如 "office typing night"）');
+  (async () => {
+    const args = parseArgs(process.argv.slice(2));
+    const topicDir = args['topic-dir'] ? resolve(String(args['topic-dir'])) : '';
+    if (!topicDir) {
+      console.error('用法：node tools/broll-fetch/fetch.mjs --topic-dir "项目输出/<编号>" --query "<英文动作词>" --name "S01_hook_1" [--duration 4]');
       process.exit(2);
     }
-    const r = await fetchBrollClip({
-      topicDir,
-      query: String(args.query),
-      name: String(args.name || 'S01_hook_1'),
-      durationSec: Number(args.duration || 5),
-      provider: String(args.provider || 'auto'),
-      orientation: String(args.orientation || 'horizontal'),
-      pickIndex: Number(args.pick || 0),
-    });
-    console.log(JSON.stringify(r, null, 2));
-  }
+
+    if (args.plan) {
+      const planPath = resolve(topicDir, String(args.plan));
+      const plan = JSON.parse(readFileSync(planPath, 'utf8'));
+      const items = Array.isArray(plan) ? plan : Array.isArray(plan.items) ? plan.items : [];
+      const results = [];
+      for (const item of items) {
+        const r = await fetchBrollClip({
+          topicDir,
+          query: item.query,
+          name: item.name,
+          durationSec: Number(item.durationSec || item.duration || 5),
+          provider: item.provider || 'auto',
+          orientation: item.orientation || 'horizontal',
+          pickIndex: Number(item.pickIndex || 0),
+        });
+        results.push(r.record);
+      }
+      console.log(JSON.stringify({ ok: true, count: results.length, clips: results }, null, 2));
+    } else {
+      if (!args.query) {
+        console.error('缺少 --query 参数（请提供英文动作关键词，如 "office typing night"）');
+        process.exit(2);
+      }
+      const r = await fetchBrollClip({
+        topicDir,
+        query: String(args.query),
+        name: String(args.name || 'S01_hook_1'),
+        durationSec: Number(args.duration || 5),
+        provider: String(args.provider || 'auto'),
+        orientation: String(args.orientation || 'horizontal'),
+        pickIndex: Number(args.pick || 0),
+      });
+      console.log(JSON.stringify(r, null, 2));
+    }
+  })().catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (isSandboxNetworkError(err)) {
+      console.error(`[broll-fetch] [SANDBOX_NETWORK_BLOCKED] 外网/DNS 被沙盒拦截（${msg}），请显式开启联网权限后重试`);
+      process.exit(SANDBOX_NETWORK_BLOCKED_EXIT_CODE);
+    }
+    console.error(`[broll-fetch] ${msg}`);
+    process.exit(1);
+  });
 }

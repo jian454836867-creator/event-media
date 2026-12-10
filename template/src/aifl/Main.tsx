@@ -1,5 +1,5 @@
 import { useVisualTheme, themePaint, themeAsset } from '../themes/visual-theme';
-import { AbsoluteFill, Audio, Sequence } from 'remotion';
+import { AbsoluteFill, Audio, Sequence, interpolate, useVideoConfig } from 'remotion';
 import { SceneOpen } from './live/SceneOpen';
 import { SceneFlyIn } from './live/SceneFlyIn';
 import { SceneDetail } from './live/SceneDetail';
@@ -119,18 +119,48 @@ export const SFX: { from: number; src: string; volume: number }[] = [
   { from: 1005, src: 'sparkle.mp3', volume: 0.3 }, // rule + tagline glint
 ];
 
-export const AiflMain: React.FC<{ plate?: boolean; bgm?: boolean }> = ({ plate = false }) => {
+// Remotion 4.0.484 + AAC + 48kHz + MP4 实测编码偏移（2048 samples ≈ 1.280f @ 30fps）
+export const OUTPUT_AUDIO_OFFSET_SEC = 2048 / 48000;
+export const syncFrame = (targetFrame: number, peakOffsetSec = 0, fps = 30) =>
+  Math.max(0, Math.round(targetFrame - peakOffsetSec * fps - OUTPUT_AUDIO_OFFSET_SEC * fps));
+
+const BGM_FADE_FRAMES = 24;
+
+export const AiflMain: React.FC<{ plate?: boolean; bgm?: boolean; bgmSrc?: string; bgmVolume?: number }> = ({
+  plate = false,
+  bgm = false,
+  bgmSrc,
+  bgmVolume = 0.22,
+}) => {
   const theme = useVisualTheme();
+  const { fps, durationInFrames } = useVideoConfig();
   const paint = (css: string) => themePaint(theme, css);
   const asset = (src: string) => themeAsset(theme, src);
+  const totalFrames = Math.max(1, durationInFrames || AIFL_TOTAL);
+  const bgmFade = Math.min(BGM_FADE_FRAMES, Math.max(1, Math.floor(totalFrames / 3)));
 
   return (
     <AbsoluteFill style={{ backgroundColor: paint('#f2eee6') }}>
-      {/* beat-pinned promo sound effects (omitted when plate=true for clean NLE export) */}
+      {/* optional background music with 24f head/tail fade (pass bgmSrc e.g. 'audio/bgm.mp3' when present) */}
+      {!plate && bgm && bgmSrc && (
+        <Audio
+          src={asset(bgmSrc)}
+          volume={(f) => {
+            const fadeIn = interpolate(f, [0, bgmFade], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+            const outStart = Math.max(bgmFade, totalFrames - bgmFade);
+            const fadeOut =
+              outStart < totalFrames
+                ? interpolate(f, [outStart, totalFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+                : 1;
+            return bgmVolume * Math.min(fadeIn, fadeOut);
+          }}
+        />
+      )}
+      {/* beat-pinned promo sound effects with AAC encoder offset compensation (omitted when plate=true) */}
       {!plate && SFX.map((s, i) => (
         <Sequence
           key={`sfx-${i}`}
-          from={s.from}
+          from={syncFrame(s.from, 0, fps)}
           durationInFrames={sfxDuration(s)}
         >
           <Audio src={asset(`audio/${s.src}`)} volume={s.volume} />

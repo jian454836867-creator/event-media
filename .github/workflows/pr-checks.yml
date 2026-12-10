@@ -34,6 +34,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install ffmpeg/ffprobe for audio measurement tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Freesound sourcing offline regressions
         run: python3 -m unittest discover -s assets/scripts -p 'test_sfx_source.py' -v
 
@@ -58,6 +60,7 @@ jobs:
 
       - name: Generated artifacts are in sync with cards
         run: |
+          python3 gallery/sync-from-cards.py --check
           python3 gallery/sync-from-cards.py
           python3 gallery/build-seo.py
           # git status --porcelain (not diff --exit-code): a brand-new card's
@@ -128,17 +131,12 @@ jobs:
           # root at the repo top via a transient symlink
           cd .. && ln -s template/node_modules node_modules
           find demos -name '*.tsx' | sed 's|^|./|' > /tmp/demo-files.txt
-          # assets/lib components that only need remotion also get compiled.
-          # (three-dependent ones — FlatPanel, helpers/camera — are excluded
+          # All non-3D assets/lib components and helpers that only need remotion get compiled.
+          # (three-dependent ones — FlatPanel, helpers/camera — are checked in workbench-build
           # because the template doesn't ship three.)
-          for f in assets/lib/ClipCard.tsx assets/lib/Caption.tsx \
-                   assets/lib/DigitRoll.tsx assets/lib/FlashCut.tsx \
-                   assets/lib/PageCam.tsx assets/lib/VerticalTicker.tsx \
-                   assets/lib/helpers/motion.ts assets/lib/helpers/rand.ts \
-                   assets/lib/helpers/shake.ts; do
-            echo "./$f" >> /tmp/demo-files.txt
-          done
-          echo "checking $(wc -l < /tmp/demo-files.txt | tr -d ' ') tsx files"
+          find assets/lib -maxdepth 1 -name '*.tsx' ! -name 'FlatPanel.tsx' | sort | sed 's|^|./|' >> /tmp/demo-files.txt
+          find assets/lib/helpers -maxdepth 1 -name '*.ts' | sort | sed 's|^|./|' >> /tmp/demo-files.txt
+          echo "checking $(wc -l < /tmp/demo-files.txt | tr -d ' ') tsx/ts files"
           ./node_modules/.bin/tsc --noEmit --strict --skipLibCheck \
             --esModuleInterop --jsx react-jsx --target es2022 \
             --module esnext --moduleResolution bundler --lib dom,es2022 \
@@ -183,10 +181,19 @@ jobs:
         run: npm --prefix workbench run test:platform
       - name: Retired demos remain compatible with saved projects
         run: npm --prefix workbench run test:legacy
-      - name: Doubao TTS hotwords, narration integration, and publish regressions
+      - name: Tools Node unit tests and publish regressions
         run: |
+          ffmpeg -version && ffprobe -version
+          node --test tools/cue-sync/tests/build-cues.test.mjs
           node --test tools/doubao-tts/tests/hotwords.test.mjs
+          node --test tools/evidence-capture/tests/capture.test.mjs
           node --test tools/narration/tests/integration.test.mjs
+          node --test tools/paper-research/tests/research.test.mjs
+          node --test tools/publish-pack/tests/cover-package.test.mjs
+          node --test tools/qa/tests/infra-guards.test.mjs
+          node --test tools/qa/tests/investigation-rules.test.mjs
+          node --test tools/qa/tests/verify-episode.test.mjs
+          node --test tools/topic-radar/tests/radar.test.mjs
           python3 -m unittest publish/test_upload_post.py -v
 
   demo-smoke:

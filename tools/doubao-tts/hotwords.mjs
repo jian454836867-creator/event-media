@@ -48,7 +48,10 @@ function scan(episodeDir) {
     _note: '逐段审读 script.json。需要改读音的写入 entries，可以直读的候选写入 cleared_terms。规则扫描可能漏词，请另外核对人名、地名、多音字和专业术语。',
     entries: extractEpisodePronEntries(previous).metaList.filter(({ term }) =>
       script.segments.some((segment) => spokenText(segment).includes(term))),
-    cleared_terms: [],
+    cleared_terms: (Array.isArray(previous.cleared_terms) ? previous.cleared_terms : []).filter((entry) => {
+      const term = typeof entry === 'string' ? entry.trim() : String(entry?.term || '').trim();
+      return term && script.segments.some((segment) => spokenText(segment).includes(term));
+    }),
   };
   atomicWriteJson(reviewPath, draft);
   return draft;

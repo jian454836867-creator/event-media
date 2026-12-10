@@ -4,9 +4,9 @@ import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Plugin } from "vite";
 import { buildSrtFromCaptions } from "../tools/narration/prepare.mjs";
-import { activeFilmId, archiveFilm, linkFilmProject, markFilmFinalized, resolveProjectRoot } from "./scripts/film-delivery.mjs";
-import { createRenderQueue, listFinals, readExportHistory, saveFinal } from "./scripts/render-queue.mjs";
-import { createTopic, getTopic } from "./scripts/topics.mjs";
+import { activeFilmId, archiveFilm, linkFilmProject, markFilmFinalized, resolveProjectRoot, unmarkFilmFinalized } from "./scripts/film-delivery.mjs";
+import { createRenderQueue, listArchivedFinals, listFinals, readExportHistory, readSavedFinalByTopic, saveFinal } from "./scripts/render-queue.mjs";
+import { createTopic, getTopic, topicsRoot } from "./scripts/topics.mjs";
 import type { ProjectRuntime } from "./film-library-plugin.ts";
 
 const queues = (globalThis as typeof globalThis & {
@@ -15,13 +15,32 @@ const queues = (globalThis as typeof globalThis & {
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+function isLoopbackHostHeader(rawHost: string): boolean {
+  try {
+    const parsed = new URL(`http://${rawHost}`);
+    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
-  if (!origin || typeof origin !== "string") return false;
-  const hosts = [req.headers.host, req.headers["x-forwarded-host"]]
-    .flatMap((h) => (typeof h === "string" ? h.split(",").map((s) => s.trim()) : []))
-    .filter(Boolean);
-  return hosts.some((h) => origin === `http://${h}` || origin === `https://${h}`);
+  const host = req.headers.host;
+  if (!origin || typeof origin !== "string" || !host || typeof host !== "string") return false;
+  const trimmedHost = host.trim();
+  if (!isLoopbackHostHeader(trimmedHost)) return false;
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") return false;
+  if (!LOOPBACK_HOSTS.has(parsedOrigin.hostname.toLowerCase())) return false;
+  return parsedOrigin.host.toLowerCase() === trimmedHost.toLowerCase();
 }
 
 function revealInFileManager(filePath: string): Promise<void> {
@@ -52,7 +71,13 @@ function revealInFileManager(filePath: string): Promise<void> {
 
 export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin {
   const existingQueue = queues.get(root);
-  const queue = existingQueue?.isRunning() ? existingQueue : createRenderQueue(root);
+  let queue: ReturnType<typeof createRenderQueue>;
+  if (existingQueue?.isRunning()) {
+    queue = existingQueue;
+  } else {
+    existingQueue?.dispose?.();
+    queue = createRenderQueue(root);
+  }
   queues.set(root, queue);
   runtime.rendering = queue.isRunning;
   return {
@@ -68,7 +93,12 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
         };
         const route = (req.url ?? "/").split("?")[0];
         if (req.method === "GET" && (route === "/" || route === "")) {
-          return send(200, { saved: listFinals(root), batch: queue.status(), history: readExportHistory(root) });
+          return send(200, {
+            saved: listFinals(root),
+            archived: listArchivedFinals(root),
+            batch: queue.status(),
+            history: readExportHistory(root),
+          });
         }
         if (req.method !== "POST" || !isAllowedOrigin(req)) {
           return send(403, { error: "请求来源不受支持" });
@@ -107,14 +137,14 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                     .filter((t: { hidden?: boolean; kind?: string }) => !t.hidden)
                     .flatMap((t: { kind?: string; clips?: Array<{ cardId?: string; start?: number; duration?: number; props?: { text?: string } }> }) =>
                       (t.clips ?? [])
-                        .filter((c) => t.kind === "caption" || String(c.cardId || "").startsWith("proj:caption:") || c.cardId === "caption-strip")
+                        .filter((c) => t.kind === "caption" || String(c.cardId || "").startsWith("proj:caption:") || c.cardId === "inkpress-caption")
                         .map((c) => ({ from: Number(c.start || 0), duration: Number(c.duration || 1), text: String(c.props?.text || "") })),
                     )
                     .filter((c: { text: string }) => c.text.trim())
                     .sort((a: { from: number }, b: { from: number }) => a.from - b.from);
                   if (capCues.length > 0 && snapshot.topicId) {
                     const srt = buildSrtFromCaptions(capCues, Number(data.project?.fps || 30));
-                    const topicDir = join(root, "..", "项目输出", snapshot.topicId);
+                    const topicDir = join(topicsRoot(root), snapshot.topicId);
                     const copyDir = join(topicDir, "文案");
                     if (existsSync(copyDir)) writeFileSync(join(copyDir, "subtitles.srt"), srt, "utf8");
                     const ytDir = join(topicDir, "交付包", "YouTube");
@@ -129,8 +159,47 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
               if (route === "/batch") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
                 return send(202, {
-                  batch: queue.start(data.ids, { dual: true }),
+                  batch: queue.start(data.ids, {
+                    dual: true,
+                    includeNoBgm: Boolean(data.includeNoBgm),
+                  }),
                 });
+              }
+              if (route === "/reopen") {
+                if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
+                const topicId = typeof data.topicId === "string" ? data.topicId : "";
+                const found = readSavedFinalByTopic(root, topicId);
+                if (!found) return send(404, { error: "找不到该选题的定稿文件" });
+                const needSwitch = activeId !== found.film.id;
+                if (needSwitch) {
+                  const writeIndex = () => {
+                    const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
+                    if (idx.status !== 0) throw new Error(idx.error?.message || idx.stderr || "索引生成失败");
+                  };
+                  let previousSrc: string | undefined;
+                  try { previousSrc = realpathSync(join(root, "proj")); } catch { /* unlinked */ }
+                  runtime.switching = true;
+                  try {
+                    linkFilmProject(root, found.film.srcDir);
+                    writeIndex();
+                  } catch (err) {
+                    if (previousSrc) {
+                      try { linkFilmProject(root, previousSrc); writeIndex(); }
+                      catch (restoreErr) { server.config.logger.error(String(restoreErr)); }
+                    }
+                    runtime.switching = false;
+                    throw err;
+                  }
+                  try { unmarkFilmFinalized(root, found.film.id); } catch { /* non-fatal */ }
+                  send(202, { topicId, filmId: found.film.id, project: found.saved.project, switching: true });
+                  setTimeout(() => {
+                    server.restart().catch((err) => server.config.logger.error(String(err)))
+                      .finally(() => { runtime.switching = false; });
+                  }, 75);
+                  return;
+                }
+                try { unmarkFilmFinalized(root, found.film.id); } catch { /* non-fatal */ }
+                return send(200, { topicId, filmId: found.film.id, project: found.saved.project, switching: false });
               }
               if (route === "/render-direct") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
@@ -148,12 +217,17 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 catch { return send(400, { error: "当前未链接外部成片工程，请先用 open.mjs 链接工程或使用直接渲染" }); }
                 const projectDir = resolveProjectRoot(srcDir);
                 const entry = archiveFilm(root, projectDir, srcDir, typeof data.title === "string" ? data.title : undefined);
-                runtime.switching = true;
-                try {
-                  linkFilmProject(root, join(root, "..", "项目输出", entry.topicId ?? "", "交付", entry.id, "project", entry.sourceDir));
+                const writeIndex = () => {
                   const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
                   if (idx.status !== 0) throw new Error(idx.error?.message || idx.stderr || "索引生成失败");
+                };
+                runtime.switching = true;
+                try {
+                  linkFilmProject(root, join(topicsRoot(root), entry.topicId ?? "", "交付", entry.id, "project", entry.sourceDir));
+                  writeIndex();
                 } catch (err) {
+                  try { linkFilmProject(root, srcDir); writeIndex(); }
+                  catch (restoreErr) { server.config.logger.error(String(restoreErr)); }
                   runtime.switching = false;
                   throw err;
                 }
@@ -178,7 +252,7 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 } else if (typeof data.topicId === "string" && data.topicId) {
                   const topic = getTopic(root, data.topicId);
                   if (topic) filePath = join(topic.dir, "成片");
-                  else if (data.topicId === "直出成片") filePath = join(root, "..", "项目输出", "直出成片");
+                  else if (data.topicId === "直出成片") filePath = join(topicsRoot(root), "直出成片");
                 }
                 if (!filePath || !existsSync(filePath)) return send(404, { error: "找不到成片文件" });
                 try {

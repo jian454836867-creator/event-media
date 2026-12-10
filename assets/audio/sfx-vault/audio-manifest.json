@@ -147,7 +147,7 @@
         "active_end_seconds": 0.18275,
         "activity_threshold_db_below_peak_rms": -40
       },
-      "category": "低音量空气换气/轻掠 breath whoosh"
+      "category": "极克制细节拟音 foley (机械回车单键 key press)"
     },
     {
       "id": "fs:423648",
@@ -184,7 +184,9 @@
         "active_end_seconds": 2.41,
         "activity_threshold_db_below_peak_rms": -40
       },
-      "category": "轻柔数据提示 data cue chime"
+      "category": "机械键盘连打 typing foley（调查模式禁用）",
+      "disabled": true,
+      "disabled_reason": "调查模式禁用机械键盘连打音效，避免持续高频机械敲击干扰旁白"
     },
     {
       "id": "fs:562196",
@@ -369,7 +371,7 @@
         "active_end_seconds": 2.35,
         "activity_threshold_db_below_peak_rms": -40
       },
-      "category": "低音量空气换气/轻掠 breath whoosh"
+      "category": "铺垫推进 riser (3s subtle)"
     },
     {
       "id": "fs:742833",

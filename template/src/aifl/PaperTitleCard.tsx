@@ -81,7 +81,7 @@ export const PaperTitleCard: React.FC<{
                 key={i}
                 style={{
                   opacity: t,
-                  transform: `scale(${1.28 - 0.28 * t})`,
+                  transform: `scale(${1.12 - 0.12 * t})`,
                   filter: `blur(${(1 - t) * 7}px)`,
                   display: 'inline-block',
                   fontStyle: paperStyle && w.accent ? 'italic' : 'normal',

@@ -24,6 +24,8 @@ import json
 import math
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,31 @@ TTS_NUMBER_NORM_VERSION = "zh-cardinal-v2"
 TTS_PRESYNTH_VERSION = "v3.0-zh-numnorm"
 
 FPS = 60
+SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78
+
+
+class SandboxNetworkBlockedError(RuntimeError):
+    """Raised on DNS / offline sandbox network errors to fail fast with exit code 78."""
+
+
+def _is_sandbox_network_error(exc: BaseException) -> bool:
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, socket.gaierror):
+        return True
+    msg = f"{exc} {reason or ''}".lower()
+    return any(
+        token in msg
+        for token in (
+            "nodename nor servname",
+            "temporary failure in name resolution",
+            "name or service not known",
+            "enotfound",
+            "eai_again",
+            "network is unreachable",
+            "operation not permitted",
+            "err_internet_disconnected",
+        )
+    )
 DEFAULT_SR = 24000
 DEFAULT_BASE_URL = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech"
 DEFAULT_MODEL = "doubao-seed-tts-3.0"
@@ -108,16 +135,94 @@ PRE_TTS_OPENING_BLACKLIST = [
     ("OB02", "禁用「贵出来的钱去了哪」", re.compile(r"(?:贵出来|多花|多付)的钱(?:到底)?去了哪")),
     ("OB03", "禁用「这笔账怎么算」", re.compile(r"这笔账(?:到底)?怎么算")),
     ("OB04", "禁用「把公开资料摊开一笔一笔看」", re.compile(r"(?:我们)?把公开资料摊开.{0,10}(?:一笔一笔)?看")),
-    ("OB05", "禁用「先别急，这不能直接判给…」", re.compile(r"先别急(?:[，,]?\s*(?:这不能直接判给|别急着下结论))?")),
-    ("OB06", "禁用「我们要先看 X 再看 Y」路线预告", re.compile(r"(?:我们要?|要看清这件事[，,]?\s*)先看.{1,24}再看")),
+    ("OB05", "禁用「先别急，这不能直接判给…」", re.compile(r"先别急(?:[，,。！？!\s]*(?:这不能直接判给|别急着?下结论|下定论|给.{0,6}定性)|着下结论)")),
+    ("OB06", "禁用「我们要先看 X 再看 Y」路线预告", re.compile(r"(?:我们要?|要看清这件事[，,]?\s*)先看[^。！？!?\n]{1,24}再看")),
 ]
 
 PRE_TTS_MAX_CLAUSE_CHARS = 22
 _UNGROUPED_4DIGIT_RE = re.compile(r"(?<![0-9.,A-Za-z\-/:])\d{4,}(?![0-9.,])")
+_CLAUSE_SPLIT_RE = re.compile(r"(?:[。！？!?；;，、：\n]|(?<!\d),(?!\d))+")
 
 
-def lint_script_before_tts(prepared_specs: list[dict], *, max_clause_chars: int = PRE_TTS_MAX_CLAUSE_CHARS) -> list[str]:
-    """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、未加逗号的 >=4 位数字与前 30 秒黑名单。"""
+def _node_subprocess_env() -> dict[str, str]:
+    env = dict(os.environ)
+    extra = ["/opt/homebrew/bin", "/usr/local/bin"]
+    cur = env.get("PATH", "")
+    parts = [p for p in cur.split(os.pathsep) if p]
+    for p in extra:
+        if p not in parts:
+            parts.append(p)
+    env["PATH"] = os.pathsep.join(parts)
+    return env
+
+
+def _resolve_node_bin(env: dict[str, str]) -> str:
+    return shutil.which("node", path=env.get("PATH")) or "node"
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_write_text(target: Path, text: str) -> None:
+    _atomic_write_bytes(target, text.encode("utf-8"))
+
+
+def _atomic_copy_file(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _resolve_episode_profile(episode_dir: Path, explicit_profile: str | None = None) -> str:
+    if explicit_profile in ("investigation", "promo"):
+        return explicit_profile
+    topic_root = episode_dir.parent if episode_dir.name == "文案" else episode_dir
+    meta: dict = {}
+    for candidate in (
+        topic_root / "meta.json",
+        topic_root / "选题.json",
+        episode_dir / "topic-brief.json",
+        topic_root / "素材" / "asset-coverage.json",
+    ):
+        if candidate.is_file():
+            try:
+                doc = json.loads(candidate.read_text(encoding="utf-8-sig"))
+                if isinstance(doc, dict):
+                    meta.update({k: v for k, v in doc.items() if v is not None})
+            except Exception:
+                pass
+    prof = str(meta.get("profile") or "").strip().lower()
+    if prof in ("investigation", "promo"):
+        return prof
+    tier = str(meta.get("durationTier") or "").strip().upper()
+    if tier in ("T3", "T4"):
+        return "investigation"
+    has_brief = (episode_dir / "topic-brief.json").is_file() or (topic_root / "topic-brief.json").is_file()
+    if has_brief and tier != "T1":
+        return "investigation"
+    return "promo"
+
+
+def lint_script_before_tts(
+    prepared_specs: list[dict],
+    *,
+    max_clause_chars: int = PRE_TTS_MAX_CLAUSE_CHARS,
+    profile: str = "investigation",
+) -> list[str]:
+    """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、未加逗号的 >=4 位数字与调查模式前 30 秒黑名单。"""
     errors: list[str] = []
     opening_acc = ""
 
@@ -126,11 +231,11 @@ def lint_script_before_tts(prepared_specs: list[dict], *, max_clause_chars: int 
         display_text = str(spec.get("display_text") or "").strip()
         tts_text = str(spec.get("cleaned_tts") or display_text).strip()
 
-        if len(opening_acc) < 160 and i < 3:
+        if len(opening_acc) < 165:
             opening_acc += (" " if opening_acc else "") + display_text
 
-        # 1) 单条未断句分句 <= 22 字硬检（防止字幕折两行或被迫配音后返工）
-        clauses = [c.strip() for c in re.split(r"[。！？!?；;，,、：\n]+", display_text) if c.strip()]
+        # 1) 单条未断句分句 <= 22 字硬检（切句正则排除数字千分位逗号）
+        clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(display_text) if c.strip()]
         for clause in clauses:
             visual_len = len(re.sub(r"[\s“”\"'‘’《》【】（）()]", "", clause))
             if visual_len > max_clause_chars:
@@ -155,11 +260,12 @@ def lint_script_before_tts(prepared_specs: list[dict], *, max_clause_chars: int 
                 f"[{shot_id}] ≥4 位数字缺少英文千分位逗号：「{num_str}」→ 请在 tts_text 改写为「{grouped}」（防止豆包逐位读数字）"
             )
 
-    # 3) 前 30 秒 6 条开场黑名单拦截
-    for code, label, pat in PRE_TTS_OPENING_BLACKLIST:
-        m = pat.search(opening_acc)
-        if m:
-            errors.append(f"[开场 30s 黑名单 {code}] {label}（命中：「{m.group(0)}」）")
+    # 3) 前 30 秒 6 条开场黑名单拦截（仅在 investigation 模式下启用，不误拦 promo）
+    if profile == "investigation":
+        for code, label, pat in PRE_TTS_OPENING_BLACKLIST:
+            m = pat.search(opening_acc)
+            if m:
+                errors.append(f"[开场 30s 黑名单 {code}] {label}（命中：「{m.group(0)}」）")
 
     return errors
 
@@ -1112,7 +1218,19 @@ def synth_doubao_v3(
                 raise last_err
             if attempt < 2:
                 time.sleep(0.8 * (attempt + 1))
+        except urllib.error.URLError as url_err:
+            if _is_sandbox_network_error(url_err):
+                raise SandboxNetworkBlockedError(
+                    f"[SANDBOX_NETWORK_BLOCKED] 外网或 DNS 被沙盒拦截（{url_err}），请显式开启联网权限后重试"
+                ) from url_err
+            last_err = url_err
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
         except Exception as exc:
+            if _is_sandbox_network_error(exc):
+                raise SandboxNetworkBlockedError(
+                    f"[SANDBOX_NETWORK_BLOCKED] 外网或 DNS 被沙盒拦截（{exc}），请显式开启联网权限后重试"
+                ) from exc
             last_err = exc
             if attempt < 2:
                 time.sleep(0.8 * (attempt + 1))
@@ -1232,57 +1350,31 @@ def normalize_segment_pcm(pcm: bytes, target_lufs: float = SEG_TARGET_LUFS, sr: 
     return cur, before_i, cur_i, cur_tp
 
 
-def _compute_pcm_frame_levels(pcm_48k_wav: Path, fps: int, total_frames: int) -> list[float]:
-    """一次内存遍历算出旁白每帧峰值包络，供 prepare.mjs 直接复用免二次读盘"""
-    data = pcm_48k_wav.read_bytes()
-    if len(data) < 44 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-        return []
-    offset = 12
-    data_start = -1
-    data_end = -1
-    while offset + 8 <= len(data):
-        cid = data[offset:offset + 4]
-        clen = int.from_bytes(data[offset + 4:offset + 8], "little")
-        body = offset + 8
-        if cid == b"data":
-            data_start = body
-            data_end = min(len(data), body + clen)
-            break
-        offset = body + clen + (clen & 1)
-    if data_start < 0 or data_end <= data_start:
-        return []
-    samples = array.array("h")
-    samples.frombytes(data[data_start:data_end - ((data_end - data_start) % 2)])
-    if sys.byteorder != "little":
-        samples.byteswap()
-    sr = 48000
-    n = len(samples)
-    levels: list[float] = []
-    for frame in range(total_frames):
-        s0 = (frame * sr) // fps
-        s1 = min(n, ((frame + 1) * sr) // fps)
-        peak = 0
-        for i in range(s0, s1):
-            v = abs(samples[i])
-            if v > peak:
-                peak = v
-        levels.append(round(peak / 32768.0, 4))
-    return levels
-
-
 def write_pcm_to_48k_wav(pcm: bytes, wav_path: Path, sr: int = DEFAULT_SR, channels: int = 1) -> float:
     wav_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".pcm", delete=False) as tf:
         tf.write(pcm)
         raw_path = Path(tf.name)
     try:
-        run_ffmpeg(
-            "-loglevel", "error", "-y",
-            "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", str(raw_path),
-            "-af", "aresample=48000,alimiter=limit=0.794:attack=2:release=40:level=false",
-            "-ar", "48000", "-ac", str(channels), "-c:a", "pcm_s16le",
-            str(wav_path),
-        )
+        try:
+            run_ffmpeg(
+                "-loglevel", "error", "-y",
+                "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", str(raw_path),
+                "-af", "aresample=48000,alimiter=limit=0.794:attack=2:release=40:level=false",
+                "-ar", "48000", "-ac", str(channels), "-c:a", "pcm_s16le",
+                str(wav_path),
+            )
+        except RuntimeError as exc:
+            if "alimiter" not in str(exc):
+                raise
+            # 便携版 FFmpeg 可能不含 alimiter 滤镜：降级为纯 48kHz 重采样（前置已有 soft ceiling 保护）
+            run_ffmpeg(
+                "-loglevel", "error", "-y",
+                "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", str(raw_path),
+                "-af", "aresample=48000",
+                "-ar", "48000", "-ac", str(channels), "-c:a", "pcm_s16le",
+                str(wav_path),
+            )
     finally:
         raw_path.unlink(missing_ok=True)
     return len(pcm) / 2.0 / float(sr)
@@ -1481,10 +1573,12 @@ def run_connection_test(creds: dict) -> int:
 
 def load_reviewed_episode(episode_dir: Path, script_path: Path, pron_path: Path) -> dict:
     """Get the exact script and applied lexicon validated by the v2 audit gate."""
+    node_env = _node_subprocess_env()
+    node_bin = _resolve_node_bin(node_env)
     proc = subprocess.run(
-        ["node", str(PROJECT_ROOT / "hotwords.mjs"), "snapshot",
+        [node_bin, str(PROJECT_ROOT / "hotwords.mjs"), "snapshot",
          str(episode_dir), str(script_path), str(pron_path)],
-        capture_output=True, encoding="utf-8", timeout=30,
+        capture_output=True, encoding="utf-8", timeout=30, env=node_env,
     )
     try:
         result = json.loads(proc.stdout)
@@ -1513,6 +1607,7 @@ def main() -> int:
     ap.add_argument("--emit-voice-full", action="store_true", help="Also synthesize merged voice_full.wav (-14 LUFS) for listening review")
     ap.add_argument("--allow-estimated-alignment", action="store_true", help="Allow proportional char fallback when service word alignment is unavailable")
     ap.add_argument("--cache-only", action="store_true", help="Use cached PCM only; fail if missing")
+    ap.add_argument("--profile", choices=["investigation", "promo"], default=None, help="Explicit project profile for pre-TTS lint")
     ap.add_argument("--test-connection", action="store_true", help="Run minimal live TTS connectivity test")
     args = ap.parse_args()
 
@@ -1644,9 +1739,10 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "ck": ck,
         })
 
-    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字与开场黑名单
+    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字与调查模式开场黑名单
+    resolved_profile = _resolve_episode_profile(episode_dir, getattr(args, "profile", None))
     if not getattr(args, "skip_script_lint", False):
-        lint_errors = lint_script_before_tts(prepared_specs)
+        lint_errors = lint_script_before_tts(prepared_specs, profile=resolved_profile)
         if lint_errors:
             detail = "\n  - ".join(lint_errors)
             raise SystemExit(
@@ -1696,8 +1792,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         elif sh_pcm_f.is_file() and sh_al_f.is_file():
             pcm_raw = sh_pcm_f.read_bytes()
             align_events = json.loads(sh_al_f.read_text(encoding="utf-8"))
-            ep_pcm_f.write_bytes(pcm_raw)
-            ep_al_f.write_text(json.dumps(align_events, ensure_ascii=False), encoding="utf-8")
+            _atomic_write_bytes(ep_pcm_f, pcm_raw)
+            _atomic_write_text(ep_al_f, json.dumps(align_events, ensure_ascii=False))
             cache_hit = True
         elif args.cache_only:
             raise RuntimeError(f"--cache-only 模式下未命中分镜 {shot_id} 的语音缓存 ({ck})")
@@ -1731,21 +1827,20 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             wav_48k_lufs = float(wav_48k_rep["input_i"]) if math.isfinite(float(wav_48k_rep["input_i"])) else (after_lufs + trim_db)
             wav_48k_tp = float(wav_48k_rep["input_tp"]) if math.isfinite(float(wav_48k_rep["input_tp"])) else -1.25
 
-        # 写入成品级 48kHz 缓存与预计算包络，后续增量重跑毫秒级零 FFmpeg 直出
+        # 写入成品级 48kHz 缓存（原子临时文件 + os.replace，避免 8 线程同文分镜写竞争）
         _, timing_check = build_word_alignments(align_events, 0.0, seg_dur_s, spec["spoken_text"])
         if timing_check == "service_word_alignment":
             if not cache_hit:
-                ep_pcm_f.write_bytes(pcm_raw)
-                ep_al_f.write_text(json.dumps(align_events, ensure_ascii=False), encoding="utf-8")
+                _atomic_write_bytes(ep_pcm_f, pcm_raw)
+                _atomic_write_text(ep_al_f, json.dumps(align_events, ensure_ascii=False))
             try:
-                import shutil as _shutil
-                _shutil.copyfile(seg_wav_path, ep_wav48_f)
-                ep_meta_f.write_text(json.dumps({
+                _atomic_copy_file(seg_wav_path, ep_wav48_f)
+                _atomic_write_text(ep_meta_f, json.dumps({
                     "seg_dur_s": seg_dur_s,
                     "before_lufs": before_lufs,
                     "wav_48k_lufs": wav_48k_lufs,
                     "wav_48k_tp": wav_48k_tp,
-                }, ensure_ascii=False), encoding="utf-8")
+                }, ensure_ascii=False))
             except OSError:
                 pass
 
@@ -1871,6 +1966,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
     # Pre-render Audio QA checks (directly validating the delivered 48kHz per-segment WAVs)
     seg_lufs_vals = [a["loudness_after_lufs"] for a in segment_alignments if math.isfinite(a["loudness_after_lufs"])]
     lufs_spread = (max(seg_lufs_vals) - min(seg_lufs_vals)) if len(seg_lufs_vals) > 1 else 0.0
+    max_seg_lufs_dev = max((abs(v - SEG_TARGET_LUFS) for v in seg_lufs_vals), default=0.0)
     max_seg_tp = max((a["true_peak_dbtp"] for a in segment_alignments), default=-99.0)
     service_aligned_count = sum(1 for a in segment_alignments if a["timing_source"] == "service_word_alignment")
 
@@ -1884,6 +1980,12 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
                 and all(len(a["words"]) > 0 for a in segment_alignments)
                 and (args.allow_estimated_alignment or service_aligned_count == len(segments))
             ),
+        },
+        {
+            "name": "segment_target_lufs_window",
+            "expect": f"全部交付 48kHz 单段响度位于 {SEG_TARGET_LUFS:.1f} ± 1.2 LUFS",
+            "actual": f"最大偏差 {max_seg_lufs_dev:.2f} LU",
+            "pass": len(seg_lufs_vals) == len(segment_alignments) and max_seg_lufs_dev <= 1.2,
         },
         {
             "name": "segment_static_loudness_spread",
@@ -1979,13 +2081,21 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
 
     if args.shotcraft_project:
         cli = PROJECT_ROOT.parent / "narration" / "prepare.mjs"
-        subprocess.run(
-            ["node", str(cli), str(episode_dir), str(args.shotcraft_project.resolve()),
-             str(args.shotcraft_fps), str(out_dir)],
-            check=True,
-        )
+        node_env = _node_subprocess_env()
+        node_bin = _resolve_node_bin(node_env)
+        prepare_cmd = [
+            node_bin, str(cli), str(episode_dir), str(args.shotcraft_project.resolve()),
+            str(args.shotcraft_fps), str(out_dir),
+        ]
+        if args.allow_estimated_alignment:
+            prepare_cmd.append("--allow-estimated-alignment")
+        subprocess.run(prepare_cmd, check=True, env=node_env)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SandboxNetworkBlockedError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(SANDBOX_NETWORK_BLOCKED_EXIT_CODE)

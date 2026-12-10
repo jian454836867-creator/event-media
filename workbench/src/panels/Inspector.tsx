@@ -43,7 +43,10 @@ const PropControl: React.FC<{
             max={field.max}
             step={field.step ?? 1}
             onFocus={onBegin}
-            onChange={(e) => onChange(Number(e.target.value))}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              if (Number.isFinite(val)) onChange(val);
+            }}
           />
           {field.unit && <span className="unit">{field.unit}</span>}
         </span>
@@ -58,7 +61,10 @@ const PropControl: React.FC<{
             max={field.max}
             step={field.step}
             onPointerDown={onBegin}
-            onChange={(e) => onChange(Number(e.target.value))}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              if (Number.isFinite(val)) onChange(val);
+            }}
           />
           <span className="slider-val">
             {Number(value ?? field.default)}
@@ -251,9 +257,10 @@ export const Inspector: React.FC = () => {
                 min={0}
                 step={0.1}
                 onFocus={begin}
-                onChange={(e) =>
-                  updateClip(clip.id, { start: Math.max(0, Math.round(Number(e.target.value) * fps)) })
-                }
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val)) updateClip(clip.id, { start: Math.max(0, Math.round(val * fps)) });
+                }}
               />
               <span className="unit">s</span>
             </span>
@@ -266,11 +273,14 @@ export const Inspector: React.FC = () => {
                 min={2 / fps}
                 step={0.1}
                 onFocus={begin}
-                onChange={(e) =>
-                  updateClip(clip.id, {
-                    duration: Math.max(2, Math.round(Number(e.target.value) * fps)),
-                  })
-                }
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val)) {
+                    updateClip(clip.id, {
+                      duration: Math.max(2, Math.round(val * fps)),
+                    });
+                  }
+                }}
               />
               <span className="unit">s</span>
             </span>
@@ -313,11 +323,14 @@ export const Inspector: React.FC = () => {
                 min={0}
                 step={0.1}
                 onFocus={begin}
-                onChange={(e) =>
-                  updateClip(clip.id, {
-                    inOffset: Math.max(0, Math.round(Number(e.target.value) * inFps)),
-                  })
-                }
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val)) {
+                    updateClip(clip.id, {
+                      inOffset: Math.max(0, Math.round(val * inFps)),
+                    });
+                  }
+                }}
               />
               <span className="unit">s</span>
             </span>
@@ -385,7 +398,10 @@ export const Inspector: React.FC = () => {
                 value={clip.x}
                 step={2}
                 onFocus={begin}
-                onChange={(e) => updateClip(clip.id, { x: Number(e.target.value) })}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val)) updateClip(clip.id, { x: val });
+                }}
               />
               <span className="unit">px</span>
             </span>
@@ -397,7 +413,10 @@ export const Inspector: React.FC = () => {
                 value={clip.y}
                 step={2}
                 onFocus={begin}
-                onChange={(e) => updateClip(clip.id, { y: Number(e.target.value) })}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val)) updateClip(clip.id, { y: val });
+                }}
               />
               <span className="unit">px</span>
             </span>

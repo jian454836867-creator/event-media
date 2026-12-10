@@ -1,10 +1,17 @@
 import React from "react";
 import { inOffsetFps } from "../cards/types";
-import type { ClipData, TrackData } from "../types";
+import type { ClipData, SubShotRole, TrackData } from "../types";
 import { CARDS } from "../cards/registry";
 import { useStore } from "../store";
 import { cardName, tx } from "../i18n";
 import { canPlaceClip, locksOverlap, snapToLane, trackForTiming } from "../track-policy";
+
+const SUB_SHOT_ROLE_META: Record<SubShotRole, { label: string; color: string; minSec: number }> = {
+  evidence_video: { label: "证据视频", color: "#10b981", minSec: 3.5 },
+  bridge_data: { label: "过桥数据", color: "#3b82f6", minSec: 5.5 },
+  evidence_doc: { label: "原件取证", color: "#f59e0b", minSec: 8.0 },
+  mechanism_canvas: { label: "机制画布", color: "#8b5cf6", minSec: 6.0 },
+};
 
 const SNAP_PX = 6;
 
@@ -50,6 +57,7 @@ export const ClipView: React.FC<{
   const select = useStore((s) => s.select);
   const commit = useStore((s) => s.commit);
   const updateClip = useStore((s) => s.updateClip);
+  const rollSubShotBoundary = useStore((s) => s.rollSubShotBoundary);
   const moveClipToTrack = useStore((s) => s.moveClipToTrack);
   const [draft, setDraft] = React.useState<{ start: number; duration: number; offset: number } | null>(null);
 
@@ -100,10 +108,29 @@ export const ClipView: React.FC<{
     e.stopPropagation();
     select(clip.id);
     const startX = e.clientX;
+    const end = clip.start + clip.duration;
+    // 检测同母分镜相邻兄弟子镜：默认启用共享边界联动拖拽（Rolling Edit），按住 Alt 可回退单边裁切
+    const rollSibling =
+      !e.altKey && clip.parentId
+        ? track.clips.find(
+            (other) =>
+              other.id !== clip.id &&
+              other.parentId === clip.parentId &&
+              (side === "right" ? other.start === end : other.start + other.duration === clip.start),
+          ) ?? null
+        : null;
+
     let minLeft = Math.max(-clip.start, Math.ceil(-clip.inOffset / clip.speed));
     let maxRight = Infinity;
-    if (locksOverlap(track)) {
-      const end = clip.start + clip.duration;
+    if (rollSibling) {
+      const minDur = 2;
+      if (side === "right") {
+        maxRight = Math.max(0, rollSibling.duration - minDur);
+      } else {
+        const siblingMinMove = -(rollSibling.duration - minDur);
+        minLeft = Math.max(minLeft, siblingMinMove);
+      }
+    } else if (locksOverlap(track)) {
       for (const other of track.clips) {
         if (other.id === clip.id) continue;
         const otherEnd = other.start + other.duration;
@@ -116,12 +143,14 @@ export const ClipView: React.FC<{
       }
     }
     let next: Pick<ClipData, "start" | "duration" | "inOffset"> | null = null;
+    let rollDelta = 0;
     watchPointer(e.pointerId, (ev) => {
       const df = Math.round((ev.clientX - startX) / ppf);
       const minDur = Math.min(2, clip.duration);
       const delta = side === "left"
         ? Math.min(Math.max(df, minLeft), Math.max(0, clip.duration - minDur))
         : Math.min(Math.max(df, minDur - clip.duration), maxRight);
+      rollDelta = delta;
       next = side === "left"
         ? { start: clip.start + delta, duration: clip.duration - delta, inOffset: Math.max(0, clip.inOffset + delta * clip.speed) }
         : { start: clip.start, duration: clip.duration + delta, inOffset: clip.inOffset };
@@ -129,22 +158,38 @@ export const ClipView: React.FC<{
     }, (apply) => {
       setDraft(null);
       if (apply && next && (next.start !== clip.start || next.duration !== clip.duration)) {
-        commit();
-        updateClip(clip.id, next);
+        if (rollSibling && rollDelta !== 0) {
+          commit();
+          if (side === "right") rollSubShotBoundary(clip.id, rollSibling.id, rollDelta);
+          else rollSubShotBoundary(rollSibling.id, clip.id, rollDelta);
+        } else {
+          commit();
+          updateClip(clip.id, next);
+        }
       }
     });
   };
 
   const fps = useStore((s) => s.project.fps);
-  const accent = card?.accent ?? "#666";
-  const durSec = ((draft?.duration ?? clip.duration) / fps).toFixed(1);
+  const roleMeta = clip.shotRole ? SUB_SHOT_ROLE_META[clip.shotRole] : null;
+  const accent = roleMeta?.color ?? card?.accent ?? "#666";
+  const durFrames = draft?.duration ?? clip.duration;
+  const durSecNum = durFrames / fps;
+  const durSec = durSecNum.toFixed(1);
+  const isS01 = String(clip.parentId || clip.label || "").toUpperCase().startsWith("S01");
+  const underRoleMin = Boolean(roleMeta && !isS01 && durSecNum < roleMeta.minSec - 0.05);
 
   return (
     <div
       className={`clip${selected ? " selected" : ""}${draft ? " clip-draft" : ""}`}
+      title={
+        clip.parentId || roleMeta
+          ? `${clip.label ?? clip.cardId}${clip.parentId ? ` · 母分镜 ${clip.parentId}` : ""}${roleMeta ? ` · ${roleMeta.label}（护栏 ≥${roleMeta.minSec}s）` : ""} · 拖动相邻子镜交界可联动调切点`
+          : undefined
+      }
       style={{
         left: (draft?.start ?? clip.start) * ppf,
-        width: Math.max(8, (draft?.duration ?? clip.duration) * ppf),
+        width: Math.max(8, durFrames * ppf),
         transform: draft?.offset ? `translateY(${draft.offset}px)` : undefined,
         borderLeftColor: accent,
       }}
@@ -153,7 +198,9 @@ export const ClipView: React.FC<{
       <div className="clip-label">
         <span className="clip-name">{clip.label ? tx(clip.label) : card ? cardName(card) : clip.cardId}</span>
         <span className="clip-meta">
-          {durSec}s
+          {clip.parentId && <em className="badge">{clip.parentId}</em>}
+          {roleMeta && <em className="badge" style={{ background: roleMeta.color, color: "#fff" }}>{roleMeta.label}</em>}
+          <span style={underRoleMin ? { color: "#f59e0b", fontWeight: 700 } : undefined}>{durSec}s</span>
           {clip.speed !== 1 && <em className="badge">{clip.speed}×</em>}
           {clip.inOffset > 0 && <em className="badge">✂{(clip.inOffset / inOffsetFps(card, fps)).toFixed(1)}s</em>}
           {clip.opacity < 1 && <em className="badge">{Math.round(clip.opacity * 100)}%</em>}

@@ -500,7 +500,7 @@ export const SceneOpen: React.FC<SceneOpenProps> = (props) => {
                       position: 'relative',
                       display: 'inline-block',
                       opacity: t,
-                      transform: `scale(${1.6 - 0.6 * t})`,
+                      transform: `scale(${1.15 - 0.15 * t})`,
                       transformOrigin: 'center bottom',
                       filter: `blur(${(1 - t) * 6}px)`,
                     }}

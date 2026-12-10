@@ -94,7 +94,7 @@ class SourceTests(unittest.TestCase):
 
     def test_download_freezes_provenance_and_rejects_modified_files(self):
         row = {"id": "fs:123", "license": "CC0-1.0", "preview_url": "https://cdn.freesound.org/previews/0/123_5-hq.mp3"}
-        with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "detail", return_value=dict(row)), patch.object(sfx, "analyze", return_value={"codec": "mp3"}), patch.object(sfx, "request", return_value=(b"audio", row["preview_url"], "audio/mpeg")):
+        with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "require_audio_tools", return_value=("ffmpeg", "ffprobe")), patch.object(sfx, "detail", return_value=dict(row)), patch.object(sfx, "analyze", return_value={"codec": "mp3"}), patch.object(sfx, "request", return_value=(b"audio", row["preview_url"], "audio/mpeg")):
             out = Path(directory)
             record = sfx.download_one("123", out, "cc0", [])
             self.assertTrue(record["is_preview"])
@@ -106,24 +106,48 @@ class SourceTests(unittest.TestCase):
 
     def test_html_download_does_not_become_audio(self):
         row = {"id": "fs:123", "license": "CC0-1.0", "preview_url": "https://cdn.freesound.org/previews/0/123_5-hq.mp3"}
-        with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "detail", return_value=row), patch.object(sfx, "request", return_value=(b"<html>Error</html>", row["preview_url"], "text/html")):
+        with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "require_audio_tools", return_value=("ffmpeg", "ffprobe")), patch.object(sfx, "detail", return_value=row), patch.object(sfx, "request", return_value=(b"<html>Error</html>", row["preview_url"], "text/html")):
             with self.assertRaises(ValueError):
                 sfx.download_one("123", Path(directory), "cc0", [])
             self.assertFalse((Path(directory) / "fs-123.mp3").exists())
 
     def test_partial_failure_saves_success_and_returns_nonzero(self):
         record = {"id": "fs:123", "file": "fs-123.mp3", "title": "Paper", "author": "Recordist", "page_url": "https://freesound.org/s/123/", "license": "CC0-1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"}
-        def download(sid, *args):
+        def download(sid, *args, **kwargs):
             if sid == "124":
                 raise ValueError("license unavailable")
             return record
-        with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "require_audio_tools"), patch.object(sfx, "download_one", side_effect=download), redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "require_audio_tools", return_value=("ffmpeg", "ffprobe")), patch.object(sfx, "download_one", side_effect=download), redirect_stdout(io.StringIO()):
             args = argparse.Namespace(ids=["123", "124", "123"], out_dir=directory, license="cc0", workers=1)
             self.assertEqual(sfx.get(args), 1)
             manifest = json.loads((Path(directory) / sfx.MANIFEST).read_text())
             self.assertEqual(manifest["assets"], [record])
             self.assertIn(record["license_url"], (Path(directory) / sfx.CREDITS).read_text())
             self.assertFalse((Path(directory) / ".freesound-download.lock").exists())
+
+    def test_concurrent_save_to_vault_preserves_all_entries(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vault = root / "vault"
+            def save_item(idx):
+                src = root / f"fs-{idx}.mp3"
+                src.write_bytes(f"audio-{idx}".encode())
+                row = {
+                    "id": f"fs:{idx}",
+                    "file": f"fs-{idx}.mp3",
+                    "title": f"Sound {idx}",
+                    "author": "Tester",
+                    "page_url": f"https://freesound.org/s/{idx}/",
+                    "license": "CC0-1.0",
+                    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+                    "changes": [],
+                }
+                sfx.save_to_vault(vault, src, row)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(save_item, range(1, 13)))
+            assets = sfx.load_vault_assets(vault)
+            self.assertEqual({a["id"] for a in assets}, {f"fs:{i}" for i in range(1, 13)})
 
     def test_concurrent_manifest_writer_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(sfx, "require_audio_tools"):
@@ -134,7 +158,7 @@ class SourceTests(unittest.TestCase):
                 sfx.get(args)
             self.assertTrue(lock.exists())
 
-    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg/ffprobe")
+    @unittest.skipUnless(sfx.resolve_audio_tool("ffmpeg") and sfx.resolve_audio_tool("ffprobe"), "requires ffmpeg/ffprobe")
     def test_measure_delayed_stereo_burst_without_downmix_cancellation(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "burst.wav"

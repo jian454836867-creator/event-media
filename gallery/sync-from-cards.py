@@ -2,7 +2,9 @@
 """Re-sync gallery/source/*.md copies and library.json text fields from references/shots/ cards.
 
 Run from repo root after editing any card:  python3 gallery/sync-from-cards.py
+Read-only drift check (for CI / preflight): python3 gallery/sync-from-cards.py --check
 """
+import argparse
 import json
 import re
 import shutil
@@ -49,9 +51,18 @@ CATEGORIES = {
 }
 
 
-def main():
-    cards = {p.stem: p for p in SHOTS.glob('*/*.md')}
-    card_category = {p.stem: p.parent.name for p in SHOTS.glob('*/*.md')}
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        '--check',
+        action='store_true',
+        help='Read-only mode: verify gallery/source and library.json match references/shots without modifying files',
+    )
+    args = ap.parse_args(argv)
+
+    card_files = [p for p in SHOTS.glob('*/*.md') if not p.name.startswith('._')]
+    cards = {p.stem: p for p in card_files}
+    card_category = {p.stem: p.parent.name for p in card_files}
     unknown = sorted(set(card_category.values()) - set(CATEGORIES))
     if unknown:
         raise SystemExit(f'unknown category folders: {unknown} (add to CATEGORIES)')
@@ -61,18 +72,25 @@ def main():
     # sync — bump that card's updatedAt so stats.newest / sitemap lastmod move.
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
     touched = set()
+    stale_copies = []
     for old in SOURCE.glob('*.md'):
+        if old.name.startswith('._'):
+            continue
         if old.stem not in cards:
-            old.unlink()
-            print(f'removed stale copy: {old.name}')
-    for name, p in cards.items():
+            stale_copies.append(old.name)
+            if not args.check:
+                old.unlink()
+                print(f'removed stale copy: {old.name}')
+    for name, p in sorted(cards.items()):
         copy = SOURCE / p.name
         if not copy.exists() or copy.read_bytes() != p.read_bytes():
             touched.add(name)
-        shutil.copyfile(p, copy)
+        if not args.check:
+            shutil.copyfile(p, copy)
 
     # 2. refresh library.json text fields
-    lib = json.loads(LIB.read_text(encoding='utf-8'))
+    raw_lib = LIB.read_text(encoding='utf-8')
+    lib = json.loads(raw_lib)
     missing = []
     for card in lib['cards']:
         p = cards.get(card['name'])
@@ -124,7 +142,25 @@ def main():
     lib['stats']['previewCount'] = sum(1 for style in styles if style.get('media'))
     lib['stats']['mediaCount'] = lib['stats']['previewCount']
     lib['stats']['newest'] = max(card['updatedAt'] for card in lib['cards'])
-    LIB.write_text(json.dumps(lib, ensure_ascii=False) + '\n', encoding='utf-8')
+    serialized = json.dumps(lib, ensure_ascii=False) + '\n'
+
+    if args.check:
+        drifts = []
+        if stale_copies:
+            drifts.append(f'stale gallery/source copies: {sorted(stale_copies)}')
+        if touched:
+            drifts.append(f'out-of-sync gallery/source copies: {sorted(touched)}')
+        if missing:
+            drifts.append(f'orphan library.json entries (card md deleted): {missing}')
+        if serialized != raw_lib:
+            drifts.append('gallery/api/library.json differs from references/shots')
+        if drifts:
+            raise SystemExit('gallery drift detected:\n  - ' + '\n  - '.join(drifts))
+        print(f"check OK: {len(lib['cards'])} cards ({lib['stats']['styleCount']} styles, "
+              f"{lib['stats']['previewCount']} previews) in sync")
+        return
+
+    LIB.write_text(serialized, encoding='utf-8')
     print(f"synced {len(lib['cards'])} cards ({lib['stats']['styleCount']} styles, "
           f"{lib['stats']['previewCount']} previews); missing card files: {missing or 'none'}")
     if missing:

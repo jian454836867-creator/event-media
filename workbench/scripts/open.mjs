@@ -14,7 +14,7 @@
 // server（如手动 npm run dev）占着时直接报错，不会假装"刷新即可"。
 import { spawn, spawnSync } from "node:child_process";
 import {
-  existsSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync,
+  closeSync, existsSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,11 +132,15 @@ if (await alive()) {
 } else {
   const logFile = join(wb, ".dev.log");
   const fd = openSync(logFile, "a");
-  const child = spawn(process.execPath, [viteBin, "--port", String(PORT), "--strictPort"], {
-    cwd: wb, detached: true, stdio: ["ignore", fd, fd], env: toolEnv,
-  });
+  let child;
+  try {
+    child = spawn(process.execPath, [viteBin, "--port", String(PORT), "--strictPort"], {
+      cwd: wb, detached: true, stdio: ["ignore", fd, fd], env: toolEnv,
+    });
+  } finally {
+    try { closeSync(fd); } catch { /* ignore */ }
+  }
   child.unref();
-  writeFileSync(pidFile, String(child.pid));
   log(`启动 dev server（pid ${child.pid}，日志 ${logFile}）…`);
   const t0 = Date.now();
   while (!(await alive())) {
@@ -144,6 +148,7 @@ if (await alive()) {
     if (!pidAlive(child.pid)) die(`dev server 启动即退出（端口 ${PORT} 被占？），看 ${logFile}`);
     await sleep(500);
   }
+  writeFileSync(pidFile, String(child.pid));
   log(`dev server 就绪：${url}`);
 }
 

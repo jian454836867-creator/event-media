@@ -15,7 +15,9 @@ import { PROJ_LIBRARY_ID } from "./projMeta";
 
 export { projectDuration } from "./types";
 
-const STORAGE_KEY = "shotcraft-workbench-project-v1" + (PROJ_LIBRARY_ID ? `:${PROJ_LIBRARY_ID}` : "");
+export const storageKeyForFilm = (filmId?: string | null) =>
+  "shotcraft-workbench-project-v1" + (filmId ? `:${filmId}` : "");
+const STORAGE_KEY = storageKeyForFilm(PROJ_LIBRARY_ID);
 const LOCKED_FILM_KEY = "shotcraft-workbench-locked-film-v1";
 
 export const createEmptyProject = (): ProjectData => ({
@@ -64,6 +66,12 @@ const loadInitial = (): { project: ProjectData; past: ProjectData[]; imported: b
   if (storedLock && PROJ_LIBRARY_ID && storedLock === PROJ_LIBRARY_ID && saved) {
     return { project: saved, past: [], imported: false, lockedFilmId: storedLock };
   }
+  if (saved) {
+    return { project: saved, past: [], imported: false, lockedFilmId: null };
+  }
+  if (!PROJ_LIBRARY_ID) {
+    return { project: demoProject(), past: [], imported: false, lockedFilmId: null };
+  }
   return { project: createEmptyProject(), past: [], imported: false, lockedFilmId: null };
 };
 const initial = loadInitial();
@@ -89,7 +97,7 @@ export type PreviewItem =
   | null;
 
 export const isCaptionClip = (track: TrackData, clip: ClipData): boolean =>
-  track.kind === "caption" || clip.cardId.startsWith("proj:caption:") || clip.cardId === "caption-strip";
+  track.kind === "caption" || clip.cardId.startsWith("proj:caption:") || clip.cardId === "inkpress-caption";
 
 interface WorkbenchState {
   project: ProjectData;
@@ -110,6 +118,7 @@ interface WorkbenchState {
   redo: () => void;
 
   setProject: (p: ProjectData) => void;
+  setLockedFilmId: (id: string | null) => void;
   clearLockedProject: () => void;
   setFps: (fps: 30 | 60) => void;
   setLinkCaptions: (b: boolean) => void;
@@ -134,6 +143,8 @@ interface WorkbenchState {
     extra?: { props?: Record<string, unknown>; label?: string; duration?: number; audioRole?: ClipData["audioRole"] },
   ) => void;
   updateClip: (clipId: string, patch: Partial<ClipData>) => void;
+  /** 同母分镜相邻子镜共享边界联动滑移（Rolling Edit），保持母分镜总时长不变且零缝隙零重叠 */
+  rollSubShotBoundary: (leftClipId: string, rightClipId: string, deltaFrames: number) => boolean;
   updateClipProps: (clipId: string, propPatch: Record<string, unknown>) => void;
   removeClip: (clipId: string) => void;
   splitClip: (clipId: string, atFrame: number) => void;
@@ -209,6 +220,13 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   setProject: (p) => {
     get().commit();
     set({ project: restoreTrackKinds(upgradeLegacyTheme(p, MANIFEST, CARDS)), selectedClipId: null });
+  },
+  setLockedFilmId: (id) => {
+    try {
+      if (id) localStorage.setItem(LOCKED_FILM_KEY, id);
+      else localStorage.removeItem(LOCKED_FILM_KEY);
+    } catch { /* ignore */ }
+    set({ lockedFilmId: id });
   },
   clearLockedProject: () => {
     playerRef.current?.pause();
@@ -357,8 +375,13 @@ export const useStore = create<WorkbenchState>((set, get) => ({
     const hit = findClip(project, clipId);
     if (!hit) return;
     const { track, clip } = hit;
-    const next = { ...clip, ...patch };
-    if ((patch.cardId !== undefined || patch.audioRole !== undefined || patch.props !== undefined)
+    const safePatch: Partial<ClipData> = { ...patch };
+    for (const k of ["x", "y", "scale", "opacity", "speed", "inOffset"] as const) {
+      if (safePatch[k] !== undefined && !Number.isFinite(safePatch[k])) delete safePatch[k];
+    }
+    if (Object.keys(safePatch).length === 0) return;
+    const next = { ...clip, ...safePatch };
+    if ((safePatch.cardId !== undefined || safePatch.audioRole !== undefined || safePatch.props !== undefined)
       && !canPlaceClip(track, next)) return;
     const timingChanged = next.start !== clip.start || next.duration !== clip.duration;
     if (timingChanged && (!Number.isFinite(next.start) || next.start < 0
@@ -371,15 +394,15 @@ export const useStore = create<WorkbenchState>((set, get) => ({
     const shouldLink = get().linkCaptions && isCaptionClip(track, clip);
     const linkedPatch: Partial<ClipData> = {};
     if (shouldLink) {
-      if (patch.x !== undefined) linkedPatch.x = patch.x;
-      if (patch.y !== undefined) linkedPatch.y = patch.y;
-      if (patch.scale !== undefined) linkedPatch.scale = patch.scale;
-      if (patch.opacity !== undefined) linkedPatch.opacity = patch.opacity;
+      if (safePatch.x !== undefined) linkedPatch.x = safePatch.x;
+      if (safePatch.y !== undefined) linkedPatch.y = safePatch.y;
+      if (safePatch.scale !== undefined) linkedPatch.scale = safePatch.scale;
+      if (safePatch.opacity !== undefined) linkedPatch.opacity = safePatch.opacity;
     }
     const hasLinked = Object.keys(linkedPatch).length > 0;
     set({ project: mutateProject(project, (draft) => {
       const source = findClip(draft, clipId)!;
-      Object.assign(source.clip, patch);
+      Object.assign(source.clip, safePatch);
       if (placement !== track) {
         source.track.clips = source.track.clips.filter((item) => item.id !== clipId);
         placementLane(draft, track, placement).clips.push(source.clip);
@@ -394,6 +417,39 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         }
       }
     }) });
+  },
+
+  rollSubShotBoundary: (leftClipId, rightClipId, deltaFrames) => {
+    const df = Math.round(deltaFrames);
+    if (!Number.isFinite(df) || df === 0) return false;
+    const { project } = get();
+    const leftHit = findClip(project, leftClipId);
+    const rightHit = findClip(project, rightClipId);
+    if (!leftHit || !rightHit || leftHit.track.id !== rightHit.track.id) return false;
+    const left = leftHit.clip;
+    const right = rightHit.clip;
+    if (!left.parentId || left.parentId !== right.parentId) return false;
+    if (left.start + left.duration !== right.start) return false;
+    const minDur = 2;
+    const nextLeftDur = left.duration + df;
+    const nextRightDur = right.duration - df;
+    const nextRightStart = right.start + df;
+    const nextRightInOffset = right.inOffset + df * right.speed;
+    if (nextLeftDur < minDur || nextRightDur < minDur || nextRightStart < 0 || nextRightInOffset < 0) {
+      return false;
+    }
+    set({
+      project: mutateProject(project, (draft) => {
+        const l = findClip(draft, leftClipId);
+        const r = findClip(draft, rightClipId);
+        if (!l || !r) return;
+        l.clip.duration = nextLeftDur;
+        r.clip.start = nextRightStart;
+        r.clip.duration = nextRightDur;
+        r.clip.inOffset = Math.max(0, nextRightInOffset);
+      }),
+    });
+    return true;
   },
 
   updateClipProps: (clipId, propPatch) =>
@@ -459,7 +515,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
           id: rightId,
           start: left.start + local,
           duration: left.duration - local,
-          inOffset: left.inOffset + local * left.speed,
+          inOffset: left.cardId === "image-clip" ? 0 : left.inOffset + local * left.speed,
         };
         left.duration = local;
         h.track.clips.push(right);
@@ -513,7 +569,7 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const flushSave = () => {
   clearTimeout(saveTimer);
   const { lockedFilmId, project } = useStore.getState();
-  if (!lockedFilmId) return;
+  if (!lockedFilmId && project.tracks.length === 0) return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
   } catch (err) {

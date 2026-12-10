@@ -17,9 +17,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
+import { writeFileAtomic } from '../shared/fs-clean.mjs';
 
 const RESEARCH_UA = 'EventMediaV3/3.0 (Verifiable Paper Research CLI; mailto:research@local.studio)';
 const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78;
+
+export function isSandboxNetworkError(err) {
+  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'ECONNREFUSED') {
+    return true;
+  }
+  const msg = String(err?.message || err || '');
+  return /\b(?:ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ENETUNREACH)\b/i.test(msg);
+}
 
 function readHotCache(namespace, key, ttlMs) {
   try {
@@ -41,7 +52,7 @@ function writeHotCache(namespace, key, value) {
   try {
     const dir = ensureHotDir('research', namespace);
     const hash = createHash('sha1').update(String(key)).digest('hex');
-    fs.writeFileSync(path.join(dir, `${hash}.json`), JSON.stringify(value), 'utf8');
+    writeFileAtomic(path.join(dir, `${hash}.json`), JSON.stringify(value), 'utf8');
   } catch { /* non-fatal cache write */ }
 }
 
@@ -72,7 +83,8 @@ export function reconstructOpenAlexAbstract(invertedIndex) {
 }
 
 export function extractExactNumbersFromText(text) {
-  const s = String(text || '');
+  // 先剥离 ISO 日期的 -MM-DD / -MM 后缀（保留 4 位年份），防止 2026-12-07 拆出 -12 / -07 伪负数
+  const s = String(text || '').replace(/\b((?:1[5-9]|20)\d{2})-(?:0?[1-9]|1[0-2])(?:-(?:0?[1-9]|[12]\d|3[01]))?\b/g, '$1 ');
   const regex =
     /(?:\b\d+(?:\.\d+)?\s*[×x*]\s*10\^\{?-?\d+\}?|\b10\^\{?-?\d+\}?|[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|[+-]?\d+(?:\.\d+)?%?(?:\s*(?:million|billion|trillion|万亿|亿|万))?)/gi;
   const raw = s.match(regex) || [];
@@ -101,8 +113,23 @@ export function extractArxivId(input) {
 
 export function extractDoi(input) {
   const s = String(input || '').trim();
-  const m = s.match(/(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)/i);
-  return m ? m[1].replace(/[.,;)]+$/, '') : '';
+  const m = s.match(/(10\.\d{4,9}\/[-._;()/:<>A-Z0-9]+)/i);
+  if (!m) return '';
+  let doi = m[1];
+  while (doi.length > 0) {
+    const last = doi[doi.length - 1];
+    if (last === '.' || last === ',' || last === ';') {
+      doi = doi.slice(0, -1);
+    } else if (last === ')') {
+      const opens = (doi.match(/\(/g) || []).length;
+      const closes = (doi.match(/\)/g) || []).length;
+      if (closes > opens) doi = doi.slice(0, -1);
+      else break;
+    } else {
+      break;
+    }
+  }
+  return doi;
 }
 
 function extractPrimaryYear(dateStr, textStr) {
@@ -166,7 +193,8 @@ async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 12000) {
     });
     if (!res.ok) return null;
     return await res.json();
-  } catch {
+  } catch (err) {
+    if (isSandboxNetworkError(err)) throw err;
     return null;
   }
 }
@@ -304,7 +332,8 @@ export async function searchArxiv(query, limit = 8) {
         });
       }
     }
-  } catch {
+  } catch (err) {
+    if (isSandboxNetworkError(err)) throw err;
     // non-fatal
   }
   return out;
@@ -575,7 +604,9 @@ async function runCli(argv) {
   const arg1 = argv[1];
   const opt = (k, def = '') => {
     const i = argv.indexOf(`--${k}`);
-    return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
+    if (i < 0 || i + 1 >= argv.length) return def;
+    const next = argv[i + 1];
+    return next && !next.startsWith('--') ? next : def;
   };
   const limit = Math.max(1, Math.min(30, Number(opt('limit', '12')) || 12));
   const topicDir = opt('topic-dir', '');
@@ -624,10 +655,16 @@ async function runCli(argv) {
     if (sources.has('hn')) tasks.push(searchHackerNews(queryTerm, Math.min(limit, 6)));
 
     const settled = await Promise.allSettled(tasks);
+    let sandboxErr = null;
     for (const r of settled) {
       if (r.status === 'fulfilled' && Array.isArray(r.value)) {
         rawCandidates.push(...r.value);
+      } else if (r.status === 'rejected' && isSandboxNetworkError(r.reason)) {
+        sandboxErr = r.reason;
       }
+    }
+    if (rawCandidates.length === 0 && sandboxErr) {
+      throw sandboxErr;
     }
 
     const relevanceCtx = { englishQueries, rawTopic: arg1 };
@@ -670,7 +707,13 @@ async function runCli(argv) {
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   runCli(process.argv.slice(2)).catch((err) => {
-    console.error(`[paper-research] ${err instanceof Error ? err.message : String(err)}`);
+    const blocked = isSandboxNetworkError(err);
+    const msg = err instanceof Error ? err.message : String(err);
+    if (blocked) {
+      console.error(`[paper-research] [SANDBOX_NETWORK_BLOCKED] 外网/DNS 被沙盒拦截（${msg}），请显式开启联网权限后重试`);
+      process.exit(SANDBOX_NETWORK_BLOCKED_EXIT_CODE);
+    }
+    console.error(`[paper-research] ${msg}`);
     process.exit(1);
   });
 }

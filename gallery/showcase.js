@@ -76,6 +76,21 @@ const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, (character)
   '"': '&quot;',
 }[character]));
 
+function safeUrl(raw, { allowRelative = true } = {}) {
+  const value = String(raw ?? '').trim();
+  if (!value) return '';
+  if (/^\/\//.test(value)) return '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
+    try {
+      const parsed = new URL(value);
+      return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : '';
+    } catch {
+      return '';
+    }
+  }
+  return allowRelative ? value : '';
+}
+
 function resolveTheme(choice = state.theme) {
   if (choice !== 'system') return choice;
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -140,10 +155,11 @@ function isAllowedPlatformUrl(platform, urlStr) {
 // 只有用户填的是受信任的官方平台链接才可点，否则渲染成纯文本徽章（防钓鱼伪装）
 function platformHref(platform, value) {
   const v = value.trim();
-  if (/^https?:\/\//i.test(v)) return isAllowedPlatformUrl(platform, v) ? v : '';
-  if (platform === 'x') return `https://x.com/${v.replace(/^@/, '')}`;
-  if (platform === 'github') return `https://github.com/${v.replace(/^@/, '')}`;
-  if (platform === 'youtube') return `https://www.youtube.com/@${v.replace(/^@/, '')}`;
+  if (/^https?:\/\//i.test(v)) return isAllowedPlatformUrl(platform, v) ? safeUrl(v, { allowRelative: false }) : '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(v)) return '';
+  if (platform === 'x') return `https://x.com/${encodeURIComponent(v.replace(/^@/, ''))}`;
+  if (platform === 'github') return `https://github.com/${encodeURIComponent(v.replace(/^@/, ''))}`;
+  if (platform === 'youtube') return `https://www.youtube.com/@${encodeURIComponent(v.replace(/^@/, ''))}`;
   return '';
 }
 
@@ -187,12 +203,14 @@ function itemMarkup(item, index) {
     authorChip('xiaohongshu', author.xiaohongshu),
     authorChip('douyin', author.douyin),
   ].filter(Boolean).join('');
-  const posterAttr = item.poster ? ` poster="${escapeHtml(item.poster)}"` : '';
+  const videoUrl = safeUrl(item.video);
+  const posterUrl = safeUrl(item.poster);
+  const posterAttr = posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : '';
   return `
     <article class="shot-card showcase-card">
       <div class="card-media">
         <figure class="preview">
-          <video class="lazy-media" data-src="${escapeHtml(item.video)}"${posterAttr} muted loop playsinline preload="none"
+          <video class="lazy-media" data-src="${escapeHtml(videoUrl)}"${posterAttr} muted loop playsinline preload="none"
             aria-label="${escapeHtml(item.title)}" data-key="${index}"></video>
           <button class="video-expand" type="button" aria-label="${escapeHtml(text('fullscreen'))} ${escapeHtml(item.title)}"
             data-expand-key="${index}" title="${escapeHtml(text('fullscreen'))}">

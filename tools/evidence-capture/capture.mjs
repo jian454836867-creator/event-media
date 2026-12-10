@@ -11,15 +11,31 @@
  *   可选 --sync-public <dir> 同步拷贝到工程 public/evidence/
  */
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isJunkFile, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, '../..');
 
 export const VIEWPORT_CSS_WIDTH = 1440;
 export const VIEWPORT_CSS_HEIGHT = 1100;
 export const MAX_CLIP_CSS_HEIGHT = 2000;
 export const DEVICE_SCALE_FACTOR = 2;
+export const SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78;
+
+const SANDBOX_NET_ERR_RE = /(ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ECONNREFUSED|getaddrinfo)/i;
+
+export function isSandboxNetworkError(err) {
+  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'ECONNREFUSED') {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return SANDBOX_NET_ERR_RE.test(msg);
+}
 
 const BLOCKED_TITLE_RE = /(just a moment|attention required|access denied|403 forbidden|404 not found|robot or human|verify you are human|captcha|security check|please enable cookies|sign in|log in|登录|安全验证|人机验证|访问受限)/i;
 const BLOCKED_BODY_RE = /(enable javascript and cookies to continue|checking if the site connection is secure|cloudflare ray id|please verify you are a human|unusual traffic from your computer|请完成安全验证|滑动拼图|人机身份验证)/i;
@@ -40,7 +56,32 @@ export function findChromeBinary(env = process.env, home = homedir()) {
     '/usr/bin/chromium-browser',
   ];
 
-  // 优先检查 Playwright 缓存里的 headless shell（启动极快、无窗口干扰）
+  // 0. 优先探测工程自带的 Remotion chrome-headless-shell（workbench/node_modules/.remotion/chrome-headless-shell）
+  const remotionShellRoot = join(REPO_ROOT, 'workbench', 'node_modules', '.remotion', 'chrome-headless-shell');
+  if (existsSync(remotionShellRoot)) {
+    const directCandidates = [
+      join(remotionShellRoot, 'chrome-headless-shell'),
+      join(remotionShellRoot, 'mac-arm64', 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell'),
+      join(remotionShellRoot, 'mac-x64', 'chrome-headless-shell-mac-x64', 'chrome-headless-shell'),
+      join(remotionShellRoot, 'linux64', 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
+    ];
+    for (const c of directCandidates) {
+      if (existsSync(c)) return c;
+    }
+    try {
+      const stack = [remotionShellRoot];
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        for (const ent of readdirClean(cur, { withFileTypes: true })) {
+          const full = join(cur, ent.name);
+          if (ent.isFile() && ent.name === 'chrome-headless-shell') return full;
+          if (ent.isDirectory()) stack.push(full);
+        }
+      }
+    } catch { /* ignore unreadable dir */ }
+  }
+
+  // 1. 检查 Playwright 缓存里的 headless shell（启动极快、无窗口干扰）
   const cacheDirs = [
     join(home, 'Library', 'Caches', 'ms-playwright'),
     join(home, '.cache', 'ms-playwright'),
@@ -48,13 +89,13 @@ export function findChromeBinary(env = process.env, home = homedir()) {
   for (const cacheDir of cacheDirs) {
     if (!existsSync(cacheDir)) continue;
     try {
-      const entries = readdirSync(cacheDir)
+      const entries = readdirClean(cacheDir)
         .filter((n) => n.startsWith('chromium_headless_shell-') || n.startsWith('chromium-'))
         .sort()
         .reverse();
       for (const dirName of entries) {
         const sub = join(cacheDir, dirName);
-        const subEntries = readdirSync(sub);
+        const subEntries = readdirClean(sub);
         for (const inner of subEntries) {
           const candidates = [
             join(sub, inner, 'chrome-headless-shell'),
@@ -120,9 +161,25 @@ export function buildFocusKeywords(fact) {
   return out;
 }
 
-/** 判定页面是否被反爬/验证码/登录墙/404 拦截 */
-export function detectBlockedPage({ title = '', bodyText = '', statusCode = 200 } = {}) {
-  if (statusCode >= 400) return `HTTP ${statusCode}`;
+/** 判定页面是否被反爬/验证码/登录墙/404/高占比遮罩拦截（PDF 页面放行免误判为空页） */
+export function detectBlockedPage({
+  title = '',
+  bodyText = '',
+  statusCode = 200,
+  contentType = '',
+  isPdf = false,
+  url = '',
+  overlayCoverage = 0,
+} = {}) {
+  if (Number.isFinite(statusCode) && statusCode >= 400) return `HTTP ${statusCode}`;
+  const pdfDoc =
+    Boolean(isPdf) ||
+    /application\/pdf/i.test(String(contentType || '')) ||
+    /\.pdf(?:[?#]|$)/i.test(String(url || ''));
+  if (pdfDoc) return null;
+  if (Number.isFinite(overlayCoverage) && overlayCoverage > 0.4) {
+    return `弹窗/Cookie 遮罩占比过高 (${Math.round(overlayCoverage * 100)}%)`;
+  }
   const cleanTitle = String(title || '').trim();
   const cleanBody = String(bodyText || '').trim();
   if (cleanBody.length < 80) return '页面正文过短或为空';
@@ -135,8 +192,8 @@ export function detectBlockedPage({ title = '', bodyText = '', statusCode = 200 
   return null;
 }
 
-/** 根据整页高度与 focusBox 计算最佳裁剪窗口（确保 focusBox 在画幅中上部且 PNG 不过大） */
-export function computeCaptureClip(docHeight, focusBox, maxClipHeight = MAX_CLIP_CSS_HEIGHT) {
+/** 根据整页高度与 focusBox 计算最佳裁剪窗口（同时折算所有 anchorBoxes 至裁剪后 1440px CSS 坐标系） */
+export function computeCaptureClip(docHeight, focusBox, maxClipHeight = MAX_CLIP_CSS_HEIGHT, anchorBoxes = []) {
   const safeDocH = Math.max(VIEWPORT_CSS_HEIGHT, Math.round(Number(docHeight) || VIEWPORT_CSS_HEIGHT));
   const clipH = Math.min(safeDocH, maxClipHeight);
   let clipY = 0;
@@ -152,7 +209,16 @@ export function computeCaptureClip(docHeight, focusBox, maxClipHeight = MAX_CLIP
         cy: Math.round(focusBox.cy - clipY),
       }
     : null;
-  return { clipY, clipH, focusBox: adjustedBox };
+  const adjustedAnchors = Array.isArray(anchorBoxes)
+    ? anchorBoxes
+        .map((a) => ({
+          ...a,
+          y: Math.round(a.y - clipY),
+          cy: Math.round(a.cy - clipY),
+        }))
+        .filter((a) => a.y + a.h >= 0 && a.y <= clipH)
+    : [];
+  return { clipY, clipH, focusBox: adjustedBox, anchorBoxes: adjustedAnchors };
 }
 
 /** 极简 CDP WebSocket 会话（依赖 Node 22+ 原生 globalThis.WebSocket） */
@@ -161,7 +227,13 @@ class CdpClient {
     this.wsUrl = wsUrl;
     this.nextId = 1;
     this.pending = new Map();
+    this.listeners = new Map();
     this.ws = null;
+  }
+
+  on(method, handler) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(handler);
   }
 
   async connect() {
@@ -186,6 +258,10 @@ class CdpClient {
             this.pending.delete(msg.id);
             if (msg.error) rej(new Error(msg.error.message || JSON.stringify(msg.error)));
             else res(msg.result);
+          } else if (msg.method && this.listeners.has(msg.method)) {
+            for (const fn of this.listeners.get(msg.method)) {
+              try { fn(msg.params); } catch { /* ignore listener error */ }
+            }
           }
         } catch { /* ignore malformed frame */ }
       });
@@ -261,22 +337,55 @@ async function launchChrome(chromeBin) {
   return { proc, wsEndpoint, userDataDir };
 }
 
-/** 在页面内清理弹窗并查找最佳 focusBox */
-function buildInspectScript(keywords) {
+/** 在页面内清理弹窗并通过 Range.getClientRects() 测绘词/行级精确坐标与背景亮度 */
+export function buildInspectScript(keywords, anchorQueries = []) {
   return `(() => {
     const keywords = ${JSON.stringify(keywords)};
-    // 1. 隐藏常见 Cookie/登录弹窗/悬浮遮罩
+    const anchorQueries = ${JSON.stringify(anchorQueries)};
+
+    const parseRgbLuminance = (colorStr) => {
+      const m = String(colorStr || '').match(/rgba?\\((\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\)/i);
+      if (!m) return null;
+      const a = m[4] === undefined ? 1 : Number(m[4]);
+      if (a <= 0.08) return null;
+      const r = Number(m[1]) / 255;
+      const g = Number(m[2]) / 255;
+      const b = Number(m[3]) / 255;
+      return Number((0.2126 * r + 0.7152 * g + 0.0722 * b).toFixed(3));
+    };
+
+    const sampleBgLuminance = (el) => {
+      let cur = el;
+      while (cur && cur !== document.documentElement) {
+        const lum = parseRgbLuminance(getComputedStyle(cur).backgroundColor);
+        if (lum !== null) return lum;
+        cur = cur.parentElement;
+      }
+      const rootLum = parseRgbLuminance(getComputedStyle(document.documentElement).backgroundColor);
+      return rootLum !== null ? rootLum : 1.0;
+    };
+
+    // 1. 隐藏常见 Cookie/登录弹窗/悬浮遮罩，并统计未能隐藏的高占比遮罩面积
     const noiseSelectors = [
       '[id*="cookie" i]', '[class*="cookie" i]',
       '[id*="consent" i]', '[class*="consent" i]',
       '[id*="gdpr" i]', '[class*="gdpr" i]',
       '[role="dialog"]', '.modal', '.overlay',
     ];
+    let maxOverlayRatio = 0;
+    const vwArea = Math.max(1, window.innerWidth * window.innerHeight);
     for (const sel of noiseSelectors) {
       for (const el of document.querySelectorAll(sel)) {
         const st = getComputedStyle(el);
-        if ((st.position === 'fixed' || st.position === 'sticky') && el.offsetHeight < window.innerHeight * 0.65) {
-          el.style.setProperty('display', 'none', 'important');
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
+        if (st.position === 'fixed' || st.position === 'sticky') {
+          const r = el.getBoundingClientRect();
+          const ratio = (Math.max(0, r.width) * Math.max(0, r.height)) / vwArea;
+          if (el.offsetHeight < window.innerHeight * 0.65) {
+            el.style.setProperty('display', 'none', 'important');
+          } else if (ratio > maxOverlayRatio) {
+            maxOverlayRatio = ratio;
+          }
         }
       }
     }
@@ -289,26 +398,67 @@ function buildInspectScript(keywords) {
       ${VIEWPORT_CSS_HEIGHT}
     );
 
-    // 2. 沿文本节点查找最匹配的关键证据句/数字
+    // 2. 沿文本节点通过 Range.getClientRects() 精确测绘单行坐标与 anchorBoxes
     let best = null;
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
     const candidates = [];
+    const anchorHits = new Map();
+    const effectiveAnchors = (anchorQueries.length > 0 ? anchorQueries : keywords.slice(0, 6)).filter(Boolean);
     let node;
     while ((node = walker.nextNode())) {
-      const text = (node.nodeValue || '').replace(/\\s+/g, ' ').trim();
-      if (text.length < 4) continue;
+      const rawVal = node.nodeValue || '';
+      const text = rawVal.replace(/\\s+/g, ' ').trim();
+      if (text.length < 2) continue;
       const parent = node.parentElement;
       if (!parent) continue;
       const tag = parent.tagName;
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'NAV' || tag === 'FOOTER') continue;
       const st = getComputedStyle(parent);
       if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
-      const rect = parent.getBoundingClientRect();
-      if (rect.width < 40 || rect.height < 12) continue;
-      const absY = rect.top + window.scrollY;
-      // 尽量排除极顶部导航与极底部版权页脚
-      if (absY < 60) continue;
+      const parentRect = parent.getBoundingClientRect();
+      if (parentRect.width < 24 || parentRect.height < 10) continue;
+      const parentAbsY = parentRect.top + window.scrollY;
+      if (parentAbsY < 60) continue;
 
+      const lowerRaw = rawVal.toLowerCase();
+      const bgLum = sampleBgLuminance(parent);
+
+      // 2a. 精确行级 Range 测绘每个 anchorQuery
+      for (const q of effectiveAnchors) {
+        if (anchorHits.has(q)) continue;
+        const pos = lowerRaw.indexOf(String(q).toLowerCase());
+        if (pos < 0) continue;
+        try {
+          const range = document.createRange();
+          range.setStart(node, pos);
+          range.setEnd(node, Math.min(rawVal.length, pos + String(q).length));
+          const rects = Array.from(range.getClientRects()).filter((r) => r.width >= 6 && r.height >= 8);
+          const hitRect = rects[0] || range.getBoundingClientRect();
+          if (hitRect && hitRect.width >= 6 && hitRect.height >= 8) {
+            // 尽量扩展至整行宽度（左右贴齐所在段落容器），保持精确单行 y/h
+            const lineX = Math.max(0, Math.round(parentRect.left + window.scrollX));
+            const lineW = Math.max(Math.round(hitRect.width), Math.min(Math.round(parentRect.width), 1180));
+            const lineY = Math.max(0, Math.round(hitRect.top + window.scrollY));
+            const lineH = Math.max(18, Math.round(hitRect.height));
+            anchorHits.set(q, {
+              query: q,
+              matchedText: rawVal.slice(pos, pos + String(q).length).trim(),
+              x: lineX,
+              y: lineY,
+              w: lineW,
+              h: lineH,
+              cx: Math.round(lineX + lineW / 2),
+              cy: Math.round(lineY + lineH / 2),
+              wordX: Math.max(0, Math.round(hitRect.left + window.scrollX)),
+              wordW: Math.round(hitRect.width),
+              bgLuminance: bgLum,
+            });
+          }
+        } catch { /* ignore invalid range */ }
+      }
+
+      // 2b. 段落级 focusBox 评分（兼容旧版 focusBox 契约）
+      if (text.length < 4) continue;
       let score = 0;
       let matchedText = '';
       const lower = text.toLowerCase();
@@ -321,16 +471,16 @@ function buildInspectScript(keywords) {
         }
       }
       if (score > 0) {
-        // 偏好段落/摘要正文而非整页大容器
-        if (rect.height <= 260 && rect.width <= 1250) score += 25;
+        if (parentRect.height <= 260 && parentRect.width <= 1250) score += 25;
         if (tag === 'P' || tag === 'LI' || tag === 'TD' || tag === 'SPAN' || tag === 'H1' || tag === 'H2') score += 10;
         candidates.push({
           score,
           matchedText,
-          x: Math.round(rect.left + window.scrollX),
-          y: Math.round(absY),
-          w: Math.round(Math.min(rect.width, 1180)),
-          h: Math.round(Math.min(rect.height, 180)),
+          x: Math.round(parentRect.left + window.scrollX),
+          y: Math.round(parentAbsY),
+          w: Math.round(Math.min(parentRect.width, 1180)),
+          h: Math.round(Math.min(parentRect.height, 180)),
+          bgLuminance: bgLum,
         });
       }
     }
@@ -345,15 +495,22 @@ function buildInspectScript(keywords) {
         cx: Math.round(Math.max(0, top.x) + Math.max(120, top.w) / 2),
         cy: Math.round(Math.max(0, top.y) + Math.max(28, top.h) / 2),
         matchedText: top.matchedText,
+        bgLuminance: top.bgLuminance,
       };
     }
+
+    const anchorBoxes = effectiveAnchors.map((q) => anchorHits.get(q)).filter(Boolean);
 
     return {
       title,
       finalUrl: location.href,
+      contentType: document.contentType || '',
+      isPdf: document.contentType === 'application/pdf' || Boolean(document.querySelector('embed[type="application/pdf"]')),
       bodyText: bodyText.slice(0, 3000),
       docHeight,
+      overlayCoverage: Number(maxOverlayRatio.toFixed(3)),
       focusBox: best,
+      anchorBoxes,
     };
   })()`;
 }
@@ -383,6 +540,15 @@ async function captureSingleFact(browserHttpBase, fact, outDir, timeoutMs = 1800
 
     await client.send('Page.enable');
     await client.send('Network.enable');
+    let mainStatusCode = 200;
+    let mainMimeType = '';
+    client.on('Network.responseReceived', (params) => {
+      if (params?.type === 'Document' && params.response) {
+        const code = Number(params.response.status);
+        if (Number.isFinite(code) && code > 0) mainStatusCode = code;
+        if (params.response.mimeType) mainMimeType = String(params.response.mimeType);
+      }
+    });
     await client.send('Network.setUserAgentOverride', {
       userAgent:
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -395,7 +561,15 @@ async function captureSingleFact(browserHttpBase, fact, outDir, timeoutMs = 1800
       mobile: false,
     });
 
-    await client.send('Page.navigate', { url }, timeoutMs);
+    const navRes = await client.send('Page.navigate', { url }, timeoutMs);
+    if (
+      navRes?.errorText &&
+      /\b(?:ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_ACCESS_DENIED|ERR_CONNECTION_REFUSED)\b/i.test(
+        String(navRes.errorText),
+      )
+    ) {
+      throw new Error(`${navRes.errorText} at ${url}`);
+    }
     // 事件驱动等待主文档与字体就绪（替代固定死睡 3200ms），就绪后仅留 450ms 排版稳定窗口
     await client.send(
       'Runtime.evaluate',
@@ -418,27 +592,58 @@ async function captureSingleFact(browserHttpBase, fact, outDir, timeoutMs = 1800
     ).catch(() => new Promise((r) => setTimeout(r, 1200)));
 
     const keywords = buildFocusKeywords(fact);
+    const explicitAnchors = Array.isArray(fact?.anchorQueries)
+      ? fact.anchorQueries.map((s) => String(s || '').trim()).filter(Boolean)
+      : [];
     const evalRes = await client.send(
       'Runtime.evaluate',
-      { expression: buildInspectScript(keywords), returnByValue: true },
+      { expression: buildInspectScript(keywords, explicitAnchors), returnByValue: true },
       10000,
     );
     const info = evalRes?.result?.value;
+    const stalePng = join(outDir, `${fact.fact_id}.png`);
+    const purgeStalePng = () => {
+      try { if (existsSync(stalePng)) rmSync(stalePng, { force: true }); } catch { /* ignore */ }
+    };
     if (!info) {
-      return { ...baseItem, status: 'needs_manual', reason: '页面脚本评估失败' };
+      purgeStalePng();
+      return { ...baseItem, status: 'rejected', reason: '页面脚本评估失败' };
     }
 
-    const blockedReason = detectBlockedPage({ title: info.title, bodyText: info.bodyText });
+    const blockedReason = detectBlockedPage({
+      title: info.title,
+      bodyText: info.bodyText,
+      statusCode: mainStatusCode,
+      contentType: mainMimeType || info.contentType,
+      isPdf: info.isPdf,
+      url: info.finalUrl || url,
+      overlayCoverage: info.overlayCoverage,
+    });
     if (blockedReason) {
+      purgeStalePng();
       return {
         ...baseItem,
         finalUrl: info.finalUrl || url,
-        status: 'needs_manual',
+        status: 'rejected',
         reason: blockedReason,
       };
     }
+    if (explicitAnchors.length > 0 && (!Array.isArray(info.anchorBoxes) || info.anchorBoxes.length === 0)) {
+      purgeStalePng();
+      return {
+        ...baseItem,
+        finalUrl: info.finalUrl || url,
+        status: 'rejected',
+        reason: `指定的 anchorQueries 均未在页面正文命中 (${explicitAnchors.join(', ')})`,
+      };
+    }
 
-    const { clipY, clipH, focusBox } = computeCaptureClip(info.docHeight, info.focusBox);
+    const { clipY, clipH, focusBox, anchorBoxes } = computeCaptureClip(
+      info.docHeight,
+      info.focusBox,
+      MAX_CLIP_CSS_HEIGHT,
+      info.anchorBoxes || [],
+    );
     const shotRes = await client.send(
       'Page.captureScreenshot',
       {
@@ -470,8 +675,14 @@ async function captureSingleFact(browserHttpBase, fact, outDir, timeoutMs = 1800
       pixelW: VIEWPORT_CSS_WIDTH * DEVICE_SCALE_FACTOR,
       pixelH: clipH * DEVICE_SCALE_FACTOR,
       focusBox,
+      anchorBoxes,
     };
   } catch (err) {
+    if (isSandboxNetworkError(err)) {
+      const netErr = new Error(`SANDBOX_NETWORK_BLOCKED: ${err instanceof Error ? err.message : String(err)}`);
+      netErr.code = 'SANDBOX_NETWORK_BLOCKED';
+      throw netErr;
+    }
     return {
       ...baseItem,
       status: 'needs_manual',
@@ -532,8 +743,42 @@ export async function captureTopicEvidence(topicDir, options = {}) {
     };
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
   } finally {
-    try { proc.kill('SIGTERM'); } catch { /* ignore */ }
+    await new Promise((resolveExit) => {
+      if (proc.exitCode !== null || proc.killed) {
+        resolveExit();
+        return;
+      }
+      const killTimer = setTimeout(() => {
+        try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+        resolveExit();
+      }, 3000);
+      proc.once('exit', () => {
+        clearTimeout(killTimer);
+        resolveExit();
+      });
+      try { proc.kill('SIGTERM'); } catch { clearTimeout(killTimer); resolveExit(); }
+    });
     try { rmSync(userDataDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+
+  const manifestPath = join(outDir, 'manifest.json');
+  let mergedItems = items;
+  if (options.ids && options.ids.length > 0 && existsSync(manifestPath)) {
+    try {
+      const existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      const prevItems = Array.isArray(existing?.items) ? existing.items : [];
+      const updatedById = new Map(items.map((it) => [String(it.fact_id || '').toUpperCase(), it]));
+      const seenIds = new Set();
+      mergedItems = prevItems.map((prev) => {
+        const key = String(prev?.fact_id || '').toUpperCase();
+        seenIds.add(key);
+        return updatedById.has(key) ? updatedById.get(key) : prev;
+      });
+      for (const it of items) {
+        const key = String(it.fact_id || '').toUpperCase();
+        if (!seenIds.has(key)) mergedItems.push(it);
+      }
+    } catch { /* fallback to fresh items if existing manifest is corrupted */ }
   }
 
   const manifest = {
@@ -541,16 +786,16 @@ export async function captureTopicEvidence(topicDir, options = {}) {
     generated_at: new Date().toISOString(),
     viewport_css_width: VIEWPORT_CSS_WIDTH,
     device_scale_factor: DEVICE_SCALE_FACTOR,
-    captured_count: items.filter((i) => i.status === 'captured').length,
-    manual_count: items.filter((i) => i.status !== 'captured').length,
-    items,
+    captured_count: mergedItems.filter((i) => i.status === 'captured').length,
+    manual_count: mergedItems.filter((i) => i.status !== 'captured').length,
+    items: mergedItems,
   };
-  writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
   if (options.syncPublic) {
     const dest = join(resolve(options.syncPublic), 'evidence');
     mkdirSync(dest, { recursive: true });
-    cpSync(outDir, dest, { recursive: true });
+    cpSync(outDir, dest, { recursive: true, filter: (src) => !isJunkFile(src) });
   }
 
   return manifest;
@@ -567,7 +812,9 @@ if (isMain) {
   }
   const getArg = (flag) => {
     const idx = args.indexOf(flag);
-    return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : null;
+    if (idx < 0 || idx + 1 >= args.length) return null;
+    const next = args[idx + 1];
+    return next && !next.startsWith('--') ? next : null;
   };
   const limitRaw = getArg('--limit');
   const idsRaw = getArg('--ids');
@@ -584,7 +831,8 @@ if (isMain) {
       );
     })
     .catch((err) => {
+      const blocked = err?.code === 'SANDBOX_NETWORK_BLOCKED' || isSandboxNetworkError(err);
       console.error('[evidence-capture] 失败：', err instanceof Error ? err.message : String(err));
-      process.exit(1);
+      process.exit(blocked ? SANDBOX_NETWORK_BLOCKED_EXIT_CODE : 1);
     });
 }

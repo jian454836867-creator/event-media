@@ -61,15 +61,19 @@ export const TornPaperCard: React.FC<TornPaperCardProps> = ({
         })
       : 0;
 
+  const { transform: extraTransform, ...restStyle } = style ?? {};
+  const motionTransform = `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(4)}) rotate(${rotate}deg)`;
+  const transform = extraTransform ? `${motionTransform} ${extraTransform}` : motionTransform;
+
   return (
     <div
       style={{
         position: 'relative',
         opacity: p,
-        transform: `translateY(${ty.toFixed(2)}px) scale(${sc.toFixed(4)}) rotate(${rotate}deg)`,
         filter: 'drop-shadow(0 14px 28px rgba(0, 0, 0, 0.28))',
         zIndex: 30,
-        ...style,
+        ...restStyle,
+        transform,
       }}
     >
       {showTape && (
@@ -116,6 +120,7 @@ export const TornPaperCard: React.FC<TornPaperCardProps> = ({
               strokeLinecap="round"
               strokeDasharray={365}
               strokeDashoffset={(1 - underlineProgress) * 365}
+              opacity={underlineProgress > 0.005 ? 1 : 0}
             />
           </svg>
         )}

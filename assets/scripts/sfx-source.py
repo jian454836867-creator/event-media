@@ -8,7 +8,12 @@ No API key, global cache, login, or proxy configuration changes.
 import argparse
 import array
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -17,9 +22,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import unquote, urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
@@ -27,10 +34,31 @@ from urllib.request import Request, urlopen
 
 SITE = "https://freesound.org"
 MANIFEST = "audio-manifest.json"
+SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78
+
+
+def _is_sandbox_network_error(error):
+    cur = error
+    seen = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, socket.gaierror):
+            return True
+        msg = str(cur)
+        if re.search(
+            r"(?:ENOTFOUND|EAI_AGAIN|ENETUNREACH|ECONNREFUSED|nodename nor servname|Temporary failure in name resolution|Name or service not known)",
+            msg,
+            re.IGNORECASE,
+        ):
+            return True
+        cur = getattr(cur, "reason", None) or getattr(cur, "__cause__", None) or getattr(cur, "__context__", None)
+    return False
 CREDITS = "FREESOUND-CREDITS.md"
 MAX_BYTES = 32 * 1024 * 1024
 VOID = set("area base br col embed hr img input link meta param source track wbr".split())
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_VAULT = Path(os.environ.get("EVENT_MEDIA_SFX_VAULT") or (Path(__file__).resolve().parent.parent / "audio" / "sfx-vault"))
+_VAULT_THREAD_LOCK = threading.Lock()
 
 
 class Node:
@@ -222,15 +250,29 @@ def detail(sid):
     return row
 
 
+def resolve_audio_tool(name):
+    exe = f"{name}.exe" if os.name == "nt" else name
+    for candidate in (
+        REPO_ROOT / ".local-tools" / "ffmpeg-full" / exe,
+        REPO_ROOT / ".local-tools" / "bin" / exe,
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return shutil.which(name)
+
+
 def require_audio_tools():
-    if not all(shutil.which(name) for name in ("ffmpeg", "ffprobe")):
-        raise ValueError("get/analyze require ffmpeg and ffprobe on PATH")
+    ffmpeg_bin = resolve_audio_tool("ffmpeg")
+    ffprobe_bin = resolve_audio_tool("ffprobe")
+    if not (ffmpeg_bin and ffprobe_bin):
+        raise ValueError("get/analyze require ffmpeg and ffprobe (in .local-tools or on PATH)")
+    return ffmpeg_bin, ffprobe_bin
 
 
 def analyze(path):
-    require_audio_tools()
+    ffmpeg_bin, ffprobe_bin = require_audio_tools()
     path = Path(path).resolve()
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+    probe = subprocess.run([ffprobe_bin, "-v", "error", "-select_streams", "a:0", "-show_entries",
                             "stream=codec_name,sample_rate,channels:format=duration", "-of", "json", str(path)],
                            capture_output=True, text=True, check=True)
     info = json.loads(probe.stdout)
@@ -243,7 +285,7 @@ def analyze(path):
     energies, peak, squares, samples = [], 0.0, 0.0, 0
     # Preserve channels: downmixing first can hide opposite-polarity peaks.
     with tempfile.TemporaryFile() as errors:
-        with subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ar", str(rate),
+        with subprocess.Popen([ffmpeg_bin, "-v", "error", "-i", str(path), "-map", "0:a:0", "-ar", str(rate),
                                "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"],
                               stdout=subprocess.PIPE, stderr=errors) as process:
             while True:
@@ -283,7 +325,9 @@ def write_json(path, data):
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
         json.dump(data, tmp, ensure_ascii=False, indent=2, allow_nan=False)
         tmp.write("\n")
-    Path(tmp.name).replace(path)
+        tmp.flush()
+        tmp_name = tmp.name
+    os.replace(tmp_name, path)
 
 
 def emit(data, output=None):
@@ -305,11 +349,33 @@ def write_credits(out, rows):
         lines += ["~~~text", f"{row['file']} — {row['title']} by {row['author']}".replace("~", "\\~"),
                   row["page_url"], f"{row['license']}: {row['license_url']}",
                   "Edits: " + ("; ".join(row.get("changes", [])) or "None recorded; update if edited."), "~~~", ""]
-    (out / CREDITS).write_text("\n".join(lines), encoding="utf-8")
+    target = Path(out) / CREDITS
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as tmp:
+        tmp.write("\n".join(lines))
+        tmp.flush()
+        tmp_name = tmp.name
+    os.replace(tmp_name, target)
 
 
-def load_vault_assets(vault_dir):
-    manifest_path = vault_dir / MANIFEST
+@contextmanager
+def _vault_lock(vault_dir, shared=False):
+    vault_path = Path(vault_dir)
+    vault_path.mkdir(parents=True, exist_ok=True)
+    lock_file = vault_path / ".vault.lock"
+    with _VAULT_THREAD_LOCK:
+        with lock_file.open("a+", encoding="utf-8") as fh:
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _load_vault_assets_unlocked(vault_dir):
+    manifest_path = Path(vault_dir) / MANIFEST
     if not manifest_path.exists():
         return []
     try:
@@ -319,20 +385,39 @@ def load_vault_assets(vault_dir):
         return []
 
 
+def load_vault_assets(vault_dir):
+    vault_path = Path(vault_dir)
+    if not (vault_path / MANIFEST).exists():
+        return []
+    try:
+        with _vault_lock(vault_path, shared=True):
+            return _load_vault_assets_unlocked(vault_path)
+    except OSError:
+        return _load_vault_assets_unlocked(vault_path)
+
+
 def save_to_vault(vault_dir, src_file, row):
     if not vault_dir:
         return
     try:
-        vault_dir.mkdir(parents=True, exist_ok=True)
-        vault_file = vault_dir / row["file"]
-        if not vault_file.exists():
-            shutil.copy2(src_file, vault_file)
-        manifest_path = vault_dir / MANIFEST
-        assets = load_vault_assets(vault_dir)
-        clean_row = {k: v for k, v in row.items() if k != "from_vault"}
-        assets = [r for r in assets if r.get("id") != clean_row.get("id")] + [clean_row]
-        write_json(manifest_path, {"version": 1, "assets": assets})
-        write_credits(vault_dir, assets)
+        vault_path = Path(vault_dir)
+        with _vault_lock(vault_path, shared=False):
+            vault_file = vault_path / row["file"]
+            if not vault_file.exists():
+                with tempfile.NamedTemporaryFile(dir=vault_path, suffix=".tmp", delete=False) as tmp:
+                    tmp_path = Path(tmp.name)
+                try:
+                    shutil.copy2(src_file, tmp_path)
+                    os.replace(tmp_path, vault_file)
+                except BaseException:
+                    tmp_path.unlink(missing_ok=True)
+                    raise
+            manifest_path = vault_path / MANIFEST
+            assets = _load_vault_assets_unlocked(vault_path)
+            clean_row = {k: v for k, v in row.items() if k != "from_vault"}
+            assets = [r for r in assets if r.get("id") != clean_row.get("id")] + [clean_row]
+            write_json(manifest_path, {"version": 1, "assets": assets})
+            write_credits(vault_path, assets)
     except OSError:
         pass
 
@@ -486,7 +571,7 @@ def get_locked(args, ids, out):
         try:
             return {"ok": True, "asset": download_one(sid, out, args.license, existing, vault_dir=vault_dir)}
         except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
-            return {"ok": False, "id": f"fs:{sid}", "error": str(error)}
+            return {"ok": False, "id": f"fs:{sid}", "error": str(error), "sandbox_blocked": _is_sandbox_network_error(error)}
 
     results = []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
@@ -498,7 +583,11 @@ def get_locked(args, ids, out):
                 write_json(manifest_path, manifest)
                 write_credits(out, manifest["assets"])
     emit({"out_dir": str(out), "results": results})
-    return 0 if all(r["ok"] for r in results) else 1
+    if all(r["ok"] for r in results):
+        return 0
+    if any(r.get("sandbox_blocked") for r in results) and not any(r["ok"] for r in results):
+        return SANDBOX_NETWORK_BLOCKED_EXIT_CODE
+    return 1
 
 
 def main(argv=None):
@@ -543,6 +632,9 @@ def main(argv=None):
         emit(analyze(args.file), args.output)
         return 0
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
+        if _is_sandbox_network_error(error):
+            print(f"sfx-source: [SANDBOX_NETWORK_BLOCKED] {error}", file=sys.stderr)
+            return SANDBOX_NETWORK_BLOCKED_EXIT_CODE
         print(f"sfx-source: {error}", file=sys.stderr)
         return 1
 

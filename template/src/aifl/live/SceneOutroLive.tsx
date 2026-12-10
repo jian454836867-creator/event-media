@@ -380,7 +380,7 @@ export const SceneOutroLive: React.FC<SceneOutroProps> = (props) => {
                   key={i}
                   style={{
                     opacity: t,
-                    transform: `translateY(${(1 - t) * 28}px) scale(${1.35 - 0.35 * t})`,
+                    transform: `translateY(${(1 - t) * 28}px) scale(${1.14 - 0.14 * t})`,
                     filter: `blur(${(1 - t) * 8}px)`,
                     display: 'inline-block',
                     whiteSpace: 'pre',

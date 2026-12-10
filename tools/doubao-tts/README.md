@@ -20,10 +20,9 @@ voiceover: [
 
 本机配置在同目录的 `.env`（由 Git 忽略，参考 `.env.example`）。可在 `.env` 中配置语音控制台的 `DOUBAO_API_KEY`，或使用 `VOLC_TTS_APP_ID` 和 `VOLC_TTS_ACCESS_TOKEN`，可选填 `VOLC_VOICE_ID`。命令行 `--voice` 与 `--speed-pct` 可随时覆盖默认值。
 
-从项目根目录执行以下命令做连通性测试或批量配音。需要 Python 3 和 FFmpeg（脚本自动探测本机 `.local-tools/bin/ffmpeg`）。
+从项目根目录执行以下命令直接跑批量配音（常规流水线无需单独执行 `--test-connection` 探测步；首次调用直接开启联网权限即可合成并复用缓存）。需要 Python 3 和 FFmpeg（脚本自动探测本机 `.local-tools/bin/ffmpeg`）。
 
 ```sh
-python3 tools/doubao-tts/tts_doubao_engine.py --test-connection
 python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<选题编号>/文案
 ```
 

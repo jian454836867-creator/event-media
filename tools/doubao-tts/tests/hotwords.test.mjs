@@ -139,3 +139,45 @@ test('detects digit-prefixed tech terms (3D/4K) and blocks cross-segment substri
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('hotwords scan preserves cleared_terms on script edit, pronunciation-guard handles English anchor in Chinese phonetic, and Python lint respects thousands commas & profile', (t) => {
+  const { master, env, episode, run, review } = fixture(t);
+  write(master, { entries: { 单于: '蝉鱼', Claude: '克劳德' } });
+  const dir = episode('03');
+  write(path.join(dir, 'script.json'), {
+    segments: [{ id: 'S01', display_text: 'Claude Code 和 API 现场演示。', tts_text: 'Claude Code 和 API 现场演示。' }],
+  });
+  run('scan', dir);
+  const pronPath = path.join(dir, 'pronunciation.json');
+  write(pronPath, {
+    ...read(pronPath),
+    audited_by: 'human',
+    reviewed_segments: 1,
+    reviewed_segment_ids: ['S01'],
+    entries: [{ term: 'Claude Code', spoken: '克老德扣德' }],
+    cleared_terms: [{ term: 'API', reason: '直读准确' }],
+  });
+  // English master anchor in Chinese phonetic spoken string no longer fails hard on replace
+  const verified = run('verify-pronunciation', dir);
+  assert.equal(verified.ok, true);
+
+  // Edit 1 char in script.json -> rescan must preserve cleared_terms still present in script
+  const sc = read(path.join(dir, 'script.json'));
+  sc.segments[0].tts_text += '好。';
+  write(path.join(dir, 'script.json'), sc);
+  const rescanned = run('scan', dir);
+  assert.equal(rescanned.cleared_terms.length, 1);
+
+  // Python lint_script_before_tts: thousands comma not split, promo skips opening blacklist
+  const py = spawnSync('python3', ['-c', [
+    'import json, tts_doubao_engine as e',
+    'specs = [{"shot_id": "S01", "display_text": "我们测试了15,000名用户样本。先别急，这不能直接判给商家。", "cleaned_tts": "我们测试了15,000名用户样本。先别急，这不能直接判给商家。"}]',
+    'inv = e.lint_script_before_tts(specs, profile="investigation")',
+    'promo = e.lint_script_before_tts(specs, profile="promo")',
+    'print(json.dumps({"inv": inv, "promo": promo}, ensure_ascii=False))',
+  ].join('\n')], { cwd: moduleDir, env, encoding: 'utf8' });
+  assert.equal(py.status, 0, py.stderr);
+  const lintRes = JSON.parse(py.stdout);
+  assert.equal(lintRes.promo.length, 0);
+  assert.ok(lintRes.inv.some((e) => e.includes('OB05')));
+});

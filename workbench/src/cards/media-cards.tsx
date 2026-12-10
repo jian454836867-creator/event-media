@@ -274,6 +274,7 @@ export const videoClipCard: CardDef = {
   kind: "video",
   timing: "realtime",
   durationInFrames: 150,
+  durationProp: "clipDuration",
   accent: "#30d158",
   component: VideoClip as React.ComponentType<Record<string, unknown>>,
   schema: [

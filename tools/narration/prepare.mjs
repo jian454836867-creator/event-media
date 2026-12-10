@@ -21,6 +21,42 @@ function copyImmutable(source, dest, checksum) {
   }
 }
 
+function formatChapterTimecode(frame, fps = 30) {
+  const totalSec = Math.max(0, Math.floor(Number(frame || 0) / (Number(fps) || 30)));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function buildChaptersFromShots(shots, fps = 30) {
+  if (!Array.isArray(shots) || shots.length === 0) return [];
+  const chapters = [];
+  let lastKey = null;
+  for (const s of shots) {
+    const actId = String(s?.actId || '').trim();
+    const title = String(s?.chapterTitle || '').trim();
+    if (!actId && !title) continue;
+    const key = actId || title;
+    if (key === lastKey) continue;
+    lastKey = key;
+    chapters.push({
+      id: actId || `CH${String(chapters.length + 1).padStart(2, '0')}`,
+      title: title || actId,
+      from: s.from,
+      time: chapters.length === 0 ? '00:00' : formatChapterTimecode(s.from, fps),
+    });
+  }
+  return chapters;
+}
+
+export function formatChaptersTxt(chapters) {
+  if (!Array.isArray(chapters) || chapters.length === 0) return '';
+  return chapters.map((c) => `${c.time} ${c.title}`).join('\n') + '\n';
+}
+
 export function formatSrtTime(seconds) {
   const msTotal = Math.max(0, Math.round(seconds * 1000));
   const ms = msTotal % 1000;
@@ -129,7 +165,15 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
       },
     });
     // Gaps emitted before a narration segment belong to that shot.
-    shots.push({ id, from: cursor, duration: end - cursor });
+    const actId = String(segment?.actId ?? segment?.act ?? segment?.chapterId ?? '').trim();
+    const chapterTitle = String(segment?.chapterTitle ?? segment?.actTitle ?? segment?.chapter ?? '').trim();
+    shots.push({
+      id,
+      ...(actId ? { actId } : {}),
+      ...(chapterTitle ? { chapterTitle } : {}),
+      from: cursor,
+      duration: end - cursor,
+    });
     for (const caption of buildSubtitleCuesForShot({ alignment, shotId: id, fps, startFrame: from, durationFrames: duration })) {
       captions.push({ id: `narration-${id}-${caption.start_frame}`, from: caption.start_frame,
         duration: caption.end_frame - caption.start_frame, text: caption.text });
@@ -161,12 +205,14 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
   copyImmutable(path.join(path.dirname(fileURLToPath(import.meta.url)), 'workbench-adapter.ts'),
     path.join(srcDir, 'narration.workbench.ts'),
     sha256(path.join(path.dirname(fileURLToPath(import.meta.url)), 'workbench-adapter.ts')));
+  const chapters = buildChaptersFromShots(shots, fps);
   const plan = {
     fps,
     total: cursor,
     ...(report.voiceId ? { voiceId: report.voiceId } : {}),
     ...(report.speedPct !== undefined ? { speedPct: report.speedPct } : {}),
     shots,
+    ...(chapters.length > 0 ? { chapters } : {}),
     voiceover: clips.map(({ cue }) => cue),
     captions,
     estimated,
@@ -174,9 +220,18 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
   atomicWriteJson(path.join(srcDir, 'narration.generated.json'), plan);
   const srt = buildSrtFromCaptions(captions, fps);
   atomicWriteText(path.join(episodeDir, 'subtitles.srt'), srt);
+  const chaptersTxt = chapters.length >= 2 ? formatChaptersTxt(chapters) : '';
+  if (chaptersTxt) {
+    atomicWriteText(path.join(episodeDir, 'chapters.txt'), chaptersTxt);
+  }
   const ytDir = path.join(path.dirname(episodeDir), '交付包', 'YouTube');
   if (existsSync(ytDir)) {
     atomicWriteText(path.join(ytDir, 'subtitles.srt'), srt);
+    if (chaptersTxt) atomicWriteText(path.join(ytDir, 'chapters.txt'), chaptersTxt);
+  }
+  const biliDir = path.join(path.dirname(episodeDir), '交付包', 'B站');
+  if (chaptersTxt && existsSync(biliDir)) {
+    atomicWriteText(path.join(biliDir, 'chapters.txt'), chaptersTxt);
   }
   return plan;
 }
