@@ -15,6 +15,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mediaToolEnv } from '../narration/audio-assets.mjs';
+import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { writeFileAtomic } from '../shared/fs-clean.mjs';
 import { resolveMediaBin } from '../shared/media-bin.mjs';
@@ -121,9 +122,9 @@ export function probeVideoDurationSec(videoPath) {
   const r = spawnSync(
     ffprobe,
     ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', videoPath],
-    { env, encoding: 'utf8' },
+    { env, encoding: 'utf8', timeout: 15_000 },
   );
-  if (r.status !== 0) return null;
+  if (r.error || r.status !== 0) return null;
   const val = Number(String(r.stdout || '').trim());
   return Number.isFinite(val) && val > 0 ? Number(val.toFixed(2)) : null;
 }
@@ -149,9 +150,12 @@ export function normalizeBrollVideo(inputPath, outputPath, { durationSec = 5, wi
     '-movflags', '+faststart',
     outputPath,
   ];
-  const r = spawnSync(ffmpeg, args, { env, encoding: 'utf8' });
-  if (r.status !== 0 || !existsSync(outputPath)) {
-    throw new Error(`ffmpeg 标准化失败：${r.stderr || r.error?.message || 'unknown error'}`);
+  const r = spawnSync(ffmpeg, args, { env, encoding: 'utf8', timeout: 120_000 });
+  if (r.error || r.status !== 0 || !existsSync(outputPath)) {
+    const detail = r.error?.code === 'ETIMEDOUT'
+      ? `执行超时（>120s）：${inputPath}`
+      : (r.stderr || r.error?.message || 'unknown error');
+    throw new Error(`ffmpeg 标准化失败：${detail}`);
   }
   return outputPath;
 }
@@ -166,6 +170,7 @@ export async function fetchBrollClip({
   pickIndex = 0,
   envFile = DEFAULT_ENV_FILE,
   fetchImpl = fetch,
+  skipManifestWrite = false,
 }) {
   const keys = loadBrollKeys(envFile);
   if (!keys.pexelsKey && !keys.pixabayKey) {
@@ -251,8 +256,6 @@ export async function fetchBrollClip({
     copyFileSync(finalPath, join(projPublicBroll, `${safeName}.mp4`));
   }
 
-  const manifestPath = join(outDir, 'manifest.json');
-  const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { clips: [] };
   const record = {
     name: safeName,
     file: `broll/${safeName}.mp4`,
@@ -265,10 +268,44 @@ export async function fetchBrollClip({
     durationSec: actualDurationSec ?? Number(durationSec),
     downloadedAt: new Date().toISOString(),
   };
-  manifest.clips = [...(manifest.clips || []).filter((c) => c.name !== safeName), record];
-  writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  if (!skipManifestWrite) {
+    const manifestPath = join(outDir, 'manifest.json');
+    const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { clips: [] };
+    manifest.clips = [...(manifest.clips || []).filter((c) => c.name !== safeName), record];
+    writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  }
 
   return { ok: true, path: finalPath, record };
+}
+
+export async function fetchBrollPlan(topicDir, items, { concurrency = 3, envFile = DEFAULT_ENV_FILE, fetchImpl = fetch } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  const results = await mapWithConcurrency(list, concurrency, async (item) => {
+    const r = await fetchBrollClip({
+      topicDir,
+      query: item.query,
+      name: item.name,
+      durationSec: Number(item.durationSec || item.duration || 5),
+      provider: item.provider || 'auto',
+      orientation: item.orientation || 'horizontal',
+      pickIndex: Number(item.pickIndex || 0),
+      envFile,
+      fetchImpl,
+      skipManifestWrite: true,
+    });
+    return r.record;
+  });
+
+  const outDir = join(topicDir, '素材', 'broll');
+  mkdirSync(outDir, { recursive: true });
+  const manifestPath = join(outDir, 'manifest.json');
+  const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { clips: [] };
+  const byName = new Map((manifest.clips || []).map((c) => [c.name, c]));
+  for (const rec of results) byName.set(rec.name, rec);
+  manifest.clips = Array.from(byName.values());
+  writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  return results;
 }
 
 function parseArgs(argv) {
@@ -302,19 +339,8 @@ if (isMain) {
       const planPath = resolve(topicDir, String(args.plan));
       const plan = JSON.parse(readFileSync(planPath, 'utf8'));
       const items = Array.isArray(plan) ? plan : Array.isArray(plan.items) ? plan.items : [];
-      const results = [];
-      for (const item of items) {
-        const r = await fetchBrollClip({
-          topicDir,
-          query: item.query,
-          name: item.name,
-          durationSec: Number(item.durationSec || item.duration || 5),
-          provider: item.provider || 'auto',
-          orientation: item.orientation || 'horizontal',
-          pickIndex: Number(item.pickIndex || 0),
-        });
-        results.push(r.record);
-      }
+      const concurrency = Math.max(1, Number(args.concurrency) || 3);
+      const results = await fetchBrollPlan(topicDir, items, { concurrency });
       console.log(JSON.stringify({ ok: true, count: results.length, clips: results }, null, 2));
     } else {
       if (!args.query) {

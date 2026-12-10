@@ -1,0 +1,113 @@
+{
+  "maxClauseVisualChars": 22,
+  "asciiVisualWeight": 0.55,
+  "parentShotMaxDurationSec": 28.0,
+  "parentShotDurationToleranceSec": 0.05,
+  "parentShotMaxNetChars": 148,
+  "openingCheckNetChars": 195,
+  "openingBlacklist": [
+    {
+      "id": "OB01_WHAT_YOU_PAID_FOR",
+      "shortId": "OB01",
+      "label": "禁用「你付的 X 块到底买到了什么」",
+      "pattern": "那?你付的.{0,14}(?:到底|究竟)?买到了什么"
+    },
+    {
+      "id": "OB02_WHERE_EXTRA_MONEY_WENT",
+      "shortId": "OB02",
+      "label": "禁用「贵出来的钱去了哪」",
+      "pattern": "(?:贵出来|多花|多付)的钱(?:到底)?去了哪"
+    },
+    {
+      "id": "OB03_HOW_TO_CALCULATE_BILL",
+      "shortId": "OB03",
+      "label": "禁用「这笔账怎么算」",
+      "pattern": "这笔账(?:到底)?怎么算"
+    },
+    {
+      "id": "OB04_SPREAD_PUBLIC_DATA",
+      "shortId": "OB04",
+      "label": "禁用「把公开资料摊开一笔一笔看」",
+      "pattern": "(?:我们)?把公开资料摊开.{0,10}(?:一笔一笔)?看"
+    },
+    {
+      "id": "OB05_DONT_RUSH_DISCLAIMER",
+      "shortId": "OB05",
+      "label": "禁用「先别急，这不能直接判给…」",
+      "pattern": "先别急(?:[，,。！？!\\s]*(?:这不能直接判给|别急着?下结论|下定论|给.{0,6}定性)|着下结论)"
+    },
+    {
+      "id": "OB06_ROADMAP_PREVIEW",
+      "shortId": "OB06",
+      "label": "禁用「我们要先看 X 再看 Y」路线预告",
+      "pattern": "(?:我们要?|要看清这件事[，,]?\\s*)先看[^。！？!?\\n]{1,24}再看"
+    }
+  ],
+  "spokenScriptStyleRules": [
+    {
+      "id": "SP01_ZONG_ER_YAN_ZHI",
+      "label": "禁用书面词「总而言之」",
+      "pattern": "总而言之"
+    },
+    {
+      "id": "SP02_ZONG_SHANG_SUO_SHU",
+      "label": "禁用书面词「综上所述」",
+      "pattern": "综上所述"
+    },
+    {
+      "id": "SP03_ZHI_DE_ZHU_YI",
+      "label": "禁用书面词「值得注意的是」",
+      "pattern": "值得注意的是"
+    },
+    {
+      "id": "SP04_BU_KE_FOU_REN",
+      "label": "禁用书面词「不可否认」",
+      "pattern": "不可否认"
+    },
+    {
+      "id": "SP05_SHUANG_REN_JIAN",
+      "label": "禁用陈词「双刃剑」",
+      "pattern": "双刃剑"
+    },
+    {
+      "id": "SP06_FU_NENG",
+      "label": "禁用黑话「赋能」",
+      "pattern": "赋能"
+    },
+    {
+      "id": "SP07_ZHUA_SHOU",
+      "label": "禁用黑话「抓手」",
+      "pattern": "抓手"
+    },
+    {
+      "id": "SP08_BI_HUAN",
+      "label": "禁用黑话「闭环」",
+      "pattern": "闭环"
+    },
+    {
+      "id": "SP09_IN_CONTEXT_OF",
+      "label": "禁用书面句式「在……的背景下」",
+      "pattern": "在[^。！？!?\\n]{1,20}的背景下"
+    },
+    {
+      "id": "SP10_BU_JIN_RU_CI",
+      "label": "禁用书面词「不仅如此」",
+      "pattern": "不仅如此"
+    },
+    {
+      "id": "SP11_SHI_MU_YI_DAI",
+      "label": "禁用套话「让我们拭目以待」",
+      "pattern": "让我们拭目以待"
+    },
+    {
+      "id": "SP12_PAREN_ASIDE",
+      "label": "严禁在口播稿中出现括号补充说明",
+      "pattern": "[（(][^）)\\n]{1,40}[）)]"
+    },
+    {
+      "id": "SP13_UNPRONOUNCEABLE_DOTS",
+      "label": "严禁输出「。。。」等无法发音的视觉符号",
+      "pattern": "。{2,}"
+    }
+  ]
+}

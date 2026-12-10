@@ -1,12 +1,21 @@
+import { readFileSync } from 'node:fs';
+
 /**
  * 深度调查模式（Investigation Profile）与三级子分镜架构单一事实源契约与纯函数校验器
  *
  * 供以下上下游共同复用（禁止重复维护正则或阈值）：
+ *  - tools/shared/script-lint-rules.json（跨 Python / Node.js 共享口播词法与时长阈值 SSOT）
  *  - tools/topic-radar/gates.mjs（选题阶段开场黑名单拦截）
+ *  - tools/doubao-tts/tts_doubao_engine.py（阶段 1 配音前置 0 费用拦截与实测 28s 门禁）
+ *  - tools/narration/prepare.mjs（阶段 1/5 衔接 28s 硬门禁）
  *  - tools/qa/pre-deliver-qa.mjs（归档前脚本黑名单、子分镜时长护栏、素材覆盖率、纯阅读时长、克制音效校验）
  */
 
-export const VALID_PROFILES = /** @type {const} */ (['promo', 'investigation']);
+const SCRIPT_LINT_SSOT = JSON.parse(
+  readFileSync(new URL('./script-lint-rules.json', import.meta.url), 'utf8'),
+);
+
+export const VALID_PROFILES = /** @type {const} */ (['investigation']);
 
 /**
  * 四类视觉子分镜职责边界与时长硬护栏（100% 兼容 READING_BUDGET_RULES）
@@ -48,57 +57,39 @@ export const SUB_SHOT_ROLE_RULES = {
  * - 18s..28s：拆为 2–3 个子分镜（兼容单镜不拆的收束段如 12s S09，上限严格 <= 3）
  * - > 28s：必须在写 script.json 时拆成两个母分镜
  */
-export const PARENT_SHOT_MAX_DURATION_SEC = 28.0;
+export const PARENT_SHOT_MAX_DURATION_SEC = Number(SCRIPT_LINT_SSOT.parentShotMaxDurationSec ?? 28.0);
+export const PARENT_SHOT_DURATION_TOLERANCE_SEC = Number(SCRIPT_LINT_SSOT.parentShotDurationToleranceSec ?? 0.05);
+export const PARENT_SHOT_MAX_NET_CHARS = Number(SCRIPT_LINT_SSOT.parentShotMaxNetChars ?? 148);
+export const CAPTION_MAX_VISUAL_CHARS = Number(SCRIPT_LINT_SSOT.maxClauseVisualChars ?? 22);
+export const CAPTION_ASCII_WEIGHT = Number(SCRIPT_LINT_SSOT.asciiVisualWeight ?? 0.55);
 
 /**
- * 判定当前选题应激活的制作模式：
- * - 显式指定 profile 时以显式为准
- * - T3 / T4 长片或来自 topic-radar 的非 T1 选题默认激活 investigation
- * - 其余（如 T1 产品宣传片 / 短视觉展示）默认走 promo
+ * 估算单条字幕的等效中文字符宽度（CJK/全角计 1，ASCII/Latin-1 计 0.55，向上取整）
  */
-export function resolveProjectProfile({ profile, durationTier, hasTopicBrief = false } = {}) {
-  if (profile === 'investigation' || profile === 'promo') return profile;
-  const tier = String(durationTier || '').toUpperCase();
-  if (tier === 'T3' || tier === 'T4') return 'investigation';
-  if (hasTopicBrief && tier !== 'T1') return 'investigation';
-  return 'promo';
+export function measureCaptionVisualChars(text) {
+  let units = 0;
+  for (const ch of String(text || '').trim()) {
+    units += /[\u0000-\u00ff]/.test(ch) ? CAPTION_ASCII_WEIGHT : 1;
+  }
+  return Math.ceil(units - 1e-9);
 }
 
 /**
- * 前 30 秒 6 条句式黑名单（单一事实源）
+ * 判定当前选题应激活的制作模式：
+ * 本仓库已彻底单轨化，T1–T4 全档位统一激活 investigation 深度调查与科普口播硬门禁。
  */
-export const OPENING_BLACKLIST_RULES = [
-  {
-    id: 'OB01_WHAT_YOU_PAID_FOR',
-    label: '禁用「你付的 X 块到底买到了什么」',
-    pattern: /那?你付的.{0,14}(?:到底|究竟)?买到了什么/,
-  },
-  {
-    id: 'OB02_WHERE_EXTRA_MONEY_WENT',
-    label: '禁用「贵出来的钱去了哪」',
-    pattern: /(?:贵出来|多花|多付)的钱(?:到底)?去了哪/,
-  },
-  {
-    id: 'OB03_HOW_TO_CALCULATE_BILL',
-    label: '禁用「这笔账怎么算」',
-    pattern: /这笔账(?:到底)?怎么算/,
-  },
-  {
-    id: 'OB04_SPREAD_PUBLIC_DATA',
-    label: '禁用「把公开资料摊开一笔一笔看」',
-    pattern: /(?:我们)?把公开资料摊开.{0,10}(?:一笔一笔)?看/,
-  },
-  {
-    id: 'OB05_DONT_RUSH_DISCLAIMER',
-    label: '禁用「先别急，这不能直接判给…」',
-    pattern: /先别急(?:[，,。！？!\s]*(?:这不能直接判给|别急着?下结论|下定论|给.{0,6}定性)|着下结论)/,
-  },
-  {
-    id: 'OB06_ROADMAP_PREVIEW',
-    label: '禁用「我们要先看 X 再看 Y」路线预告',
-    pattern: /(?:我们要?|要看清这件事[，,]?\s*)先看[^。！？!?\n]{1,24}再看/,
-  },
-];
+export function resolveProjectProfile() {
+  return 'investigation';
+}
+
+/**
+ * 前 30 秒 6 条句式黑名单（单一事实源，加载自 script-lint-rules.json）
+ */
+export const OPENING_BLACKLIST_RULES = SCRIPT_LINT_SSOT.openingBlacklist.map((r) => ({
+  id: r.id,
+  label: r.label,
+  pattern: new RegExp(r.pattern),
+}));
 
 export const OPENING_BLACKLIST_PATTERNS = OPENING_BLACKLIST_RULES.map((r) => r.pattern);
 
@@ -148,27 +139,27 @@ export const MAX_CONSECUTIVE_TEMPLATE_SHOTS = 2;
 
 export const AI_CONCEPT_DISCLAIMER_KEYWORD = 'AI 概念示意，非涉事实物';
 
-/** T1–T4 档位专属子分镜编排约束策略 */
+/** T1–T4 2.0 档位专属子分镜编排约束策略 */
 export const TIER_SUBSHOT_POLICIES = Object.freeze({
   T1: {
     maxSubsPerParent: 2,
     maxEvidenceDocs: 1,
-    recommendedParentRange: [4, 5],
-    recommendedSubShotRange: [6, 8],
+    recommendedParentRange: [4, 6],
+    recommendedSubShotRange: [6, 10],
     requireChapters: false,
   },
   T2: {
     maxSubsPerParent: 3,
     maxEvidenceDocs: Infinity,
-    recommendedParentRange: [8, 12],
-    recommendedSubShotRange: [16, 24],
+    recommendedParentRange: [7, 12],
+    recommendedSubShotRange: [14, 24],
     requireChapters: false,
   },
   T3: {
     maxSubsPerParent: 3,
     maxEvidenceDocs: Infinity,
     recommendedParentRange: [14, 22],
-    recommendedSubShotRange: [32, 50],
+    recommendedSubShotRange: [30, 50],
     requireChapters: false,
   },
   T4: {
@@ -177,12 +168,25 @@ export const TIER_SUBSHOT_POLICIES = Object.freeze({
     recommendedParentRange: [25, 40],
     recommendedSubShotRange: [60, 90],
     requireChapters: true,
+    chapterCountRange: [3, 5],
   },
 });
 
+/**
+ * 统一解析分镜台账条目的母分镜归属 ID：
+ * 优先读取显式 `parentShotId` / `parentId`；若均未填且 `id` 呈子分镜命名（如 `S04-A` / `S04_B`），自动提取母镜前缀 `S04`。
+ */
+export function resolveSegmentParentId(seg) {
+  const explicit = String(seg?.parentShotId || seg?.parentId || '').trim();
+  if (explicit) return explicit;
+  const sid = String(seg?.id || '').trim();
+  const m = sid.match(/^(S\d{2,})[-_][A-Z0-9]+$/i);
+  return m ? m[1].toUpperCase() : '';
+}
+
 function isOpeningShot(seg, index) {
   const id = String(seg?.id || '').toUpperCase();
-  const pid = String(seg?.parentShotId || '').toUpperCase();
+  const pid = resolveSegmentParentId(seg).toUpperCase();
   return index === 0 || id === 'S01' || id.startsWith('S01-') || id.startsWith('S01_') || pid === 'S01' || seg?.role === 'action_hook';
 }
 
@@ -256,13 +260,9 @@ export function validateAssetCoverage(coverage, { profile = 'investigation', dur
   const segments = Array.isArray(coverage?.segments) ? coverage.segments : [];
 
   if (segments.length === 0) {
-    if (profile === 'investigation') {
-      blockers.push('asset-coverage.json 缺少非空 segments 列表');
-    } else {
-      warnings.push('asset-coverage.json 缺少 segments 列表');
-    }
+    blockers.push('asset-coverage.json 缺少非空 segments 列表');
     return {
-      ok: blockers.length === 0,
+      ok: false,
       realMotionSec: 0,
       totalDurationSec: 0,
       realMotionRatio: 0,
@@ -305,11 +305,15 @@ export function validateAssetCoverage(coverage, { profile = 'investigation', dur
       continue;
     }
 
-    // 子分镜角色时长护栏与边界校验
+    // 子分镜角色时长护栏与边界校验（仅对显式子分镜命名且漏填 shotRole 的条目输出 warning，保持未拆母镜与历史台账 100% 兼容）
     if (shotRole) {
       const roleRes = validateSubShotRole(seg, i);
       blockers.push(...roleRes.blockers);
       warnings.push(...roleRes.warnings);
+    } else if (/^S\d{2,}[-_][A-Z0-9]+$/i.test(segId)) {
+      warnings.push(
+        `${segId}：呈子分镜命名但未声明 shotRole（建议补填 evidence_video / bridge_data / evidence_doc / mechanism_canvas）`,
+      );
     }
 
     // 相邻两张静态原件（evidence_doc）硬间隔 >= 25s 校验
@@ -325,17 +329,17 @@ export function validateAssetCoverage(coverage, { profile = 'investigation', dur
       lastEvidenceDoc = { id: segId, endSec: segEndSec };
     }
 
-    // 统计母分镜拆分数量铁律（仅当显式声明了 parentShotId 时汇总该母分镜）
-    if (seg.parentShotId) {
-      const pid = String(seg.parentShotId).trim();
-      const prev = parentGroups.get(pid) || { totalSec: 0, subIds: [] };
+    // 统计母分镜拆分数量铁律（兼容 parentShotId / parentId 与 S04-A 子镜命名）
+    const resolvedParentId = resolveSegmentParentId(seg);
+    if (resolvedParentId) {
+      const prev = parentGroups.get(resolvedParentId) || { totalSec: 0, subIds: [] };
       prev.totalSec += dur;
       prev.subIds.push(segId);
-      parentGroups.set(pid, prev);
+      parentGroups.set(resolvedParentId, prev);
     }
 
     // 制度 1：开场首镜必须使用抓眼球的真实视频，且严禁图转 MP4
-    if (i === 0 && profile === 'investigation') {
+    if (i === 0) {
       if (seg.fromImage || seg.isImageToMp4) {
         blockers.push(`${segId}：开场首镜严禁使用图片转 MP4（fromImage/isImageToMp4）`);
       } else if (!VIDEO_TRANSITION_TYPES.has(visualType)) {
@@ -372,12 +376,12 @@ export function validateAssetCoverage(coverage, { profile = 'investigation', dur
     );
     if (visualType === 'real_footage' && !seg.fromImage && !seg.isImageToMp4) {
       realFootageCount += 1;
-      if (profile === 'investigation' && !hasProvenance) {
+      if (!hasProvenance) {
         blockers.push(`${segId}：真实查证视频必须留痕（请在 asset-coverage.json 登记 sourceUrl / sourceNote / provenance）`);
       }
     } else if (visualType === 'ai_video' || visualType === 'stock_broll' || visualType === 'pexels_bridge') {
       fallbackVideoCount += 1;
-      if (profile === 'investigation' && !hasProvenance) {
+      if (!hasProvenance) {
         blockers.push(`${segId}：${visualType} 必须留痕（需登记 sourceUrl / manifestRef 或生成 prompt 与 fallbackReason）`);
       }
     }
@@ -417,7 +421,7 @@ export function validateAssetCoverage(coverage, { profile = 'investigation', dur
   const tierPolicy = TIER_SUBSHOT_POLICIES[tier] || null;
   const maxSubsAllowed = tierPolicy?.maxSubsPerParent ?? 3;
   const evidenceDocCount = segments.filter((s) => String(s?.shotRole || '').trim() === 'evidence_doc').length;
-  const hasSubShotMeta = segments.some((s) => Boolean(s?.shotRole || s?.parentShotId));
+  const hasSubShotMeta = segments.some((s) => Boolean(s?.shotRole || resolveSegmentParentId(s)));
 
   for (const [pid, info] of parentGroups.entries()) {
     const count = info.subIds.length;
@@ -463,12 +467,12 @@ export function validateAssetCoverage(coverage, { profile = 'investigation', dur
   }
 
   const realMotionRatio = totalDurationSec > 0 ? realMotionSec / totalDurationSec : 0;
-  const isLongForm = profile === 'investigation' && (tier === 'T3' || tier === 'T4' || totalDurationSec >= 180);
+  const isLongForm = tier === 'T3' || tier === 'T4' || totalDurationSec >= 180;
 
   const hasRealSearchLog =
     (Array.isArray(coverage?.realVideoSearchLog) && coverage.realVideoSearchLog.length > 0) ||
     Boolean(String(coverage?.realVideoSearchNote || '').trim());
-  if (profile === 'investigation' && realFootageCount === 0 && fallbackVideoCount > 0 && !hasRealSearchLog) {
+  if (realFootageCount === 0 && fallbackVideoCount > 0 && !hasRealSearchLog) {
     blockers.push(
       '必须先搜索真实查证视频并留痕：当前全片无 real_footage 且缺少 realVideoSearchLog 查证检索留痕（不得跳过真实素材直接全用生成视频或免费素材库）',
     );
@@ -648,21 +652,11 @@ export function validateInvestigationSfx(assets = [], { profile = 'investigation
   return { ok: blockers.length === 0, checked: assets.length, blockers, warnings };
 }
 
-export const SPOKEN_SCRIPT_STYLE_RULES = [
-  { id: 'SP01_ZONG_ER_YAN_ZHI', label: '禁用书面词「总而言之」', pattern: /总而言之/ },
-  { id: 'SP02_ZONG_SHANG_SUO_SHU', label: '禁用书面词「综上所述」', pattern: /综上所述/ },
-  { id: 'SP03_ZHI_DE_ZHU_YI', label: '禁用书面词「值得注意的是」', pattern: /值得注意的是/ },
-  { id: 'SP04_BU_KE_FOU_REN', label: '禁用书面词「不可否认」', pattern: /不可否认/ },
-  { id: 'SP05_SHUANG_REN_JIAN', label: '禁用陈词「双刃剑」', pattern: /双刃剑/ },
-  { id: 'SP06_FU_NENG', label: '禁用黑话「赋能」', pattern: /赋能/ },
-  { id: 'SP07_ZHUA_SHOU', label: '禁用黑话「抓手」', pattern: /抓手/ },
-  { id: 'SP08_BI_HUAN', label: '禁用黑话「闭环」', pattern: /闭环/ },
-  { id: 'SP09_IN_CONTEXT_OF', label: '禁用书面句式「在……的背景下」', pattern: /在[^。！？!?\n]{1,20}的背景下/ },
-  { id: 'SP10_BU_JIN_RU_CI', label: '禁用书面词「不仅如此」', pattern: /不仅如此/ },
-  { id: 'SP11_SHI_MU_YI_DAI', label: '禁用套话「让我们拭目以待」', pattern: /让我们拭目以待/ },
-  { id: 'SP12_PAREN_ASIDE', label: '严禁在口播稿中出现括号补充说明', pattern: /[（(][^）)\n]{1,40}[）)]/ },
-  { id: 'SP13_UNPRONOUNCEABLE_DOTS', label: '严禁输出「。。。」等无法发音的视觉符号', pattern: /。{2,}/ },
-];
+export const SPOKEN_SCRIPT_STYLE_RULES = SCRIPT_LINT_SSOT.spokenScriptStyleRules.map((r) => ({
+  id: r.id,
+  label: r.label,
+  pattern: new RegExp(r.pattern),
+}));
 
 export function checkSpokenScriptStyle(text) {
   const clean = String(text || '').trim();

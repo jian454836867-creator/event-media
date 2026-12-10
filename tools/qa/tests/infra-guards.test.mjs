@@ -17,8 +17,13 @@ import { buildChaptersFromNarration } from '../../../workbench/scripts/cover-pac
 import { buildChaptersFromShots, formatChaptersTxt } from '../../narration/prepare.mjs';
 import {
   checkAudioQaReport,
+  checkLockedEvidencePreserved,
   checkSubShotDurationSync,
+  checkTopicRootStructure,
   extractReferencedVisualAssets,
+  findEvidenceVideoViolationsInCode,
+  measureCaptionVisualChars,
+  runPreDeliverQa,
   scanSourceCreditOverflows,
 } from '../pre-deliver-qa.mjs';
 import {
@@ -230,6 +235,107 @@ test('sync-bridge: refuses to overwrite projectId when cwd is on /Volumes/', () 
     assert.equal(res.skippedExternalProjectId, true);
     const saved = JSON.parse(fs.readFileSync(bridgeFile, 'utf8'));
     assert.equal(saved.projectId, 'internal-ssd-id');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('pre-deliver-qa: missing audio_qa_report blocks investigation, visual caption width, and stray root dir warning', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-p0-p2-'));
+  try {
+    // 1) 启用口播但缺少 audio_qa_report.json 在调查模式必须阻断
+    const blockers = [];
+    const warnings = [];
+    const missQa = checkAudioQaReport(tmp, blockers, warnings, { requireReport: true, profile: 'investigation' });
+    assert.equal(missQa.present, false);
+    assert.equal(missQa.ok, false);
+    assert.equal(blockers.length, 1);
+    assert.match(blockers[0], /audio_qa_report\.json/);
+
+    // 2) 中英数字混排字幕按视觉等效汉字宽估算（不误杀合理混排，拦截真实超宽）
+    assert.ok(measureCaptionVisualChars('抽检 3,464 款产品中 1,054 款不合格') <= 22);
+    assert.ok(measureCaptionVisualChars('这是一条明显超过二十二个汉字长度限制的纯中文长字幕测试') > 22);
+
+    // 3) 选题根目录白名单检查：检出散落的 YouTube/ 等非标准目录
+    fs.mkdirSync(path.join(tmp, '文案'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'YouTube'), { recursive: true });
+    const rootWarnings = [];
+    const struct = checkTopicRootStructure(tmp, rootWarnings);
+    assert.deepEqual(struct.strayDirs, ['YouTube']);
+    assert.equal(rootWarnings.length, 1);
+
+    // 4) 立项固化证据防丢失门禁：locked-evidence.json URL 丢失即阻断
+    fs.writeFileSync(
+      path.join(tmp, '文案', 'locked-evidence.json'),
+      JSON.stringify({ facts: [{ fact_id: 'F01', url: 'https://example.org/must-keep' }] }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, '文案', 'research-dossier.json'),
+      JSON.stringify({ facts: [{ fact_id: 'F01', url: 'https://example.org/other' }] }),
+      'utf8',
+    );
+    const lockBlockers = [];
+    const lockRes = checkLockedEvidencePreserved(tmp, lockBlockers);
+    assert.equal(lockRes.ok, false);
+    assert.equal(lockRes.missingUrls.length, 1);
+    assert.equal(lockBlockers.length, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('pre-deliver-qa: missing publish package blocks investigation, component-scoped evidence_video check avoids sibling false positives, and public/narration audio_qa_report path works', () => {
+  // 1) 同文件合并导出 Shot01A (PureEvidenceVideo) + Shot01B (LoopingBgVideo + DigitRoll) 不误杀
+  const siblingClean = `
+    import { PureEvidenceVideo } from './lib/PureEvidenceVideo';
+    import { LoopingBgVideo } from './lib/LoopingBgVideo';
+    import { DigitRoll } from './lib/DigitRoll';
+    export const Shot01A = () => (
+      <PureEvidenceVideo src="media/raw.mp4" source="现场" duration={150} />
+    );
+    export const Shot01B = () => (
+      <LoopingBgVideo src="broll/bg.mp4" clipDurationInFrames={120} durationInFrames={200}>
+        <DigitRoll value={821} />
+      </LoopingBgVideo>
+    );
+  `;
+  assert.deepEqual(findEvidenceVideoViolationsInCode(siblingClean), []);
+
+  // 但若 PureEvidenceVideo 所在组件体内部违规叠加 DigitRoll，必须精准拦截
+  const siblingDirty = `
+    export const Shot01A = () => (
+      <>
+        <PureEvidenceVideo src="media/raw.mp4" source="现场" duration={150} />
+        <DigitRoll value={821} />
+      </>
+    );
+    export const Shot01B = () => <div />;
+  `;
+  assert.deepEqual(findEvidenceVideoViolationsInCode(siblingDirty), ['DigitRoll']);
+
+  // 2) 缺失 交付包/package.json 在调查模式必须阻断，且 工程/public/narration/audio_qa_report.json 可被识别
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-pkg-nar-'));
+  try {
+    fs.mkdirSync(path.join(tmp, '文案'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, '素材'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, '工程', 'src'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, '工程', 'public', 'narration'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, '选题.json'), JSON.stringify({ durationTier: 'T2' }));
+    fs.writeFileSync(
+      path.join(tmp, '工程', 'public', 'narration', 'audio_qa_report.json'),
+      JSON.stringify({ verdict: 'PASS', passed: true, segment_count: 1 }),
+    );
+    const narBlockers = [];
+    const narWarnings = [];
+    const audioRes = checkAudioQaReport(tmp, narBlockers, narWarnings, { requireReport: true, profile: 'investigation' });
+    assert.equal(audioRes.present, true);
+    assert.equal(audioRes.ok, true);
+
+    const qa = runPreDeliverQa(tmp);
+    assert.equal(qa.checks.publishPackage.present, false);
+    assert.equal(qa.checks.publishPackage.ok, false);
+    assert.ok(qa.blockers.some((b) => b.includes('缺少 8 平台交付包 交付包/package.json')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

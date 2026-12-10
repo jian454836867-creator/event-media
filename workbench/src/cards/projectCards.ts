@@ -36,6 +36,9 @@ const build = (m: WorkbenchManifest | null) => {
       const name =
         units.find((u) => u.cardName)?.cardName ??
         (units.length > 1 ? `${KIND_LABEL[kind]} · ${componentName(first.component)}` : (first.label ?? first.id));
+      const inferredDurationProp =
+        units.find((u) => u.durationProp)?.durationProp ??
+        (kind === "shot" && units.some((u) => typeof u.props?.duration === "number") ? "duration" : undefined);
       cards.push({
         id,
         name,
@@ -49,7 +52,7 @@ const build = (m: WorkbenchManifest | null) => {
         component: first.component,
         themeKey: first.themeKey,
         schema: first.schema ?? [],
-        durationProp: first.durationProp,
+        durationProp: inferredDurationProp,
         accent: first.accent ?? KIND_ACCENT[kind],
       });
     }

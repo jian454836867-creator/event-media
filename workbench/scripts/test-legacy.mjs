@@ -315,3 +315,103 @@ test("rollSubShotBoundary atomically slides shared boundary within same parent s
   // 跨母分镜（S04 vs S05）必须拒绝联动
   assert.equal(store.rollSubShotBoundary("c_b", "c_c", 15), false);
 });
+
+test("rollSubShotBoundary supports bidirectional left/right rolling on imported scene sub-shots without polluting undo stack", () => {
+  const store = useStore.getState();
+  store.setProject({
+    ...store.project,
+    tracks: [
+      {
+        id: "t_scene",
+        kind: "shot",
+        name: "镜头",
+        clips: [
+          { id: "sub_a", cardId: "proj:shot:S04A", parentId: "S04", shotRole: "evidence_video", start: 0, duration: 150, inOffset: 0, speed: 1, opacity: 1, scale: 1, x: 0, y: 0, props: {} },
+          { id: "sub_b", cardId: "proj:shot:S04B", parentId: "S04", shotRole: "bridge_data", start: 150, duration: 270, inOffset: 0, speed: 1, opacity: 1, scale: 1, x: 0, y: 0, props: {} },
+          { id: "sub_c", cardId: "proj:shot:S05A", parentId: "S05", shotRole: "evidence_doc", start: 420, duration: 240, inOffset: 0, speed: 1, opacity: 1, scale: 1, x: 0, y: 0, props: {} },
+        ],
+      },
+    ],
+  });
+  const pastBefore = useStore.getState().past.length;
+  // 左移（deltaFrames = -15）：导入态 inOffset=0 必须成功且不锁死
+  assert.equal(store.rollSubShotBoundary("sub_a", "sub_b", -15), true);
+  let [a, b] = useStore.getState().project.tracks[0].clips;
+  assert.equal(a.duration, 135);
+  assert.equal(b.start, 135);
+  assert.equal(b.duration, 285);
+  assert.equal(b.inOffset, -15);
+  assert.equal(a.duration + b.duration, 420);
+  assert.equal(useStore.getState().past.length, pastBefore + 1);
+
+  // 右移（deltaFrames = +15）：恢复切点且母分镜总长恒定
+  assert.equal(store.rollSubShotBoundary("sub_a", "sub_b", 15), true);
+  [a, b] = useStore.getState().project.tracks[0].clips;
+  assert.equal(a.duration, 150);
+  assert.equal(b.start, 150);
+  assert.equal(b.duration, 270);
+  assert.equal(b.inOffset, 0);
+  assert.equal(a.duration + b.duration, 420);
+
+  // 失败的联动（跨母分镜）绝不污染 past 撤销栈
+  const pastBeforeFail = useStore.getState().past.length;
+  assert.equal(store.rollSubShotBoundary("sub_b", "sub_c", -15), false);
+  assert.equal(useStore.getState().past.length, pastBeforeFail);
+});
+
+test("manifestKey changes when sub-shot shotRole, parentId, or actId changes", () => {
+  const { manifestKey } = load(path.join(wb, "src/cards/manifest.ts"));
+  const Dummy = () => null;
+  const make = (unitPatch) => ({
+    name: "TestFilm",
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    total: 300,
+    shots: [
+      { id: "S01-A", from: 0, duration: 150, component: Dummy, props: {}, ...unitPatch },
+    ],
+  });
+  const baseKey = manifestKey(make({ parentId: "S01", shotRole: "evidence_video", actId: "A1" }));
+  assert.notEqual(manifestKey(make({ parentId: "S01", shotRole: "bridge_data", actId: "A1" })), baseKey);
+  assert.notEqual(manifestKey(make({ parentId: "S02", shotRole: "evidence_video", actId: "A1" })), baseKey);
+  assert.notEqual(manifestKey(make({ parentId: "S01", shotRole: "evidence_video", actId: "A2" })), baseKey);
+});
+
+test("same-component sub-shots keep groupUnits dedup while preserving independent ClipData.sourceDuration", () => {
+  const { groupUnits } = load(path.join(wb, "src/cards/manifest.ts"));
+  const SharedComp = () => null;
+  const manifestObj = {
+    name: "SharedCompFilm",
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    total: 390,
+    shots: [
+      { id: "S04-A", parentId: "S04", shotRole: "evidence_video", from: 0, duration: 120, component: SharedComp, props: { src: "a.mp4" } },
+      { id: "S04-B", parentId: "S04", shotRole: "evidence_video", from: 120, duration: 270, component: SharedComp, props: { src: "b.mp4" } },
+    ],
+  };
+  const grouped = groupUnits(manifestObj);
+  const idA = grouped.get(manifestObj.shots[0]);
+  const idB = grouped.get(manifestObj.shots[1]);
+  // 严格保留 groupUnits 同组件去重为单张卡
+  assert.equal(idA, idB);
+
+  const projectImport = load(path.join(wb, "src/projectImport.ts"));
+  // 通过 projectImport 内部 buildProjectFromManifest 验证导入出的 sourceDuration 各自独立
+  const projectCardsMod = load(path.join(wb, "src/cards/projectCards.ts"));
+  const origCardIdOfUnit = projectCardsMod.cardIdOfUnit;
+  projectCardsMod.cardIdOfUnit = (u) => grouped.get(u);
+  try {
+    const imported = projectImport.buildProjectFromManifest(manifestObj);
+    const shotTrack = imported.tracks.find((tr) => tr.kind === "shot");
+    assert.ok(shotTrack);
+    assert.equal(shotTrack.clips.length, 2);
+    assert.equal(shotTrack.clips[0].cardId, shotTrack.clips[1].cardId);
+    assert.equal(shotTrack.clips[0].sourceDuration, 120);
+    assert.equal(shotTrack.clips[1].sourceDuration, 270);
+  } finally {
+    projectCardsMod.cardIdOfUnit = origCardIdOfUnit;
+  }
+});

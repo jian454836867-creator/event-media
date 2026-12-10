@@ -2,6 +2,9 @@
   "name": "video-shotcraft-tests",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22.6.0"
+  },
   "description": "Unit tests for assets/lib/helpers pure functions",
   "scripts": {
     "test": "vitest run assets/lib/helpers",

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AbsoluteFill, Easing, interpolate, OffthreadVideo, Sequence, useCurrentFrame } from 'remotion';
 import { ChannelBadge } from './ChannelBadge';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
@@ -41,6 +41,7 @@ export type CinematicHookProps = {
 };
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const CLAMP_OUT_CUBIC = { ...CLAMP, easing: Easing.out(Easing.cubic) } as const;
 
 const GRADE_FILTERS: Record<NonNullable<CinematicHookProps['grade']>, string> = {
   noir: 'contrast(1.14) saturate(0.74) brightness(0.78)',
@@ -94,37 +95,30 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
   const frame = useCurrentFrame();
   const filter = GRADE_FILTERS[grade];
 
-  let cursor = 0;
-  const scheduled = clips.map((clip, idx) => {
-    const from = cursor;
-    cursor += Math.max(1, Math.round(clip.durationInFrames));
-    return { clip, from, idx };
-  });
+  const scheduled = useMemo(() => {
+    let cursor = 0;
+    return clips.map((clip, idx) => {
+      const from = cursor;
+      cursor += Math.max(1, Math.round(clip.durationInFrames));
+      return { clip, from, idx };
+    });
+  }, [clips]);
 
   const resolvedDimAt = dimAt ?? headlineAt;
   const dimExtra =
     resolvedDimAt !== undefined
-      ? interpolate(frame, [resolvedDimAt, resolvedDimAt + 14], [0, 0.42], {
-          ...CLAMP,
-          easing: Easing.out(Easing.cubic),
-        })
+      ? interpolate(frame, [resolvedDimAt, resolvedDimAt + 14], [0, 0.42], CLAMP_OUT_CUBIC)
       : 0;
 
   const headlineP =
     headlineAt !== undefined
-      ? interpolate(frame, [headlineAt, headlineAt + 15], [0, 1], {
-          ...CLAMP,
-          easing: Easing.out(Easing.cubic),
-        })
+      ? interpolate(frame, [headlineAt, headlineAt + 15], [0, 1], CLAMP_OUT_CUBIC)
       : 0;
 
   const barHeight = !letterbox
     ? 0
     : letterboxOpenAt !== undefined
-      ? interpolate(frame, [letterboxOpenAt, letterboxOpenAt + 18], [68, 0], {
-          ...CLAMP,
-          easing: Easing.out(Easing.cubic),
-        })
+      ? interpolate(frame, [letterboxOpenAt, letterboxOpenAt + 18], [68, 0], CLAMP_OUT_CUBIC)
       : 68;
 
   return (

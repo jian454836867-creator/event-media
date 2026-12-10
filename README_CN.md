@@ -87,7 +87,7 @@ npm --prefix workbench run test:themes
 npm --prefix workbench run test:legacy
 node --test tools/doubao-tts/tests/hotwords.test.mjs
 node --test tools/paper-research/tests/research.test.mjs
-node --test tools/publish-pack/tests/cover-package.test.mjs
+node --test workbench/scripts/test-cover-package.mjs
 node --test tools/narration/tests/integration.test.mjs
 bash shot-polish/tsc-demos.sh
 ```

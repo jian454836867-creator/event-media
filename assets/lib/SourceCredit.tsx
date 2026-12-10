@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Easing, getRemotionEnvironment, interpolate, useCurrentFrame } from 'remotion';
 import { computeSourceCreditLayout } from './helpers/subshotMetrics';
 
@@ -16,6 +16,8 @@ export type SourceCreditProps = {
 };
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const CLAMP_OUT_QUAD = { ...CLAMP, easing: Easing.out(Easing.quad) } as const;
+const CLAMP_IN_QUAD = { ...CLAMP, easing: Easing.in(Easing.quad) } as const;
 
 export { computeSourceCreditLayout } from './helpers/subshotMetrics';
 
@@ -33,6 +35,18 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
   duration = 150,
 }) => {
   const frame = useCurrentFrame();
+  const layout = useMemo(
+    () =>
+      computeSourceCreditLayout({
+        source,
+        date,
+        tag,
+        maxWidth: 780,
+        baseFontSize: 20,
+        minFontSize: 17,
+      }),
+    [source, date, tag],
+  );
   if (!source.trim()) return null;
 
   const safeDur = Math.max(1, duration);
@@ -41,25 +55,16 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
   const inEnd = Math.min(safeDur, inStart + fadeLen);
   const fadeIn =
     inStart < inEnd
-      ? interpolate(frame, [inStart, inEnd], [0, 1], { ...CLAMP, easing: Easing.out(Easing.quad) })
+      ? interpolate(frame, [inStart, inEnd], [0, 1], CLAMP_OUT_QUAD)
       : 1;
   const outEnd = Math.max(inEnd, safeDur - (safeDur > 20 ? 2 : 0));
   const outStart = Math.max(inEnd, outEnd - fadeLen);
   const fadeOut =
     outStart < outEnd
-      ? 1 - interpolate(frame, [outStart, outEnd], [0, 1], { ...CLAMP, easing: Easing.in(Easing.quad) })
+      ? 1 - interpolate(frame, [outStart, outEnd], [0, 1], CLAMP_IN_QUAD)
       : 1;
   const opacity = Math.min(fadeIn, fadeOut) * 0.78;
   if (opacity <= 0.005) return null;
-
-  const layout = computeSourceCreditLayout({
-    source,
-    date,
-    tag,
-    maxWidth: 780,
-    baseFontSize: 20,
-    minFontSize: 17,
-  });
 
   let isPreviewWarning = false;
   if (layout.overflows) {

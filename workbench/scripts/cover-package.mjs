@@ -279,6 +279,8 @@ export function writePublishPackage(topicDir, rawPkg, { allowWarnings = true } =
     if (spec.needChapters && Array.isArray(p.chapters) && p.chapters.length >= 2) {
       const chaptersTxt = p.chapters.map((c) => `${c.time} ${c.title}`).join('\n') + '\n';
       fs.writeFileSync(path.join(pDir, 'chapters.txt'), chaptersTxt, 'utf8');
+    } else if (spec.needChapters && fs.existsSync(path.join(topicDir, '文案', 'chapters.txt'))) {
+      fs.copyFileSync(path.join(topicDir, '文案', 'chapters.txt'), path.join(pDir, 'chapters.txt'));
     }
     writtenPlatforms.push(spec.dir);
   }

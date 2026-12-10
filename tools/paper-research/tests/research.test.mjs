@@ -6,6 +6,7 @@ import {
   extractDoi,
   extractExactNumbersFromText,
   isCandidateRelevant,
+  mergeLockedAndFreshDossier,
   reconstructOpenAlexAbstract,
   renderDossierMarkdown,
 } from '../research.mjs';
@@ -81,4 +82,60 @@ test('buildDossier deduplicates, sorts by score, assigns F01..Fnn, and renders M
   const md = renderDossierMarkdown(dossier);
   assert.ok(md.includes('### F01 · Paper A'));
   assert.ok(md.includes('https://example.org/a'));
+});
+
+test('mergeLockedAndFreshDossier preserves locked F01..F0k at top and deduplicates newly researched entries', () => {
+  const lockedDossier = buildDossier(
+    'Solid-State Battery',
+    ['solid state'],
+    [
+      {
+        title: 'Locked Fact 1',
+        url: 'https://example.org/locked-1',
+        quote: '821 Wh/L volumetric energy density.',
+        publisher: 'Official',
+        date: '2026-01-10',
+        track: 'academic',
+        score: 900,
+        locked: true,
+        origin: 'radar_verified',
+      },
+      {
+        title: 'Locked Fact 2',
+        url: 'https://arxiv.org/abs/2501.12345',
+        quote: 'Cycle life 1200 cycles.',
+        publisher: 'arXiv',
+        date: '2025-02-01',
+        track: 'academic',
+        score: 850,
+        locked: true,
+        origin: 'radar_verified',
+      },
+    ],
+    10,
+  );
+  const freshDossier = buildDossier(
+    'Solid-State Battery',
+    ['solid state', 'sulfide'],
+    [
+      // 重复 URL（带尾斜杠）和重复 arXiv ID 都应被去重过滤
+      { title: 'Dup 1', url: 'https://example.org/locked-1/', quote: 'dup', publisher: 'Web', date: '2026', track: 'context', score: 999 },
+      { title: 'Dup arXiv', url: 'https://arxiv.org/pdf/2501.12345', quote: 'dup', publisher: 'arXiv', date: '2025', track: 'academic', score: 999 },
+      { title: 'Fresh Deep Paper', url: 'https://nature.com/articles/s41560-026-0001', quote: 'Cost dropped 38%.', publisher: 'Nature Energy', date: '2026-03-01', track: 'academic', score: 700 },
+    ],
+    10,
+  );
+
+  const merged = mergeLockedAndFreshDossier(lockedDossier, freshDossier, lockedDossier);
+  assert.equal(merged.facts.length, 3);
+  assert.equal(merged.facts[0].fact_id, 'F01');
+  assert.equal(merged.facts[0].locked, true);
+  assert.equal(merged.facts[0].url, 'https://example.org/locked-1');
+  assert.equal(merged.facts[1].fact_id, 'F02');
+  assert.equal(merged.facts[1].locked, true);
+  assert.equal(merged.facts[2].fact_id, 'F03');
+  assert.equal(merged.facts[2].locked, false);
+  assert.equal(merged.facts[2].origin, 'deep_research');
+  assert.equal(merged.merge_meta.locked_preserved, 2);
+  assert.equal(merged.merge_meta.added_new_deduped, 1);
 });

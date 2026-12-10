@@ -20,6 +20,7 @@ export type TornPaperCardProps = {
 };
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const CLAMP_OUT_CUBIC = { ...CLAMP, easing: Easing.out(Easing.cubic) } as const;
 
 // 17 顶点手撕纸边多边形（顶部与底部带自然纸张锯齿，不裁切内部文字安全区）
 const TORN_CLIP_PATH =
@@ -44,10 +45,7 @@ export const TornPaperCard: React.FC<TornPaperCardProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const safeDur = Math.max(13, Math.min(23, entranceFrames));
-  const p = interpolate(frame, [at, at + safeDur], [0, 1], {
-    ...CLAMP,
-    easing: Easing.out(Easing.cubic),
-  });
+  const p = interpolate(frame, [at, at + safeDur], [0, 1], CLAMP_OUT_CUBIC);
 
   if (p <= 0.001) return null;
 
@@ -55,10 +53,7 @@ export const TornPaperCard: React.FC<TornPaperCardProps> = ({
   const sc = 0.97 + 0.03 * p;
   const underlineProgress =
     underlineAt !== undefined
-      ? interpolate(frame, [underlineAt, underlineAt + 15], [0, 1], {
-          ...CLAMP,
-          easing: Easing.out(Easing.cubic),
-        })
+      ? interpolate(frame, [underlineAt, underlineAt + 15], [0, 1], CLAMP_OUT_CUBIC)
       : 0;
 
   const { transform: extraTransform, ...restStyle } = style ?? {};

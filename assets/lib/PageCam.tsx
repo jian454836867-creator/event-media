@@ -1,6 +1,8 @@
 // origin: template/src/aifl/live/PageCam.tsx（模板片同源组件）
+import { useMemo } from 'react';
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, Easing } from 'remotion';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
+import { findKeyframeSegment } from './helpers/subshotMetrics';
 
 export type CamKey = {
   frame: number;
@@ -14,6 +16,7 @@ export type CamKey = {
 };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const DEFAULT_EASE = Easing.bezier(0.33, 0, 0.15, 1);
 
 /**
  * 2.5D camera over a full-page screenshot. (cx, cy) is the page-space CSS
@@ -40,15 +43,17 @@ export const PageCam: React.FC<{
   // <Sequence> (which rebases useCurrentFrame), the parent can pass the
   // restored absolute comp frame so CAM_KEYS keep their absolute frame refs.
   frame?: number;
-}> = ({ src, pageH, keys, children, blur = 0, saturate = 1, ease = Easing.bezier(0.33, 0, 0.15, 1), dof, frame: frameProp }) => {
+}> = ({ src, pageH, keys, children, blur = 0, saturate = 1, ease = DEFAULT_EASE, dof, frame: frameProp }) => {
   const ownFrame = useCurrentFrame();
+  // Does any key request 3D? Memoized by keys reference to avoid per-frame scan.
+  const has3D = useMemo(
+    () => keys.some((k) => k.rotX !== undefined || k.rotY !== undefined || k.rotZ !== undefined || k.persp !== undefined),
+    [keys],
+  );
   if (!keys.length) return null;
   const frame = frameProp ?? ownFrame;
   // find segment
-  let a = keys[0], b = keys[keys.length - 1];
-  for (let i = 0; i < keys.length - 1; i++) {
-    if (frame >= keys[i].frame && frame <= keys[i + 1].frame) { a = keys[i]; b = keys[i + 1]; break; }
-  }
+  const [a, b] = findKeyframeSegment(keys, frame);
   const t = a.frame === b.frame ? 1 : interpolate(frame, [a.frame, b.frame], [0, 1], {
     extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease,
   });
@@ -61,9 +66,6 @@ export const PageCam: React.FC<{
   if (blur > 0) filters.push(`blur(${blur}px)`);
   if (saturate !== 1) filters.push(`saturate(${saturate})`);
   const filterCss = filters.length ? filters.join(' ') : undefined;
-
-  // Does any key request 3D? If not, keep the original flat markup exactly.
-  const has3D = keys.some((k) => k.rotX !== undefined || k.rotY !== undefined || k.rotZ !== undefined || k.persp !== undefined);
 
   if (!has3D) {
     return (

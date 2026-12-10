@@ -14,8 +14,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { openBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
 import { mediaToolEnv, resolveMediaBinary } from "../../tools/narration/audio-assets.mjs";
+import { mapWithConcurrency } from "../../tools/shared/async-pool.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -79,6 +80,7 @@ registerRoot(Root);
 );
 
 let serveUrl = "";
+let browser = null;
 try {
   serveUrl = await bundle({
     entryPoint: path.join(dir, "index.tsx"),
@@ -95,20 +97,27 @@ try {
     }),
   });
   const chromiumOptions = { gl: "angle" };
+  browser = typeof openBrowser === "function" ? await openBrowser("chrome", { chromiumOptions }) : null;
   for (const d of demos) {
     // 清掉这个 stem 上一轮迭代留下的单帧图，免得新旧帧混看
     for (const f of readdirSync(out)) if (f.startsWith(`${d.stem}.f`) && f.endsWith(".jpg")) rmSync(path.join(out, f));
-    const composition = await selectComposition({ serveUrl, id: d.stem, chromiumOptions });
+    const composition = await selectComposition({
+      serveUrl,
+      id: d.stem,
+      ...(browser ? { puppeteerInstance: browser } : { chromiumOptions }),
+    });
     const n = composition.durationInFrames;
-    for (const f of stills) {
-      await renderStill({
-        serveUrl,
-        composition,
-        frame: Math.min(n - 1, f),
-        output: path.join(out, `${d.stem}.f${f}.jpg`),
-        imageFormat: "jpeg",
-        jpegQuality: 92,
-        chromiumOptions,
+    if (stills.length > 0) {
+      await mapWithConcurrency(stills, concurrency, async (f) => {
+        await renderStill({
+          serveUrl,
+          composition,
+          frame: Math.min(n - 1, f),
+          output: path.join(out, `${d.stem}.f${f}.jpg`),
+          imageFormat: "jpeg",
+          jpegQuality: 92,
+          ...(browser ? { puppeteerInstance: browser } : { chromiumOptions }),
+        });
       });
     }
     if (!flag("no-video")) {
@@ -135,11 +144,14 @@ try {
         "-v", "error", "-y", "-i", mp4,
         "-vf", `select='${sel}',scale=480:-1,tile=4x${Math.ceil(sheetN / 4)}`,
         "-frames:v", "1", "-fps_mode", "passthrough", path.join(out, `${d.stem}.sheet.jpg`),
-      ], { env: mediaToolEnv(process.env) });
+      ], { env: mediaToolEnv(process.env), timeout: 60_000 });
       console.log(`${d.stem}: ${n}f → ${mp4} (${((Date.now() - t0) / 1000).toFixed(1)}s), sheet frames ${picks.join(",")}`);
     }
   }
 } finally {
+  if (browser) {
+    try { await browser.close({ silent: true }); } catch { /* ignore */ }
+  }
   rmSync(dir, { recursive: true, force: true });
   // 打包产物落在系统临时目录，每次 ~20MB，不清会把磁盘吃满
   if (serveUrl) rmSync(serveUrl, { recursive: true, force: true });

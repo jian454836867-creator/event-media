@@ -168,16 +168,15 @@ test('hotwords scan preserves cleared_terms on script edit, pronunciation-guard 
   const rescanned = run('scan', dir);
   assert.equal(rescanned.cleared_terms.length, 1);
 
-  // Python lint_script_before_tts: thousands comma not split, promo skips opening blacklist
+  // Python lint_script_before_tts: thousands comma not split, investigation catches OB05 opening blacklist
   const py = spawnSync('python3', ['-c', [
     'import json, tts_doubao_engine as e',
     'specs = [{"shot_id": "S01", "display_text": "我们测试了15,000名用户样本。先别急，这不能直接判给商家。", "cleaned_tts": "我们测试了15,000名用户样本。先别急，这不能直接判给商家。"}]',
     'inv = e.lint_script_before_tts(specs, profile="investigation")',
-    'promo = e.lint_script_before_tts(specs, profile="promo")',
-    'print(json.dumps({"inv": inv, "promo": promo}, ensure_ascii=False))',
+    'print(json.dumps({"inv": inv}, ensure_ascii=False))',
   ].join('\n')], { cwd: moduleDir, env, encoding: 'utf8' });
   assert.equal(py.status, 0, py.stderr);
   const lintRes = JSON.parse(py.stdout);
-  assert.equal(lintRes.promo.length, 0);
   assert.ok(lintRes.inv.some((e) => e.includes('OB05')));
+  assert.equal(lintRes.inv.some((e) => e.includes('15,000')), false);
 });

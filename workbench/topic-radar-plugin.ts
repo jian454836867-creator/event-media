@@ -2,28 +2,10 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { readRequestBody } from "./cover-studio-plugin.ts";
 import { isAllowedOrigin } from "./export-library-plugin.ts";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolveBody, rejectBody) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (chunk: Buffer | string) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      size += buf.length;
-      if (size > MAX_BODY_BYTES) {
-        req.destroy();
-        rejectBody(new Error("请求体超过 2MB 限制"));
-        return;
-      }
-      chunks.push(buf);
-    });
-    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", rejectBody);
-  });
-}
 
 function sendJson(res: ServerResponse, status: number, data: unknown) {
   if (res.writableEnded) return;
@@ -34,7 +16,7 @@ function sendJson(res: ServerResponse, status: number, data: unknown) {
 }
 
 async function parseJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const raw = await readBody(req);
+  const raw = await readRequestBody(req, MAX_BODY_BYTES);
   if (!raw.trim()) return {};
   const parsed = JSON.parse(raw);
   return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};

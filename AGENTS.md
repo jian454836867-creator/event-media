@@ -6,13 +6,13 @@ description: Guardrails for event-media-v3 video production to prevent citation 
 
 ## 1. 单一事实源（SSOT）、出处锁死与三级分镜嵌套
 - 编写分镜 `Shot*.tsx`、`SourceCredit`、`asset-coverage.json`、`交付包/` 时，**严禁凭记忆默写论文编号（arXiv / NBER / SSRN）、样本人群、研究机构与自查清单问题**。
-- 所有数字、论文 ID、样本描述与条款必须直接对照 `文案/research-dossier.json`、`文案/script.json`、`素材/evidence/manifest.json` 逐字对齐；打包前核对 `工程/src`、`素材`、`交付包` 与 `research-dossier.json` 零矛盾，且 `Shot*.tsx` 实际引用的媒体文件名必须与 `asset-coverage.json` 双向对账一致（已接入 `pre-deliver-qa.mjs` 阻断门禁）。
+- 所有数字、论文 ID、样本描述与条款必须直接对照 `文案/research-dossier.json`、`文案/locked-evidence.json`（立项固化的种子证据，下游 `research.mjs --topic-dir` 仅增量去重追加、严禁覆写丢失）、`文案/script.json`、`素材/evidence/manifest.json` 逐字对齐；打包前核对 `工程/src`、`素材`、`交付包` 与 `research-dossier.json` 零矛盾，且 `Shot*.tsx` 实际引用的媒体文件名必须与 `asset-coverage.json` 双向对账一致（已接入 `pre-deliver-qa.mjs` 阻断门禁）。
 - **三级分镜嵌套架构（幕 → 母分镜配音段 → 视觉子分镜）**：
   - 母分镜（`S01..Sxx`，`10s–28s`，严禁超 `28s`）在 `文案/script.json` 整段一气呵成合成豆包配音；`< 9s` 不拆子镜（`S01` 开场快切除外），`9s–17s` 拆 `1–2` 个子镜，`18s–28s` 拆 `2–3` 个子镜。
   - 在 `cueMap.ts` 中统一用 `splitShotByCues(parentId, from, duration, specs)` 自动吸附句间停顿气口帧切分子镜，子镜内部一律用 `scopedCue(parentId, sub.localOffset, sub.duration)` 扣除偏移帧；`withNarration()` 已解锁 `1:N` 子分镜无缝覆盖校验（旁白轨保持整段录音，镜头轨展开为独立子镜）。
   - **四类子分镜纯粹性红线**：① `evidence_video`（`3.5s–7.0s`，`S01` 特例 `1.5s–2.5s`）必须使用 `assets/lib/PureEvidenceVideo.tsx`（`children?: never` 物理禁叠任何数据卡/数字动效/遮罩，`pre-deliver-qa.mjs` 静态拦截违规 import）；② `bridge_data`（`5.5s–14.0s`）必须使用 `assets/lib/LoopingBgVideo.tsx` 低干扰过桥衬底 + 前景数据卡，禁拿人物讲话/密集字幕新闻证据原片垫底；③ `evidence_doc`（`>= 8.0s`，相邻两张硬间隔 `>= 25s`）使用 `assets/lib/EvidenceShot.tsx`；④ `mechanism_canvas`（`6.0s–14.0s`）连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
 - **口播写稿人设与语感红线**：撰写口播正文与 `文案/script.json` 前必须完整遵循 `references/scriptwriter-persona.md`（实战派主理人掏心窝子复盘口吻；碎句气口、数据体感化、硬核降维比喻；严禁括号补充说明、视觉序号、“一、二、三”、`。。。` 及“总而言之/综上所述/值得注意的是/不可否认/双刃剑/赋能/抓手/闭环/在……的背景下/不仅如此/让我们拭目以待”等绝对禁用词，已接入 `pre-deliver-qa.mjs` 机审）。
-- **字幕断句与 TTS 核验口径**：`script.json` 遇英文专有名词或 `≥4` 位数字（如 `70,000 Wh`）须用句号 `。` 独立断句，保证 `narration.generated.json` 每条原始长度 `<= 22` 字；配音质检以 `review/audio_qa_report.json` 分镜 48kHz（`-16 LUFS / <= -1.0 dBTP`）为准，非必要 audition 不额外触发 `--emit-voice-full`。
+- **字幕断句与 TTS 核验口径**：`script.json` 遇英文专有名词或 `≥4` 位数字（如 `70,000 Wh`）须用句号 `。` 独立断句，保证 `narration.generated.json` 单条字幕等效视觉宽 `<= 22` 字（CJK 计 `1`、ASCII 计 `0.55`，由 `pre-deliver-qa.mjs` 机审阻断）；配音质检以 `review/audio_qa_report.json` 分镜 48kHz（`-16 LUFS / <= -1.0 dBTP`）为准，非必要 audition 不额外触发 `--emit-voice-full`。
 
 ## 2. 画面几何安全区与视觉底线
 - **底部安全层级（1080p）**：单行字幕锁定 `bottom: 24, fontSize: 46`（占 `bottom 24–103`）；`SourceCredit` 锁定 `bottom: 114, maxWidth: 780`（占 `bottom 114–152`，内置 `750px..780px` 自适应微缩至 `17px` 与预览红框告警，静态超 `780px` 由 `pre-deliver-qa.mjs` 直接阻断）；主内容卡片/公式/边框底沿必须 `bottom >= 176`（严禁压角标或压字幕）。
@@ -26,11 +26,11 @@ description: Guardrails for event-media-v3 video production to prevent citation 
 ## 3. 工程效率、内置硬盘唯一定位与沙盒联网边界
 - **内置硬盘唯一底座（无冷热存储分层）**：所有底座源码、组件、工具、依赖、本地缓存与 `项目输出/` 唯一口径全部固定在内置 APFS SSD `/Users/mr-jian/event-media-v3`（已废除冷热存储分层与外置硬盘挂载）；单集 `工程/` 永不安装独立 `node_modules`，统一通过 `verify-episode.mjs` 映射内置盘 `/Users/mr-jian/event-media-v3/workbench/node_modules` 完成类型检查与打包抽帧。
 - **联网工序白名单与快速失败码 `78`**：凡调用 `tools/paper-research/research.mjs`、`tools/evidence-capture/capture.mjs`、`tools/broll-fetch/fetch.mjs`、`tools/doubao-tts/tts_doubao_engine.py`、`assets/scripts/sfx-source.py`（`search` / `get` 联网子命令，不含纯离线 `vault`），**首次执行即显式开启联网权限**，严禁先在离线沙盒盲跑再重试；常规流水线**废除独立的 `--test-connection` 探测步**；其余本地工序（`prepare.mjs`、`build-cues`、`verify-episode`、`sample-stills`、`pre-deliver-qa`）一律纯离线运行。
-- **严禁裸跑 `npx tsc` / `npx remotion`**：统一执行 `node /Users/mr-jian/event-media-v3/tools/qa/verify-episode.mjs --topic "<选题目录>"`（内置映射 `workbench/node_modules` 跑 `tsc --noEmit`、校验 `narration.workbench.ts` 母版哈希、词元扫描、清理 `._*`），或先 `. scripts/local/env.sh` 注入内置盘 `workbench/node_modules/.bin`。
+- **严禁裸跑 `npx tsc` / `npx remotion`**：统一执行 `node tools/qa/verify-episode.mjs --topic "<选题目录>"`（内置映射 `workbench/node_modules` 跑 `tsc --noEmit`、校验 `narration.workbench.ts` 母版哈希、`cue()`/`scopedCue()` 零漏词阻断门禁、可选 `--bundle` 打包检查、清理 `._*`），或先 `. scripts/local/env.sh` 注入内置盘 `workbench/node_modules/.bin`。
 - **自动清理元数据残留**：`tools/qa/pre-deliver-qa.mjs`、`tools/qa/verify-episode.mjs` 与 `workbench/scripts/film-delivery.mjs` 已内置 `purgeJunkFiles()` 递归清除 `._*` 与 `.DS_Store`。
 - **BGM 淡入淡出与实测音频偏移**：BGM 必须带首尾 `24f` `interpolate` 淡入淡出；`Main.tsx` `OUTPUT_AUDIO_OFFSET` 禁止拍脑袋填整数；SFX 有归一化/重采样处理时必须同步更新 `FREESOUND-CREDITS.md` 的 `Edits:` 字段。
-- **按需拷贝 `assets/lib/` 与 `helpers/`**：向新工程拷贝组件时，**严禁带入依赖 `three` 的 `FlatPanel.tsx` 与 `helpers/camera.tsx`**，以及依赖 `vitest` 的 `helpers/__tests__/`（纯函数 `helpers/resolveAssetSrc.ts` 与 `helpers/subshotMetrics.ts` 零外部依赖，随组件一并拷贝）。
+- **一键初始化工程与白名单 `assets/lib/`**：阶段 5 统一运行 `node workbench/scripts/init-episode.mjs "项目输出/<编号>"` 生成零 `node_modules` 骨架并自动按白名单拷贝 `assets/lib/`（自动剔除依赖 `three` 的 `FlatPanel.tsx` / `helpers/camera.tsx` 与依赖 `vitest` 的 `helpers/__tests__/`）；随时可用 `node tools/qa/episode-status.mjs "项目输出/<编号>"` 诊断断点进度。
 - **严禁 `ffmpeg` 直连远程 HTTPS**：一律先通过 `Node fetch` / `curl` / `tools/broll-fetch/fetch.mjs` 下载到本地，再由本地 `ffmpeg` 裁剪转码。
 - **高速批渲与 3D 翻转采样红线**：多帧验证统一使用单 Chromium 实例（`verify-episode.mjs` 或 `sample-stills.mjs`，每次自动清空并重渲 `工程/out/qa/`）；3D 翻转镜头统一采样 `0.7 * dur` 立体斜态，**严禁踩 `0.5 * dur`（`rotY = 90°` 侧立不可见死点）**。
 - **独立终审防重复硬红线**：终审报告必须区分 `[P0 阻断]` 与 `[P2 建议]`，仅 P0 触发返工；独立终审**最多 2 轮封顶**（第 2 轮仅对修改过的镜头做增量复核，P0 清零即强制归档）；上次 `PASS` 后若 `工程/src` 零改动，严禁重复派发终审子代理。
-- **工作台端口判定**：运行 `node workbench/scripts/open.mjs <工程> --deliver --no-open` 时，只要输出 `已归档 ... → 成片库`，若后续仅因 `Port 5198 is already in use` 退出，说明现有工作台已在运行且归档已生效，无需重复归档。
+- **无头归档与前置 QA 硬联动**：运行 `node workbench/scripts/open.mjs <工程> --deliver --no-open --title "<选题名称>"` 时，脚本通过 `tools/qa/archive-gate.mjs` 自动校验三凭证：① `文案/review/pre-deliver-qa.json`（`ok: true` 且晚于源码及 `script.json`/`research-dossier.json`/`locked-evidence.json`/`asset-coverage.json`/`交付包/package.json`）、② `文案/review/verify-episode.json`（`ok: true`、未跳过静帧即禁 `--no-stills`、晚于源码）、③ `文案/review/final-review.json`（`verdict: "PASS"`、`p0Count: 0`、晚于源码；应急可用 `--skip-qa`），归档并刷新索引后直接以退出码 `0` 结束，不再拉起 dev server 或触发 5198 端口冲突。

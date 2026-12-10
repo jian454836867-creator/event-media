@@ -150,6 +150,7 @@ const canonical = (m: WorkbenchManifest): string => {
   const unit = (u: ManifestUnit) =>
     [
       cardOf.get(u) ?? "", u.id, u.label ?? "", u.from, u.duration, u.durationProp ?? "",
+      u.parentId ?? null, u.shotRole ?? null, u.actId ?? null,
       (u.component as { displayName?: string }).displayName ?? "", JSON.stringify(u.props ?? {}),
       ...(u.themeKey ? [u.themeKey] : []),
     ].join("|");

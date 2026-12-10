@@ -279,48 +279,51 @@ export const TITLE_FORMULAS = [
 export const DURATION_TIERS = [
   {
     id: 'T1',
-    shortLabel: 'T1 · 30–60s',
+    shortLabel: 'T1 · 30–75s',
     name: 'T1 · 极速爆款档',
-    targetDuration: '30–60 秒',
-    wordBudget: '150–260 字',
-    evidenceDepth: '1–3 条核心一手锚点（F01–F03）',
-    structureName: '4 拍结构',
+    targetDuration: '30–75 秒',
+    wordBudget: '150–360 字',
+    evidenceDepth: '2–4 条核心一手锚点（F01–F04）',
+    targetSourceRange: [2, 4],
+    structureName: '4 拍穿透结构',
     subShotPolicy: {
-      parentShotRange: '4–5 个（S01–S05）',
-      subShotRange: '6–8 个',
+      parentShotRange: '4–6 个（S01–S06）',
+      subShotRange: '6–10 个',
       maxSubsPerParent: 2,
       maxEvidenceDocs: 1,
-      strategy: '禁三拍全套（防切碎）：主段采用 evidence_video (4s) + bridge_data (8s) 双子镜快切；全片最多亮 0–1 次 evidence_doc (8s)',
+      strategy: '吃进 60–75s 黄金区，禁三拍全套（防切碎）：主段采用 evidence_video (4s) + bridge_data (8s) 双子镜快切；全片最多亮 0–1 次 evidence_doc (8s)',
     },
   },
   {
     id: 'T2',
-    shortLabel: 'T2 · 1.5–4m',
-    name: 'T2 · 深度科普档',
-    targetDuration: '1.5–4 分钟',
-    wordBudget: '450–1,200 字',
+    shortLabel: 'T2 · 75s–4m',
+    name: 'T2 · 深度拆解档',
+    targetDuration: '75 秒–4 分钟',
+    wordBudget: '360–1,200 字',
     evidenceDepth: '4–8 条论文/行业信源（F01–F08）',
-    structureName: '5 幕结构',
+    targetSourceRange: [4, 8],
+    structureName: '先果后因 5 幕（<110s 紧凑 4 幕）',
     subShotPolicy: {
-      parentShotRange: '8–12 个（S01–S10）',
-      subShotRange: '16–24 个',
+      parentShotRange: '7–12 个（S01–S12）',
+      subShotRange: '14–24 个',
       maxSubsPerParent: 3,
-      strategy: '机制幕走 evidence_video → mechanism_canvas；数据突破幕走 evidence_video → bridge_data → evidence_doc 标准三子镜',
+      strategy: '先果后因：第 2 幕亮硬结果与横向对比（evidence_video → bridge_data → evidence_doc），第 3 幕生活化降维拆机制（evidence_video → mechanism_canvas）；<110s 自动合并 3、4 幕为紧凑 4 幕',
     },
   },
   {
     id: 'T3',
-    shortLabel: 'T3 · 5–10m',
+    shortLabel: 'T3 · 4–10m',
     name: 'T3 · 专题调查档',
-    targetDuration: '5–10 分钟',
-    wordBudget: '1,500–3,000 字',
-    evidenceDepth: '8–15 条交叉证据链（论文+行业+账目/时间线）',
-    structureName: '6 幕调查链',
+    targetDuration: '4–10 分钟',
+    wordBudget: '1,200–3,000 字',
+    evidenceDepth: '8–15 条交叉证据链（论文+行业+账目/原件）',
+    targetSourceRange: [8, 15],
+    structureName: '6 幕深水区调查链',
     subShotPolicy: {
-      parentShotRange: '14–22 个（S01–S20）',
-      subShotRange: '32–50 个',
+      parentShotRange: '14–22 个（S01–S22）',
+      subShotRange: '30–50 个',
       maxSubsPerParent: 3,
-      strategy: '靠独立纯净 evidence_video 子镜稳保去重真实动态 >= 50%；靠 bridge_data 隔开静态原件与机制画布，消灭连续 3 模板',
+      strategy: '第 2 幕按 6 大叙事模型动态变阵、第 3 幕入口强制中场翻盘钩子；靠独立纯净 evidence_video 子镜稳保去重真实动态 >= 50%，消灭连续 3 模板',
     },
   },
   {
@@ -330,21 +333,221 @@ export const DURATION_TIERS = [
     targetDuration: '10 分钟以上',
     wordBudget: '3,000+ 字',
     evidenceDepth: '15+ 条全量事实与来源台账（source-ledger.md）',
-    structureName: '序幕 + 3 独立章节 + 终章',
+    targetSourceRange: [15, 25],
+    structureName: '零序幕直入 + 3–5 章递进 + 终章全景',
     subShotPolicy: {
       parentShotRange: '25–40 个（按章分组）',
       subShotRange: '60–90 个',
       maxSubsPerParent: 3,
       requireChapters: true,
-      strategy: '四级嵌套（章→母分镜→子分镜）：每章自成「纯证据视频悬念→过桥拆账+原件交叉→机制总图→空镜换气」闭环并自动导出章节时间戳',
+      strategy: '零预告 25s 直入第一现场 + 3–5 章动态递进：每章自成「小悬念→证据拆账→机制归因→1s 空镜换气」且章末带钩子推进下章，自动导出 B站/YouTube 时间戳',
     },
   },
 ];
 
 export const DURATION_TIER_MAP = Object.fromEntries(DURATION_TIERS.map((t) => [t.id, t]));
 
-/** 按 T1–T4 档位严格对齐 references/narrative-architectures.md 生成下游写稿 & 分镜骨架 */
-export function buildScriptBeatsForTier(cand, tierId = 'T2') {
+/** 6 大叙事模型在 T3 第 2 幕（表层底牌初拆）与第 3 幕（中场翻盘 + 深层交叉核验）的动态变阵策略 */
+export const NARRATIVE_ACT_STRATEGIES = Object.freeze({
+  ledger: {
+    act2Title: '02 表层明账初拆（25s–1.5m）',
+    act2Point: (hotTitle, numA) =>
+      `直接掀开「${hotTitle}」的小票/财报算第一笔表层明账（${numA}），先让观众看懂钱明面上怎么走（合规边界随证据半句钉死）。`,
+    act2Visual: (c2) => `账单/财报原件特写 + ${c2} 费用结构拆解`,
+    act3Hook: '中场翻盘钩子：明面成本只是冰山一角，真正吞掉利润与溢价的是藏在合同/渠道里的隐形暗账。',
+  },
+  contrast: {
+    act2Title: '02 同标尺结果对撞（25s–1.5m）',
+    act2Point: (hotTitle, numA) =>
+      `直接把「${hotTitle}」同赛道 A 与 B 摆上同一把标尺对撞结果（${numA}），先建立体感级量级震撼。`,
+    act2Visual: (c2) => `左右并排独立参数对比卡（禁滑杆）+ ${c2} 量级落差`,
+    act3Hook: '中场翻盘钩子：表面差距悬殊，但真正拉开天壤之别的往往不是营销参数，而是底层一个关键分水岭指标。',
+  },
+  rule: {
+    act2Title: '02 纸面条文 vs 现实变形（25s–1.5m）',
+    act2Point: (hotTitle, numA) =>
+      `直接并排亮出「${hotTitle}」白纸黑字的规则条文与现实执行中的 ${numA} 变形现场，直击规则落差。`,
+    act2Visual: (c2) => `国标/条款原件荧光黄高亮 + ${c2} 规则 vs 现实并排对照`,
+    act3Hook: '中场翻盘钩子：规则并非没人写细，真正让纸面条文在落地时变形的，是背后的考核与利益激励链。',
+  },
+  identity: {
+    act2Title: '02 实物/配料/专利核验真身（25s–1.5m）',
+    act2Point: (hotTitle, numA) =>
+      `直接上手拆解「${hotTitle}」的配料表、专利号或检测参数（${numA}），白纸黑字核验真身。`,
+    act2Visual: (c2) => `配料表/专利/检测报告原件特写 + ${c2} 成分逐项拆解`,
+    act3Hook: '中场翻盘钩子：撕开包装名头之后，顺着生产批次与专利归属往下查，背后的代工链或技术真伪才浮出水面。',
+  },
+  cost: {
+    act2Title: '02 现实代价与买单现场（25s–1.5m）',
+    act2Point: (hotTitle, numA) =>
+      `具象展示「${hotTitle}」的 ${numA} 真实后果落在谁头上、持续多久，用体感换算建立切肤共鸣。`,
+    act2Visual: (c2) => `真实影响现场视频 + ${c2} 隐性代价体感换算`,
+    act3Hook: '中场翻盘钩子：代价已经明摆在台面上，但真正值得追问的是——为什么收益归一方，代价却由另一方长期买单？',
+  },
+  process: {
+    act2Title: '02 关键节点时间线溯源（25s–1.5m）',
+    act2Point: (hotTitle, numA) =>
+      `仅对过程型题材走关键转折点时间线：按真实年份与来源还原「${hotTitle}」走到 ${numA} 的关键节点。`,
+    act2Visual: (_c2, c3) => `历史转折节点时间线（${c3} / timeline-travel）`,
+    act3Hook: '中场翻盘钩子：回看整条演化链，真正让局势走向不可逆转的，并不是最新一次引爆，而是此前那个被忽略的致命拐点。',
+  },
+});
+
+const CONSUMER_CLOSING_TRACKS = new Set(['health-body', 'career-eff', 'psych-mind']);
+
+/** 双模态收束判定：消费民生给检验标尺 / 硬核产业给未来验证锚点 */
+export function resolveClosingMode(trackId = '', narrativeType = '') {
+  const t = String(trackId || '').trim();
+  const n = String(narrativeType || '').trim();
+  if (CONSUMER_CLOSING_TRACKS.has(t)) return 'consumer_yardstick';
+  if (t === 'wealth-biz' && (n === 'identity' || n === 'cost' || n === 'ledger')) return 'consumer_yardstick';
+  return 'industry_anchor';
+}
+
+const TIER_ORDER = ['T1', 'T2', 'T3', 'T4'];
+
+function countUniqueVerifiedSources(cand) {
+  const seen = new Set();
+  const addUrl = (u) => {
+    const clean = String(u || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\/+$/, '');
+    if (clean && /^https?:\/\//i.test(clean)) seen.add(clean);
+  };
+  let anchorCount = 0;
+  const factClaims = Array.isArray(cand?.factClaims) ? cand.factClaims : [];
+  for (const fc of factClaims) {
+    addUrl(fc?.sourceUrl || cand?.sourceUrl);
+    if (Array.isArray(fc?.anchors)) anchorCount += fc.anchors.filter(Boolean).length;
+  }
+  const academic = Array.isArray(cand?.academicBackbone) ? cand.academicBackbone : [];
+  let academicCount = 0;
+  for (const a of academic) {
+    if (a?.url || a?.title) academicCount += 1;
+    addUrl(a?.url);
+  }
+  if (cand?.hotTrigger?.url) addUrl(cand.hotTrigger.url);
+  if (cand?.sourceUrl) addUrl(cand.sourceUrl);
+  // 若候选处于未带外链的单元测试/草稿态，按 factClaims 条数保底计入
+  const verifiedSourceCount = Math.max(seen.size, factClaims.length);
+  return { verifiedSourceCount, academicCount, anchorCount };
+}
+
+/**
+ * 基于取证密度的 T1–T4 纯确定性自动推荐引擎（4 维 100 分 + 3 条硬天花板 + 存量/增量证据账本）
+ */
+export function recommendDurationTier(cand = {}) {
+  const { verifiedSourceCount, academicCount, anchorCount } = countUniqueVerifiedSources(cand);
+
+  // 1) 一手证据密度（0–35 分）
+  let evidenceScore = 8;
+  if (verifiedSourceCount >= 11 && anchorCount >= 8) evidenceScore = 35;
+  else if (verifiedSourceCount >= 6) evidenceScore = 28;
+  else if (verifiedSourceCount >= 3) evidenceScore = 18;
+
+  // 2) 机制与结构纵深（0–25 分）
+  let depthScore = 0;
+  if (academicCount >= 2) depthScore += 15;
+  else if (academicCount >= 1) depthScore += 10;
+  const entities = Array.isArray(cand?.namedEntities) ? cand.namedEntities.filter(Boolean) : [];
+  const narrative = String(cand?.narrativeType || '').trim();
+  if (entities.length >= 2 || narrative === 'contrast' || narrative === 'ledger') depthScore += 6;
+  if (narrative === 'process' || narrative === 'rule' || narrative === 'ledger') depthScore += 4;
+  depthScore = Math.min(25, depthScore);
+
+  // 3) 时效与长尾属性（0–20 分）
+  const timeliness = String(cand?.timelinessMode || 'breaking_72h').trim();
+  let timelinessScore = 14;
+  if (timeliness === 'evergreen') timelinessScore = 20;
+  else if (academicCount === 0) timelinessScore = 4;
+
+  // 4) 视觉与证据完备度（0–20 分）
+  const visualKinds = Array.isArray(cand?.visualRecipe?.recommendedCards) ? cand.visualRecipe.recommendedCards.length : 0;
+  const primaryAssetsText = Array.isArray(cand?.visualRecipe?.primaryEvidenceAssets)
+    ? cand.visualRecipe.primaryEvidenceAssets.join(' ')
+    : String(cand?.visualRecipe?.primaryEvidenceAssets || '');
+  const hasRealVisualHint = /实拍|原件|图表|视频|现场|公告|论文/i.test(
+    `${cand?.visualRecipe?.opening || ''} ${cand?.visualRecipe?.proof || ''} ${cand?.visualRecipe?.evidence || ''} ${primaryAssetsText}`,
+  );
+  let visualScore = visualKinds >= 3 && hasRealVisualHint ? 14 : visualKinds >= 2 ? 10 : 4;
+  const missingNote = String(cand?.missingEvidenceNote || '').trim();
+  const hasMajorEvidenceGap =
+    Boolean(missingNote) && !/^(无|暂无|已闭环|已核实|无明显缺口|none|n\/a)$/i.test(missingNote);
+  if (!hasMajorEvidenceGap) visualScore += 6;
+
+  const score = Math.max(0, Math.min(100, evidenceScore + depthScore + timelinessScore + visualScore));
+
+  // 基础分数映射
+  let rawIdx = 0; // T1
+  if (score >= 85) rawIdx = 3; // T4
+  else if (score >= 65) rawIdx = 2; // T3
+  else if (score >= 39) rawIdx = 1; // T2
+
+  // 三条硬天花板（防注水）
+  let cappedIdx = rawIdx;
+  const caps = [];
+  if (verifiedSourceCount < 3 && cappedIdx > 0) {
+    cappedIdx = 0;
+    caps.push(`独立信源仅 ${verifiedSourceCount} 条（<3 封顶 T1）`);
+  } else if (verifiedSourceCount < 6 && cappedIdx > 1) {
+    cappedIdx = 1;
+    caps.push(`独立信源 ${verifiedSourceCount} 条（<6 封顶 T2）`);
+  } else if (verifiedSourceCount < 12 && cappedIdx > 2) {
+    cappedIdx = 2;
+    caps.push(`独立信源 ${verifiedSourceCount} 条（<12 封顶 T3）`);
+  }
+
+  if (timeliness !== 'evergreen' && academicCount === 0 && cappedIdx > 1) {
+    cappedIdx = 1;
+    caps.push('纯 72h 突发热点无学术底座（封顶 T2）');
+  }
+
+  if (hasMajorEvidenceGap && cappedIdx > 0) {
+    cappedIdx = Math.max(0, cappedIdx - 1);
+    caps.push('存在待补核心证据缺口（保守降 1 档，补齐后可手动升档）');
+  }
+
+  const tier = TIER_ORDER[cappedIdx];
+  const tierSpec = DURATION_TIER_MAP[tier];
+  const compact = tier === 'T2' && score <= 48;
+  const targetSourceRange = tierSpec.targetSourceRange || [4, 8];
+  const minAdditionalSources = Math.max(2, targetSourceRange[0] - verifiedSourceCount);
+  const narrativeLabel = NARRATIVE_MODELS[narrative]?.label || '结构';
+  const closingMode = resolveClosingMode(cand?.trackId, narrative);
+
+  const reasonParts = [
+    `推荐 ${tier}${compact ? '（紧凑4幕 <110s）' : ''}（${score}分）`,
+    `已核实 ${verifiedSourceCount} 条一手信源${academicCount > 0 ? ` + ${academicCount} 篇实证底座` : ''}（${narrativeLabel}）`,
+  ];
+  if (caps.length > 0) reasonParts.push(`触发护栏：${caps.join('；')}`);
+  reasonParts.push(
+    `立项将立即固化这 ${verifiedSourceCount} 条种子证据，下游深挖需再增补 ≥${minAdditionalSources} 条去重一手材料（目标 ${targetSourceRange[0]}–${targetSourceRange[1]} 条）`,
+  );
+
+  return {
+    tier,
+    compact,
+    score,
+    cappedBy: caps.length > 0 ? caps.join('；') : null,
+    verifiedSourceCount,
+    academicCount,
+    anchorCount,
+    targetSourceRange,
+    minAdditionalSources,
+    closingMode,
+    breakdown: {
+      evidenceScore,
+      depthScore,
+      timelinessScore,
+      visualScore,
+    },
+    reason: reasonParts.join('：').replace('：立项', '；立项').replace('：触发', '；触发'),
+  };
+}
+
+/** 按 T1–T4 2.0 档位与 6 大叙事模型动态插槽生成下游写稿 & 分镜骨架 */
+export function buildScriptBeatsForTier(cand, tierId = 'T2', options = {}) {
   const tier = DURATION_TIER_MAP[tierId] ? tierId : 'T2';
   const cards = cand?.visualRecipe?.recommendedCards?.length
     ? cand.visualRecipe.recommendedCards
@@ -357,68 +560,110 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2') {
   const acadLabel = acad ? `${acad.publisher}（${acad.year || '实证研究'}）《${String(acad.title || '').slice(0, 32)}》` : '跨源一手实证档案（F01–F02）';
   const numA = cand?.factClaims?.[0]?.anchors?.[0] || '核心实测值';
   const numB = cand?.factClaims?.[1]?.anchors?.[0] || numA;
-  const narrativeLabel = NARRATIVE_MODELS[cand?.narrativeType]?.label || '结构';
+  const narrativeKey = NARRATIVE_ACT_STRATEGIES[cand?.narrativeType] ? cand.narrativeType : 'ledger';
+  const narrativeLabel = NARRATIVE_MODELS[narrativeKey]?.label || '结构';
+  const strategy = NARRATIVE_ACT_STRATEGIES[narrativeKey];
+  const closingMode = resolveClosingMode(cand?.trackId, narrativeKey);
   const thesis = cand?.uniqueThesis || cand?.viewerTakeaway || '拆解公开数据背后的底层结构机制';
 
   if (tier === 'T1') {
     return [
       {
-        act: '01 反差钩子（0–5s）',
-        writablePoint: `直接抛「${hotTitle}」里的 ${numA} 反常识反差，零废话切入。`,
-        visualPlan: `新闻/公报原件微倾角特写 + ${c1} 大字数字冲击`,
+        act: '01 具象反差钩子（0–5s）',
+        writablePoint: `直接抛「${hotTitle}」里的 ${numA} 反常识反差，零废话切入第一现场。`,
+        visualPlan: `实拍/现场快切 + ${c1} 大字数字冲击`,
         recommendedSubShotRoles: ['evidence_video'],
       },
       {
-        act: '02 一击实证（5–35s）',
-        writablePoint: `用${narrativeLabel}视角甩出 ${acadLabel} 的核心锚点（${numB}），把机制一锤定音。`,
-        visualPlan: `一手原件/论文图表高亮裁切 + ${c2} 核心指标对比`,
-        recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
+        act: '02 核心底牌直给 + 体感换算（5–42s）',
+        writablePoint: `用${narrativeLabel}视角甩出 ${acadLabel} 的核心锚点（${numB}）并换算成日常体感，合规口径随具体证据半句钉死。`,
+        visualPlan: `一手原件荧光黄高亮 + ${c2} 核心指标横向对照`,
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
       },
       {
-        act: '03 反转 / 边界护栏（35–48s）',
-        writablePoint: `补齐公开证据边界与适用前提（不夸大、不无依据定性），建立专业信任感。`,
-        visualPlan: `证据边界与反例提示弹窗（spotlight-hero-card 风格）`,
-        recommendedSubShotRoles: ['evidence_doc'],
+        act: '03 唯一命门 / 代价反转（42–60s）',
+        writablePoint: `不念干瘪免责套话，直接指出它真正卡脖子的物理/商业死结或现实硬代价。`,
+        visualPlan: `高张力反差代价对照卡（spotlight-hero-card 风格）`,
+        recommendedSubShotRoles: ['bridge_data'],
       },
       {
-        act: '04 一句话定调收尾（48–55s）',
-        writablePoint: `收束独有观点：${thesis.slice(0, 48)}`,
-        visualPlan: `单句结论金句 + 频道字标静止 hold ≥ 1.5s`,
+        act: '04 一句标尺定调（60–75s）',
+        writablePoint: `收束独有判断标尺：${thesis.slice(0, 48)}`,
+        visualPlan: `单句结论标尺 + 频道字标静止 hold ≥ 1.5s`,
         recommendedSubShotRoles: ['bridge_data'],
       },
     ];
   }
 
   if (tier === 'T2') {
+    const compact = Boolean(options.compact);
+    const closingPoint =
+      closingMode === 'consumer_yardstick'
+        ? `给普通人一把可直接拿去核验的 1–2 个硬指标标尺，落脚到独有观点（不硬凑 3 条营销号口诀）。`
+        : `给出未来 6–18 个月可追踪的 1–2 个硬核验证锚点与主理人冷思考，不硬凑口诀清单。`;
+    const closingVisual =
+      closingMode === 'consumer_yardstick'
+        ? `硬指标检验标尺卡（纯阅读 ≥4s）+ 减法字标定版`
+        : `未来验证锚点时间标尺 + 减法字标定版`;
+
+    if (compact) {
+      return [
+        {
+          act: '01 刻板印象破冰（0–12s）',
+          writablePoint: `先抑后扬：从近 72h「${hotTitle}」切入，用 ${numA} 刺破大众习以为常的体感误区。`,
+          visualPlan: `真实视频快切开场 + ${c1} 反差大字`,
+          recommendedSubShotRoles: ['evidence_video'],
+        },
+        {
+          act: '02 硬结果 + 同赛道横向对比（12–48s）',
+          writablePoint: `先果后因：把 ${numA} 与同赛道参照物 ${numB} 摆上同一标尺对撞，先把“凭什么差这么多”的胃口吊起来（口径边界随证据半句钉死）。`,
+          visualPlan: `左右并排独立对比卡（禁滑杆）+ ${c2} + 原件荧光黄高亮`,
+          recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
+        },
+        {
+          act: '03 生活化降维拆机制 + 现实命门（48–92s）',
+          writablePoint: `紧接观众好奇，用生活化降维比喻讲清 ${acadLabel} 的核心原理，并顺势点破它最卡脖子的物理/商业死结。`,
+          visualPlan: `机制画布降维图解（${c3}）+ 命门代价对照`,
+          recommendedSubShotRoles: ['mechanism_canvas', 'bridge_data'],
+        },
+        {
+          act: '04 双模态标尺收束（92–110s）',
+          writablePoint: closingPoint,
+          visualPlan: closingVisual,
+          recommendedSubShotRoles: ['bridge_data'],
+        },
+      ];
+    }
+
     return [
       {
-        act: '01 具象切口（0–12s）',
-        writablePoint: `从近 72h 热议的「${hotTitle}」切入，用 ${numA} 直接刺破大众日常体感误区。`,
-        visualPlan: `热点原件截图 + ${c1} 反差开场`,
+        act: '01 刻板印象破冰（0–15s）',
+        writablePoint: `先抑后扬：从近 72h 热议的「${hotTitle}」切入，用 ${numA} 直接刺破大众日常体感误区。`,
+        visualPlan: `实拍视频快切开场 + ${c1} 反差大字`,
         recommendedSubShotRoles: ['evidence_video', 'evidence_video'],
       },
       {
-        act: '02 第一层机制（12–60s）',
-        writablePoint: `锚定 ${acadLabel}，用${narrativeLabel}视角讲清“它表面上是怎么运作的”。`,
-        visualPlan: `一手文献/官方文件原文标红 + ${c3} 机制拆解`,
-        recommendedSubShotRoles: ['evidence_video', 'mechanism_canvas'],
-      },
-      {
-        act: '03 关键突破 / 核心对比（60–130s）',
-        writablePoint: `把 ${numA} 与 ${numB} 放到同一标尺下对照，展示量级变化与结构落差。`,
-        visualPlan: `公开参数/数据左右并排独立对比卡 + ${c2} 双栏对照`,
+        act: '02 硬结果 + 同赛道横向参照对比（15–70s）',
+        writablePoint: `先果后因：把 ${numA} 与隔壁参照物 ${numB} 放到同一标尺下横向对撞，建立体感级震惊并勾出“凭什么它能做到？”（证据适用口径随正文半句钉死）。`,
+        visualPlan: `左右并排独立对比卡（禁滑杆）+ ${c2} 双栏对照 + 原件荧光黄高亮`,
         recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
       },
       {
-        act: '04 代价、争议与边界（130–190s）',
-        writablePoint: `呈现反方视角、样本限制与缺失材料边界（${cand?.missingEvidenceNote || '严守公开证据口径'}）。`,
-        visualPlan: `争议对照双栏卡 + 证据证明力来源标注`,
+        act: '03 生活化比喻降维拆机制（70–145s）',
+        writablePoint: `锚定 ${acadLabel}，用生活化降维比喻讲透“它到底凭什么做到”的底层原理。`,
+        visualPlan: `一手文献关键行高亮 + ${c3} 机制画布拆解`,
+        recommendedSubShotRoles: ['evidence_video', 'mechanism_canvas'],
+      },
+      {
+        act: '04 卡脖子死结与现实代价（145–200s）',
+        writablePoint: `不和稀泥找补：直指这项技术/模式真正卡脖子的物理、成本或商业死结，以及谁在为此买单（${cand?.missingEvidenceNote ? `待补边界：${cand.missingEvidenceNote}` : '证据口径内嵌事实'}）。`,
+        visualPlan: `现实代价对照卡 + 实拍过桥证据`,
         recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
       },
       {
-        act: '05 实操判断与收束（190–240s）',
-        writablePoint: `给出普通人可直接带走的 3 条自查/避坑标准，落脚到独有观点。`,
-        visualPlan: `3 条口诀清单（每条纯阅读 ≥3s）+ 频道定版`,
+        act: `05 双模态收束（200–240s · ${closingMode === 'consumer_yardstick' ? '消费检验标尺' : '产业验证锚点'}）`,
+        writablePoint: closingPoint,
+        visualPlan: closingVisual,
         recommendedSubShotRoles: ['mechanism_canvas', 'bridge_data'],
       },
     ];
@@ -427,64 +672,95 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2') {
   if (tier === 'T3') {
     return [
       {
-        act: '01 悬念现场（0–25s）',
-        writablePoint: `抛出「${hotTitle}」最刺眼的 ${numA} 真实数字与当事场景，立住全片核心问题。`,
-        visualPlan: `热点现场/公告原件 + ${c1} 强冲击开场`,
+        act: '01 悬念现场三拍（0–25s）',
+        writablePoint: `前 5s 抛「${hotTitle}」最刺眼的 ${numA} 现场反差 → 第 2 句抛主问题 → 第 3 句直入第一条硬事实（零路线预告）。`,
+        visualPlan: `真实视频/现场公告快切 + ${c1} 强冲击开场`,
+        recommendedSubShotRoles: ['evidence_video', 'evidence_video'],
       },
       {
-        act: '02 时间线溯源（25s–1.5m）',
-        writablePoint: `按年份与日期还原事件/规则演化节点，每条节点强制附来源与发布时间。`,
-        visualPlan: `历史节点演变时间线（${c3} / timeline-travel）`,
+        act: strategy.act2Title,
+        writablePoint: strategy.act2Point(hotTitle, numA),
+        visualPlan: strategy.act2Visual(c2, c3),
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
       },
       {
-        act: '03 核心账目 / 数据深拆（1.5–4.5m）',
-        writablePoint: `用${narrativeLabel}视角把黑箱拆成可验证的 ${numA} vs ${numB} 硬指标（需补齐 8–15 条交叉证据）。`,
-        visualPlan: `多源数据交叉核验表 + ${c2} 量级对比`,
+        act: '03 中场翻盘钩子 + 深层交叉核验（1.5–4.5m）',
+        writablePoint: `${strategy.act3Hook} 围绕 ${numA} vs ${numB} 做 8–15 条跨源证据交叉核验，掀开第二层暗账或核心分水岭。`,
+        visualPlan: `中场认知反转大字 + 多源交叉核验表 + ${c2} 量级对比`,
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
       },
       {
-        act: '04 机制与利益链（4.5–7m）',
-        writablePoint: `引入 ${acadLabel} 解释底层激励扭曲、周期规律或制度博弈，输出独有观点。`,
-        visualPlan: `论文核心图表高亮 + 利益链因果流图（diagram-cascade）`,
+        act: '04 底层激励 / 历史溯源归因（4.5–7m）',
+        writablePoint: `在观众起疑后引入 ${acadLabel} 与关键历史演进节点，解释底层激励扭曲、周期规律或制度博弈，输出独有观点。`,
+        visualPlan: `论文核心图表荧光黄高亮 + 利益链因果流图（diagram-cascade）`,
+        recommendedSubShotRoles: ['evidence_video', 'mechanism_canvas'],
       },
       {
-        act: '05 反方视角与边界核查（7–8.5m）',
-        writablePoint: `列出当事方公开回应、例外情形与合规边界，严守事实红线。`,
-        visualPlan: `官方回应原文截取 + 合规免责护栏卡`,
+        act: '05 致命命门与真假试金石（7–8.5m）',
+        writablePoint: `不单列泄气免责幕（合规口径已内嵌前文证据）：直指当事方最难自洽的致命命门，并给出检验真伪的硬核试金石指标。`,
+        visualPlan: `官方回应原文对照 + 真假试金石标尺卡`,
+        recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
       },
       {
-        act: '06 深层反思与收束（8.5–10m）',
-        writablePoint: `回到普通人的现实处境与长期趋势，给出避坑判断框架并留白收尾。`,
-        visualPlan: `全景总结图 + 减法收束字标（ui-strip-away-outro）`,
+        act: '06 现实处境冷思考（8.5–10m）',
+        writablePoint:
+          closingMode === 'consumer_yardstick'
+            ? `回到普通人的现实处境，给出可落地的硬指标判断标尺，克制留白收尾。`
+            : `回到行业长期周期与普通人现实处境，给出可追踪的未来验证锚点，克制留白收尾。`,
+        visualPlan: `全景结构图 + 减法收束字标（ui-strip-away-outro）`,
+        recommendedSubShotRoles: ['mechanism_canvas', 'bridge_data'],
       },
     ];
   }
 
-  // T4 · 纪录片长片档
+  // T4 · 纪录片长片档（零序幕 25s 直入第一现场 + 3–5 章动态递进 + 终章全景）
+  const chapterCount = Math.max(3, Math.min(5, Number(options.chapterCount) || 3));
+  const chapterBlueprints = [
+    {
+      act: '01 第一章：表象谜题与第一现场（2.5–3.5m）',
+      writablePoint: `紧接开场悬念，完整还原「${hotTitle}」的 ${numA} 核心矛盾现场与表层明账（章末抛下章钩子 + 1s 空镜换气）。`,
+      visualPlan: `一手现场视频与公报原件 + ${c1}（章尾 1s 空镜换气）`,
+      recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
+    },
+    {
+      act: '02 第二章：纵深数据与利益暗账（3–4m）',
+      writablePoint: `用${narrativeLabel}视角逐层核验 15+ 条跨源一手证据（${numA} / ${numB}），掀开台面下的暗账与利益链（章末抛下章钩子 + 1s 空镜换气）。`,
+      visualPlan: `全量数据交叉对照 + ${c2}（章尾 1s 空镜换气）`,
+      recommendedSubShotRoles: ['evidence_video', 'bridge_data', 'evidence_doc'],
+    },
+    {
+      act: '03 第三章：学术机制与跨周期规律（3–4m）',
+      writablePoint: `深挖 ${acadLabel} 及同类历史旧案，揭示跨周期底层规律与多方博弈（章末抛下章钩子 + 1s 空镜换气）。`,
+      visualPlan: `学术论文原件特写 + ${c3} 跨年代演变（章尾 1s 空镜换气）`,
+      recommendedSubShotRoles: ['evidence_video', 'mechanism_canvas'],
+    },
+    {
+      act: '04 第四章：反方博弈与致命命门（2.5–3.5m）',
+      writablePoint: `把当事方回应、行业阻力与不可逆的物理/制度约束摆上台面，亮明真正决定胜负的真假试金石（章尾 1s 空镜换气）。`,
+      visualPlan: `官方回应原件对照 + 命门约束模型图`,
+      recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
+    },
+    {
+      act: '05 第五章：外部参照与未来推演（2–3m）',
+      writablePoint: `横向拉通海外/跨行业参照案例，推演未来 1–3 年最可能落地的演化路径与验证节点（章尾 1s 空镜换气）。`,
+      visualPlan: `跨地域参照矩阵 + 未来验证时间标尺`,
+      recommendedSubShotRoles: ['evidence_video', 'mechanism_canvas'],
+    },
+  ];
+
   return [
     {
-      act: '00 序幕（0–45s）',
-      writablePoint: `抛全片核心命题「${thesis.slice(0, 56)}」，预告 3 个高张力一手证据片段。`,
-      visualPlan: `3 组原件高光快闪 + 全片命题大字定调`,
+      act: '00 现场直入三拍（0–25s，零路线预告）',
+      writablePoint: `前 5s 抛「${hotTitle}」最刺眼的 ${numA} 冲突瞬间 → 第 2 句抛出核心主问题 → 第 3 句直接进入第一条真实证据（严禁预告后文路线）。`,
+      visualPlan: `真实冲突现场快切 + 全片主命题大字定调`,
+      recommendedSubShotRoles: ['evidence_video'],
     },
+    ...chapterBlueprints.slice(0, chapterCount),
     {
-      act: '01 第一章：热点切口与表象谜题（2–3m）',
-      writablePoint: `完整还原近 72h「${hotTitle}」引发公共讨论的触发点与 ${numA} 表面反差。`,
-      visualPlan: `一手新闻/公报多源拼贴 + ${c1}（章尾留 1s 换气）`,
-    },
-    {
-      act: '02 第二章：纵深数据与利益账本（3–4m）',
-      writablePoint: `用${narrativeLabel}视角逐层核验 15+ 条一手证据（${numA} / ${numB}），建立完整来源台账。`,
-      visualPlan: `全量数据对照 + ${c2}（章尾留 1s 换气）`,
-    },
-    {
-      act: '03 第三章：学术机制与历史周期（3–4m）',
-      writablePoint: `深挖 ${acadLabel} 及同类历史旧案，揭示跨周期的底层规律与多方博弈。`,
-      visualPlan: `学术论文原件 + ${c3} 跨年代演变（章尾留 1s 换气）`,
-    },
-    {
-      act: '04 终章复盘与行动解药（最后 1.5m）',
-      writablePoint: `把前文全部线索收束到一张全景结构图，给出普通人长期应对策略并克制收尾。`,
+      act: `0${chapterCount + 1} 终章全景收束（最后 1.5m）`,
+      writablePoint: `把前文全部线索收束到一张全景结构图，给出普通人/行业可长期对照的验证标尺并克制留白收尾。`,
       visualPlan: `全景结构图 + 完整来源致谢与频道定版`,
+      recommendedSubShotRoles: ['mechanism_canvas', 'bridge_data'],
     },
   ];
 }

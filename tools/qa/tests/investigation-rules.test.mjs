@@ -14,12 +14,11 @@ import {
 } from '../../shared/investigation-rules.mjs';
 import { hasConfiguredBgmTrack, runPreDeliverQa } from '../pre-deliver-qa.mjs';
 
-test('resolveProjectProfile switches cleanly between promo and investigation', () => {
-  assert.equal(resolveProjectProfile({ durationTier: 'T1' }), 'promo');
+test('resolveProjectProfile enforces single-track investigation across T1-T4', () => {
+  assert.equal(resolveProjectProfile({ durationTier: 'T1' }), 'investigation');
+  assert.equal(resolveProjectProfile({ durationTier: 'T2' }), 'investigation');
   assert.equal(resolveProjectProfile({ durationTier: 'T3' }), 'investigation');
   assert.equal(resolveProjectProfile({ durationTier: 'T4' }), 'investigation');
-  assert.equal(resolveProjectProfile({ durationTier: 'T2', hasTopicBrief: true }), 'investigation');
-  assert.equal(resolveProjectProfile({ profile: 'promo', durationTier: 'T4' }), 'promo');
   assert.equal(resolveProjectProfile({ profile: 'investigation', durationTier: 'T1' }), 'investigation');
 });
 
@@ -141,7 +140,7 @@ test('validateReadingBudgets enforces pure reading thresholds and 13-23f entranc
   assert.equal(res.warnings.length, 1);
 });
 
-test('validateInvestigationSfx blocks noisy SFX in investigation mode while keeping promo mode untouched', () => {
+test('validateInvestigationSfx blocks noisy SFX unless explicitly allowInInvestigation', () => {
   const assets = [
     { id: '1', file: 'soft-impact.mp3', license: 'CC0' },
     { id: '2', file: 'page-turn.wav', license: 'CC0' },
@@ -150,10 +149,6 @@ test('validateInvestigationSfx blocks noisy SFX in investigation mode while keep
   const inv = validateInvestigationSfx(assets, { profile: 'investigation' });
   assert.equal(inv.ok, false);
   assert.equal(inv.blockers.length, 2);
-
-  const promo = validateInvestigationSfx(assets, { profile: 'promo' });
-  assert.equal(promo.ok, true);
-  assert.equal(promo.blockers.length, 0);
 });
 
 test('runPreDeliverQa runs full investigation checks end-to-end on a topic directory', () => {

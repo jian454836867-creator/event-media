@@ -320,14 +320,16 @@ export const Inspector: React.FC = () => {
               <input
                 type="number"
                 value={Number((clip.inOffset / inFps).toFixed(2))}
-                min={0}
+                min={card?.kind === "video" || card?.kind === "audio" ? 0 : undefined}
                 step={0.1}
                 onFocus={begin}
                 onChange={(e) => {
                   const val = Number(e.target.value);
                   if (Number.isFinite(val)) {
+                    const isNativeMedia = card?.kind === "video" || card?.kind === "audio";
+                    const nextOffset = Math.round(val * inFps);
                     updateClip(clip.id, {
-                      inOffset: Math.max(0, Math.round(val * inFps)),
+                      inOffset: isNativeMedia ? Math.max(0, nextOffset) : nextOffset,
                     });
                   }
                 }}
@@ -342,10 +344,14 @@ export const Inspector: React.FC = () => {
                 title={t("insp.restore.title")}
                 onClick={() => {
                   begin();
+                  const baseSourceFrames =
+                    clip.sourceDuration !== undefined
+                      ? Math.round((clip.sourceDuration * fps) / cardFps(card))
+                      : sourceLength(card, fps);
                   updateClip(clip.id, {
                     duration: Math.max(
                       2,
-                      Math.round((sourceLength(card, fps) - clip.inOffset) / clip.speed),
+                      Math.round((baseSourceFrames - clip.inOffset) / clip.speed),
                     ),
                   });
                 }}

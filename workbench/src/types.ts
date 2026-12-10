@@ -17,6 +17,8 @@ export interface ClipData {
   start: number;
   /** 时间轴上占据的长度（帧）——可短于/长于卡片原始时长（裁剪/定格延长） */
   duration: number;
+  /** 成片单元独立源时长（帧，由 buildProjectFromManifest 写入，避免同组件组内不同时长子镜互相污染 baseDuration） */
+  sourceDuration?: number;
   /** 裁入点：从卡片素材的第几帧开始播（源帧），控制动效的进场时机 */
   inOffset: number;
   /** 变速倍率：每走 1 时间轴帧，源时间前进 speed 帧 */

@@ -111,6 +111,7 @@ export const buildProjectFromManifest = (m: WorkbenchManifest = MANIFEST!): Proj
         ...(u.actId ? { actId: u.actId } : {}),
         start: Math.max(0, Math.round(u.from)),
         duration: Math.max(2, Math.min(Math.round(u.duration), m.total - Math.max(0, Math.round(u.from)))),
+        sourceDuration: Math.max(2, Math.round(u.duration)),
         props:
           kind === "caption"
             ? { size: 46, bottom: 24, ...inheritedProps(m, u.themeKey, u.props) }

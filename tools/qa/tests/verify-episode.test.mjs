@@ -10,6 +10,7 @@ import {
   pickSmartKeyframeOffset,
   REPO_ROOT,
   runZeroDepTypecheck,
+  scanEpisodeCueTokens,
   verifyEpisode,
 } from '../verify-episode.mjs';
 
@@ -121,9 +122,12 @@ export const WORKBENCH = withNarration(
 
     const res = await verifyEpisode(tmp, { noStills: true });
     assert.equal(res.ok, true, `预期通过但失败: ${res.blockers.join('; ')}`);
-    assert.equal(res.checks.cueScan.checkedQueries, 1);
+    assert.equal(res.checks.cueScan.checkedQueries, 2);
     assert.equal(res.checks.cueScan.missedQueries.length, 0);
     assert.equal(fs.existsSync(appleDouble), false, '._* 元数据残留应被自动清除');
+    const persistedReport = path.join(tmp, '文案', 'review', 'verify-episode.json');
+    assert.equal(fs.existsSync(persistedReport), true, 'verifyEpisode 应自动落盘 文案/review/verify-episode.json');
+    assert.equal(JSON.parse(fs.readFileSync(persistedReport, 'utf8')).ok, true);
 
     // 验证 PureEvidenceVideo 编译期物理封锁 children：只要包裹子元素即 TS 编译报错阻断
     fs.writeFileSync(
@@ -141,6 +145,21 @@ export const Illegal: React.FC = () => (
     const badRes = await verifyEpisode(tmp, { noStills: true });
     assert.equal(badRes.ok, false, 'PureEvidenceVideo 传入 children 必须在编译期被 tsc 阻断');
     assert.ok(badRes.blockers.some((b) => /never|children|TS2322/i.test(b)));
+
+    // 移除非法文件后，注入未命中词元，验证 cue() MISS 必须直接阻断（blockers）而非仅 warning
+    fs.rmSync(path.join(srcDir, 'IllegalOverlay.tsx'), { force: true });
+    fs.writeFileSync(
+      path.join(srcDir, 'ShotMiss.tsx'),
+      `import React from 'react';
+import { cue } from './cueMap';
+export const ShotMiss: React.FC = () => <div>{cue('S01', '不存在的词元')}</div>;
+`,
+      'utf8',
+    );
+    const missRes = await verifyEpisode(tmp, { noStills: true });
+    assert.equal(missRes.ok, false, 'cue() 词元未命中必须作为 blocker 阻断');
+    assert.equal(missRes.checks.cueScan.missedQueries.length, 1);
+    assert.ok(missRes.blockers.some((b) => b.includes('不存在的词元') && b.includes('MISS')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -161,6 +180,134 @@ test('4. purgeJunkFiles 递归清除 ._* 与 .DS_Store 且不误删正常源码'
     const out = purgeJunkFiles(tmp);
     assert.equal(out.removedCount, 2);
     assert.equal(fs.existsSync(path.join(tmp, 'sub', 'clip.mp4')), true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('5. scanEpisodeCueTokens 按词法块隔离同名 scopedCue 局部变量，避免跨母分镜误报 MISS', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emv3-scoped-cue-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, 'cueMap.ts'),
+      renderCueMapTs({
+        fps: 30,
+        shotsMap: {
+          S01: [{ w: '开场实拍', f: 6, e: 24 }],
+          S02: [{ w: '核心结论', f: 12, e: 36 }],
+        },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, 'MultiShots.tsx'),
+      `import { scopedCue } from './cueMap';
+export const ShotA = () => {
+  const c = scopedCue('S01', 0, 120);
+  return <div>{c('开场实拍')}</div>;
+};
+export const ShotB = () => {
+  const c = scopedCue('S02', 0, 120);
+  return <div>{c('核心结论')}</div>;
+};
+`,
+      'utf8',
+    );
+    const res = scanEpisodeCueTokens(tmp);
+    assert.equal(res.checkedQueries, 2);
+    assert.equal(res.missedQueries.length, 0);
+    assert.equal(res.blockers.length, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('6. scanEpisodeCueTokens 完整支持候选数组、cueRange 尾词与 splitShotByCues atQuery', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emv3-cue-arr-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, 'cueMap.ts'),
+      renderCueMapTs({
+        fps: 30,
+        shotsMap: {
+          S02: [
+            { w: '这块', f: 6, e: 14 },
+            { w: '锂离子', f: 15, e: 30 },
+            { w: '电池', f: 31, e: 45 },
+            { w: '能量密度', f: 46, e: 66 },
+          ],
+        },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, 'Shot02.tsx'),
+      `import { cue, cueRange, scopedCue, splitShotByCues } from './cueMap';
+const subs = splitShotByCues('S02', 0, 120, [
+  { id: 'S02-A', atQuery: ['七百五十六', '锂离子'] },
+  { id: 'S02-B', atQuery: '能量密度' },
+]);
+export const Shot02 = () => {
+  const a = cue('S02', ['七百五十六', '锂离子']); // 至少 1 个命中 → 通过
+  const rOk = cueRange('S02', '锂离子', '能量密度'); // 顺向命中 → 通过
+  const c = scopedCue('S02', 0, 120);
+  const cArr = c(['缺席A', '缺席B']); // 全落空 → blocker
+  const rBad = cueRange('S02', '能量密度', '锂离子'); // 尾词在 start 之前 → blocker
+  return <div>{a + rOk.from + cArr + rBad.to + subs.length}</div>;
+};
+`,
+      'utf8',
+    );
+    const res = scanEpisodeCueTokens(tmp);
+    assert.equal(res.checkedQueries, 7);
+    assert.equal(res.missedQueries.length, 2);
+    assert.equal(res.blockers.length, 2);
+    assert.ok(res.blockers.some((b) => b.includes('缺席A')));
+    assert.ok(res.blockers.some((b) => b.includes("cueRange('S02', ..., '锂离子')")));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('7. scanEpisodeCueTokens 阻断 { nth: 2 } 落空与 splitShotByCues 逆序 atQuery', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emv3-cue-nth-order-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, 'cueMap.ts'),
+      renderCueMapTs({
+        fps: 30,
+        shotsMap: {
+          S03: [
+            { w: '第一项', f: 6, e: 18 },
+            { w: '成本', f: 20, e: 32 },
+            { w: '第二项', f: 35, e: 50 },
+          ],
+        },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, 'Shot03.tsx'),
+      `import { cue, splitShotByCues } from './cueMap';
+// 子镜 2 的 atQuery「第一项」出现在子镜 1 的「第二项」之前，顺序游标必须拦截
+const subs = splitShotByCues('S03', 0, 180, [
+  { id: 'S03-A' },
+  { id: 'S03-B', atQuery: '第二项' },
+  { id: 'S03-C', atQuery: '第一项' },
+]);
+export const Shot03 = () => {
+  const ok1 = cue('S03', '成本', { nth: 1 });
+  const bad2 = cue('S03', '成本', { nth: 2 }); // 仅出现 1 次，nth: 2 必须阻断
+  return <div>{ok1 + bad2 + subs.length}</div>;
+};
+`,
+      'utf8',
+    );
+    const res = scanEpisodeCueTokens(tmp);
+    assert.equal(res.checkedQueries, 4);
+    assert.equal(res.missedQueries.length, 2);
+    assert.ok(res.blockers.some((b) => b.includes('nth: 2')));
+    assert.ok(res.blockers.some((b) => b.includes('[2].atQuery')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -15,10 +15,22 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { purgeJunkFiles } from '../shared/fs-clean.mjs';
+import { mapWithConcurrency } from '../shared/async-pool.mjs';
+import { ensureHotDir } from '../shared/cache-paths.mjs';
+import { isJunkFile, purgeJunkFiles } from '../shared/fs-clean.mjs';
+import { getLatestSrcMtimeMs } from './archive-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
+const WORKBENCH_ROOT = path.join(REPO_ROOT, 'workbench');
+
+function findEntryPoint(srcDir) {
+  for (const name of ['index.ts', 'index.tsx', 'Root.tsx']) {
+    const p = path.join(srcDir, name);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
 
 /** 3D 翻转/动效过渡态标准采样帧（严格取 0.7 * dur，规避 0.5 * dur 侧立 90° 死点） */
 export function computeTransitionSampleFrame(at, dur) {
@@ -93,47 +105,143 @@ export function buildDefaultTargets(narrationPlan, assetCoverage = null) {
   return targets;
 }
 
-export async function renderEpisodeQaStills(topicDir, { compositionId = 'Main', targets = null } = {}) {
+export function getLatestPublicMtimeMs(publicDir) {
+  let latest = 0;
+  if (!publicDir || !fs.existsSync(publicDir)) return latest;
+  const walk = (cur) => {
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      if (ent.name.startsWith('.') || isJunkFile(ent.name)) continue;
+      const full = path.join(cur, ent.name);
+      try {
+        if (ent.isDirectory()) walk(full);
+        else {
+          const mt = fs.statSync(full).mtimeMs;
+          if (mt > latest) latest = mt;
+        }
+      } catch {
+        /* ignore broken symlinks */
+      }
+    }
+  };
+  try {
+    walk(publicDir);
+  } catch {
+    /* ignore */
+  }
+  return latest;
+}
+
+export function isBuildCacheReusable(buildDir, projDir, srcDir, publicDir) {
+  const buildIndex = path.join(buildDir, 'index.html');
+  if (!fs.existsSync(buildIndex)) return false;
+  try {
+    const buildMtime = fs.statSync(buildIndex).mtimeMs;
+    const srcMtime = getLatestSrcMtimeMs(srcDir);
+    const pubMtime = getLatestPublicMtimeMs(publicDir);
+    if (buildMtime < Math.max(srcMtime, pubMtime)) return false;
+    const html = fs.readFileSync(buildIndex, 'utf8');
+    if (html.includes('/Volumes/')) return false;
+    const cwdMatch = html.match(/window\.remotion_cwd\s*=\s*("[^"]*"|'[^']*')/);
+    if (cwdMatch) {
+      const raw = cwdMatch[1];
+      const parsedCwd = raw.startsWith('"') ? JSON.parse(raw) : raw.slice(1, -1);
+      if (path.resolve(parsedCwd) !== path.resolve(projDir)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function renderEpisodeQaStills(topicDir, { compositionId = 'Main', targets = null, concurrency = 3 } = {}) {
   const absTopic = path.resolve(topicDir);
   const projDir = path.join(absTopic, '工程');
+  const srcDir = path.join(projDir, 'src');
   const buildDir = path.join(projDir, 'build');
-  const planPath = path.join(projDir, 'src', 'narration.generated.json');
-  if (!fs.existsSync(buildDir)) {
-    throw new Error(`找不到打包目录 ${buildDir}，请先使用底座 remotion bundle 生成 build/`);
-  }
+  const publicDir = path.join(projDir, 'public');
+  const planPath = path.join(srcDir, 'narration.generated.json');
+
   const plan = fs.existsSync(planPath) ? JSON.parse(fs.readFileSync(planPath, 'utf8')) : { shots: [] };
   const covPath = path.join(absTopic, '素材', 'asset-coverage.json');
   const coverage = fs.existsSync(covPath) ? JSON.parse(fs.readFileSync(covPath, 'utf8')) : null;
   const finalTargets = Array.isArray(targets) && targets.length > 0 ? targets : buildDefaultTargets(plan, coverage);
 
-  const req = createRequire(path.join(REPO_ROOT, 'workbench', 'package.json'));
+  const req = createRequire(path.join(WORKBENCH_ROOT, 'package.json'));
+  const { bundle } = req('@remotion/bundler');
   const { selectComposition, renderStill, openBrowser } = req('@remotion/renderer');
+
+  // 优先复用未过期且路径一致的 build/；否则自动使用内置盘 workbench/node_modules 零依赖打包，避免缓存污染
+  let serveUrl = null;
+  let ownsServeUrl = false;
+  let tempPublic = null;
+  const canReuseBuild = isBuildCacheReusable(buildDir, projDir, srcDir, publicDir);
+
+  if (canReuseBuild) {
+    serveUrl = buildDir;
+  } else {
+    const entryPoint = findEntryPoint(srcDir);
+    if (!entryPoint) {
+      throw new Error(`找不到打包目录 ${buildDir}，且 ${srcDir} 下无 index.ts(x) / Root.tsx 入口`);
+    }
+    tempPublic = path.join(ensureHotDir('verify'), `stills-pub-${process.pid}-${Date.now()}`);
+    fs.mkdirSync(tempPublic, { recursive: true });
+    if (fs.existsSync(publicDir)) {
+      fs.cpSync(publicDir, tempPublic, {
+        recursive: true,
+        dereference: true,
+        filter: (src) => !isJunkFile(path.basename(src)),
+      });
+    }
+    const wbModules = path.join(WORKBENCH_ROOT, 'node_modules');
+    serveUrl = await bundle({
+      entryPoint,
+      publicDir: tempPublic,
+      webpackOverride: (config) => ({
+        ...config,
+        resolve: {
+          ...config.resolve,
+          symlinks: false,
+          modules: [wbModules, ...(config.resolve?.modules ?? ['node_modules'])],
+        },
+      }),
+    });
+    ownsServeUrl = true;
+  }
 
   const outDir = path.join(projDir, 'out', 'qa');
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
 
-  const browser = await openBrowser('chrome', { chromiumOptions: { gl: 'angle' } });
-  const rendered = [];
+  let browser = null;
+  let rendered = [];
   try {
-    const comp = await selectComposition({ serveUrl: buildDir, id: compositionId, puppeteerInstance: browser });
-    for (const t of finalTargets) {
+    browser = await openBrowser('chrome', { chromiumOptions: { gl: 'angle' } });
+    const comp = await selectComposition({ serveUrl, id: compositionId, puppeteerInstance: browser });
+    rendered = await mapWithConcurrency(finalTargets, concurrency, async (t) => {
       const f = Math.min(comp.durationInFrames - 1, Math.max(0, Math.round(t.frame)));
       const output = path.join(outDir, t.name);
       await renderStill({
         composition: comp,
-        serveUrl: buildDir,
+        serveUrl,
         output,
         frame: f,
         puppeteerInstance: browser,
       });
-      rendered.push({ name: t.name, frame: f, output });
-    }
+      return { name: t.name, frame: f, output };
+    });
   } finally {
-    await browser.close({ silent: true });
+    if (browser) {
+      try { await browser.close({ silent: true }); } catch { /* ignore */ }
+    }
+    if (ownsServeUrl && serveUrl) {
+      fs.rmSync(serveUrl, { recursive: true, force: true });
+    }
+    if (tempPublic) {
+      fs.rmSync(tempPublic, { recursive: true, force: true });
+    }
     purgeJunkFiles(outDir);
   }
-  return { ok: true, count: rendered.length, outDir, rendered };
+  return { ok: true, reusedBuild: canReuseBuild, count: rendered.length, outDir, rendered };
 }
 
 /** 解析 --frames 参数（支持 "120,360" 或 "S01_mid:120,S02_mid:360"） */
@@ -167,16 +275,18 @@ if (isMain) {
   let compositionId = 'Main';
   let framesRaw = '';
   let specPath = '';
+  let concurrency = 3;
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--topic' && argv[i + 1]) { topic = argv[++i]; }
     else if ((argv[i] === '--composition' || argv[i] === '--comp') && argv[i + 1]) { compositionId = argv[++i]; }
     else if (argv[i] === '--frames' && argv[i + 1]) { framesRaw = argv[++i]; }
     else if (argv[i] === '--spec' && argv[i + 1]) { specPath = argv[++i]; }
+    else if (argv[i] === '--concurrency' && argv[i + 1]) { concurrency = Math.max(1, Number(argv[++i]) || 3); }
     else if (!argv[i].startsWith('--') && !topic) { topic = argv[i]; }
   }
   if (!topic) {
-    console.error('用法：node tools/qa/sample-stills.mjs --topic "项目输出/<编号>" [--composition Main] [--frames "S01:120,S02:360"] [--spec frames.json]');
+    console.error('用法：node tools/qa/sample-stills.mjs --topic "项目输出/<编号>" [--composition Main] [--frames "S01:120,S02:360"] [--spec frames.json] [--concurrency 3]');
     process.exit(2);
   }
   let targets = null;
@@ -186,7 +296,7 @@ if (isMain) {
   } else if (framesRaw) {
     targets = parseFramesArg(framesRaw);
   }
-  renderEpisodeQaStills(topic, { compositionId, targets })
+  renderEpisodeQaStills(topic, { compositionId, targets, concurrency })
     .then((res) => console.log(JSON.stringify(res, null, 2)))
     .catch((err) => {
       console.error(err instanceof Error ? err.message : String(err));

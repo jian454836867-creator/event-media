@@ -1,386 +1,119 @@
-# pipeline — 八阶段制作流水线
+# pipeline — event-media-v3 八阶段制作流水线
 
-八阶段，方向性问题不进昂贵的逐镜头阶段。
-实证细节来自多支已交付宣传片的复盘（模板片见 `template/`）。
+本文件定义 `event-media-v3` 深度调查与科普口播视频的唯一标准流水线（阶段 0–7）。所有选题（T1–T4 2.0）统一执行 `investigation` 硬门禁，具体几何安全区、口播禁用词、三级子分镜护栏与联网白名单均以仓库根 `AGENTS.md` 为唯一事实源。
 
 ## 目录
 
-- 阶段 0：产品理解与执行约束
-- 阶段 1：视觉方向与 styleframe
-- 阶段 2：功能到镜头映射
-- 阶段 3：分镜与制作放行
-- 阶段 4：最终素材采集
-- 阶段 5：逐镜头实现
-- 阶段 6：声音设计
-- 阶段 7：独立终检与交付
+- 阶段 0：选题立项、一手调研与证据固化
+- 阶段 1：口播定稿与豆包审音配音
+- 阶段 2：视觉方向与镜头卡选型
+- 阶段 3：分镜与三级子分镜规划
+- 阶段 4：真实视频与原件取证素材采集
+- 阶段 5：逐镜头实现与静帧自检
+- 阶段 6：声音设计（本地 CC0 优先 + 卡拍/BGM）
+- 阶段 7：独立终检与无头归档交付
 
-本文件是**自主自由创作**的完整流水线：阶段 0–3 的判断由 Agent 根据项目内容
-自主完成并记录，不逐阶段等待用户确认，然后连续进入阶段 4–7。用户已给出的
-用途、受众、功能、画幅、音频或数据要求都是硬约束。
-
-直接使用 Ink Press 模板不进入本流水线，按 `template/TEMPLATE.md` 的原有替换
-流程执行；模板文档引用阶段 4 时只借用其中的素材采集方法。
-
-**共同创作从 `guided-free-creation.md` 进入本文件时，不要从头重跑。** 该流程
-已经完成并确认阶段 0–3；直接从阶段 4 最终素材采集继续，不重新询问或重新设计。
-
-两处执行原则（实战复盘已吸收）：
-
-1. **最终设计 spec 与分镜共同构成制作放行。** 分镜表长在设计 spec 里
-   （`| # | 时间 | 镜头 | 关键动效 |` 四列）；确认放行不重新打开已确认的
-   业务或创意问题，只补实现必要的未决项。
-2. **验收贯穿全程，不是最后一个阶段。** 每个镜头任务以 `node tools/qa/verify-episode.mjs` / `node tools/qa/sample-stills.mjs`
-   单 Chromium 静帧肉眼验收收尾（产物每次清空并写入 `out/qa/`，严禁裸跑 `npx remotion still`）。
-   阶段 7 只是把这套贯穿动作升级为对照 aesthetic-rules.md 的正式自检报告。
-
-另注顺序弹性：styleframe 可以先用 HTML 与少量安全预检素材；重要的是**逐镜头
-实现开始前最终素材必须依据已定案的分镜采集**——素材方向错误拖到逐镜头阶段后
-才暴露，代价是整套场景报废。
+两处执行铁律：
+1. **证据先固化再深挖**：立项瞬间锁死 `文案/locked-evidence.json`，下游重跑 `research.mjs --topic-dir` 仅增量去重追加，永不覆盖早期已核实证据。
+2. **验收贯穿全程、默认不整片渲染**：每镜头完成即用 `node tools/qa/verify-episode.mjs` / `node tools/qa/sample-stills.mjs` 单 Chromium 静帧自检（产物每次清空并写入 `工程/out/qa/`，严禁裸跑 `npx remotion still`）。阶段 7 通过后直接 `--deliver --no-open` 无头归档入「成片库」，由用户在工作台审核定稿并在「导出库」触发渲染。
 
 ---
 
-## 阶段 0：产品理解与执行约束
+## 阶段 0：选题立项、一手调研与证据固化
 
-立项时运行 `node workbench/scripts/new-topic.mjs "选题名称"`，或在工作台「导出库」里新建选题。
-命令返回 `项目输出/<编号>/`。本期简报、定稿和采集素材都放在该选题目录，原始素材放 `素材/`，可运行的 Remotion 工程放 `工程/`。
-镜头实际引用的媒体整理到 `工程/public/`，随工程交付。仓库根目录用于流水线代码和可复用资源。
+1. **立项**：在工作台「新建选题」一键立项（系统通过 `recommendDurationTier(cand)` 按取证密度自动推荐并预选 T1–T4 2.0 档位，用户拍板或手动改档后立项），或运行 `node workbench/scripts/new-topic.mjs "选题名称"`。所有资料严格收口于 `项目输出/<编号>/`（`文案/`、`素材/`、`工程/`、`成片/`、`交付包/`）。
+2. **档位与叙事骨架**：按 `references/narrative-architectures.md` 锁定 T1–T4 2.0 时长档位（`T1 30–75s / T2 75s–4m / T3 4–10m / T4 10m+`）及 6 大叙事模型第 2/3 幕动态变阵策略。
+3. **增量深挖一手档案**：按 `tools/paper-research/README.md` 显式开网执行 `node tools/paper-research/research.mjs search "<选题>" --topic-dir "项目输出/<编号>"`（或 `arxiv` / `doi` 子命令），按 `topic-brief.json` 的 `tierRecommendation.minAdditionalSources` 补足去重一手材料（脚本自动置顶保留 `locked-evidence.json` 中的 `F01..F0k`，仅去重追加新材料至 `文案/research-dossier.json/.md` 与 `source-ledger.md`）。
+4. **原件取证截图**：显式开网运行 `node tools/evidence-capture/capture.mjs "项目输出/<编号>"`，抓取 2x 高清原件截图及词/行级精确坐标 `anchorBoxes` / `bgLuminance` 至 `素材/evidence/{F01.png..., manifest.json}`。
 
-在写视频代码或采集最终素材前，只读检查项目的定位、主要功能、页面状态、视觉
-tokens、启动方式和数据风险。先按 `references/narrative-architectures.md` 根据目标时长（T1 30–60s / T2 1.5–4min / T3 5–10min / T4 10min+）选定叙事架构与取证深度；涉及科技、学术、科普或需要一手数据背书的选题时，
-按 `tools/paper-research/README.md` 执行 `node tools/paper-research/research.mjs search "<选题>" --topic-dir "项目输出/<编号>"`（或 `arxiv` / `doi` 子命令），从 OpenAlex / arXiv / Crossref / Semantic Scholar / Wikipedia / HN 拉取可溯源事实并写入 `文案/research-dossier.json` 与 `.md`，后续简报、分镜与口播中的所有数据指标优先锚定 `F01..Fnn` 一手信源。
-根据项目证据、调研档案和用户已有描述，生成产品简报与需求到
-执行决策表，明确用途、受众、核心卖点、必须展示功能、时长/画幅/语言、音频和
-数据口径对本片的实际影响。
-
-自主自由创作由 Agent 对缺省项作动态判断并写入设计 spec，不暂停要求用户确认。
-用户指定了 BGM 时，先按 `references/music-beat-sync.md` 分析节奏；未指定时由 Agent
-根据产品与发布场景在阶段 6 选型。公开演示数据可在确认其公开属性后使用；客户、
-个人、内部、密钥、实时或其他敏感数据一律先虚构、脱敏或冻结。
-
-**产出**：产品简报；需求到执行决策表；明确的数据与音频约束。
+**产出**：`文案/topic-brief.json`、`文案/locked-evidence.json`、`文案/research-dossier.json/.md`、`文案/source-ledger.md`、`素材/evidence/manifest.json`。
 
 ---
 
-## 阶段 1：视觉方向与 styleframe
+## 阶段 1：口播定稿与豆包审音配音
 
-**目标**：用最便宜的产物锁定全片色板、字体、光感与运镜气质，
-让所有方向性争论发生在写第一行 Remotion 代码之前。
+1. **纯享口播写稿**：严格按 `references/scriptwriter-persona.md`（实战派主理人掏心窝子复盘口吻：碎句气口、数据体感化、生活化降维比喻、合规边界随具体证据半句内嵌、零绝对禁用词/括号/视觉序号/`。。。`）完成纯享口播正文，确保前 30 秒不触发 `OB01–OB06` 黑名单。
+2. **拆母分镜入 `文案/script.json`**：按母分镜 ID（`S01..Sxx`，每段 `10s–28s` 讲透一个完整小论点，严禁超 `28s`）拆分，遵守数字读音与字幕断句红线（`tts_text` 中 `≥4` 位统计数字加千分位逗号、`3` 位数+款/期/型写中文基数词、年份与编号不加逗号；遇英文专有名词或 `≥4` 位数字用句号 `。` 独立断句，确保单条字幕视觉宽 `<= 22` 字）。
+3. **审音与批量配音**：按 `tools/doubao-tts/README.md` 运行 `hotwords.mjs scan` / `verify-pronunciation`，再显式开网运行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（无需单独 `--test-connection`），产出 48kHz 单段 WAV、服务级词轴与 `文案/review/audio_qa_report.json`（确认 `PASS`）。
 
-**具体操作**：
-
-1. 根据当前项目生成最多 3 个文字方向。每个方向附一组**动效性格 tokens**
-   （推导法见下方“品牌→动效参数”表），但不要把 Ink Press 作为固定选项。
-2. Agent 依据产品视觉、用途和受众自主选择最合适的方向，并把选择与取舍写入
-   设计 spec；不暂停等待用户选择。
-3. 对选定方向**不渲染视频、不写 Remotion 代码**，写一个纯 HTML/CSS
-   styleframe 页，包含 2–3 张 1920×1080 静态关键画面。
-4. 用 Playwright/Puppeteer 截图验证字体、色板、材质、构图、光感与信息密度；
-   缓动和运镜速度仍以 tokens、Gallery 样片或短运动测试判断。若已有严格品牌规范
-   或明确参考片，可记录理由后跳过 styleframe。
-5. 若用户给了参考片：下载后 ffmpeg 抽帧（`select=eq(n,…)` 抽 ~100 帧、
-   `tile=4x5` 拼 contact sheet），逐个动画/转场/特效做 motion breakdown，
-   写成"手法｜参考片实现｜取舍"三列表进设计 spec——**选择性适配，
-   不强行套用**。图片参考同理：它描述的是"某一类镜头"的感觉，
-   不是全片风格令。
-
-**品牌→动效参数推导**。不凭手感挑 easing/时长，先把品牌放到两根轴上，
-再从最近的预设起步：
-
-- **能量轴**：低（沉稳/premium/机构感）↔ 高（运动/startup/娱乐）——
-  决定时长、过冲、squash 幅度；
-- **调性轴**：严肃（金融/医疗/enterprise）↔ 活泼（消费/社交/儿童）——
-  决定路径曲直、次级动作多寡。产品视觉本身是证据（锐利几何形→工程感，
-  圆角+亮色→柔和活泼）；用户口述的品牌词覆盖视觉推断。
-
-| 预设（品类） | 主时长@30fps | 入场 easing | 过冲 | squash |
-|---|---|---|---|---|
-| 专业信赖（fintech/enterprise/B2B）| ~21f | bezier(0,0,0.2,1) | 1.0 不弹 | 0 |
-| 精致高端（奢侈品/时尚）| ~48f | bezier(0.4,0,0.6,1) | ≤1.02 | 0 |
-| 活力大胆（体育/游戏/startup）| ~18f | bezier(0.16,1,0.3,1) | 1.12 | 0.25 |
-| 活泼愉悦（消费/社交）| ~27f | bezier(0.34,1.56,0.64,1) | 1.08 | 0.18 |
-| 平静关怀（健康/教育）| ~42f | ease-in-out 对称 | 1.0 | ≤0.04 |
-| 亲和友好（小微/社区）| ~26f | bezier(0.25,0.46,0.45,0.94) | 1.04 | 0.08 |
-
-用法：定预设 → 按两轴微调 → tokens 写进设计 spec。自检两条：
-①用三个词描述成片动效，与品牌词对得上吗；②同一套 tokens 必须同时管
-入场/转场/hold 节奏——一个品牌一种动效嗓音，混用两套读作拼盘。
-注意预设值与库内硬判例冲突时判例赢：落地要弹的场合 y1 必须 >1，
-"专业信赖不弹"指的是无落地隐喻的淡入/推移类动作。
-
-**产出**：选定方向的 styleframe；色板/字体/光感 tokens + 动效性格 tokens；
-（有参考片时）motion breakdown 表。
-
-**常见坑**：
-
-- 用渲染视频做风格提案：太贵，改方向的心理成本也高。静态帧足够定调。
-- 参考驱动的风格 move 全局一刀切：风格化机位逐镜头决定（信息密集的
-  列表/堆叠镜头正视更可读）。
+**产出**：`文案/script.json`、48kHz 分镜配音与词轴、`文案/review/audio_qa_report.json`。
 
 ---
 
-## 阶段 2：功能到镜头映射
+## 阶段 2：视觉方向与镜头卡选型
 
-**目标**：为每个必须展示的功能选定合适的运动语法，不在此阶段提前写完整分镜。
+1. **视觉与动效 tokens**：根据选题调性与主理人纪实/深拆质感锁定色板、字体、明暗节奏与动效性格 tokens（能量轴 + 调性轴，写入 `design-spec.md`；如需定调可先用纯 HTML/CSS 静态 styleframe 验证，不预渲染视频）。
+2. **三步选卡映射**：按 `references/narrative-architectures.md` 执行「故事段落 → 视觉表现形式 → 124 张镜头配方卡（150 条动态样片）」映射。一种动画手法全片只当一次主角，避免同质化。
+3. **解析索引与源码定位**：用 `gallery/api/library.json` 校验卡名与 `style-key`，完整读取选中卡片全文并按“参考实现”定位对应 `demos/` TSX 源码与参考样片路径。
 
-**具体操作**：
-
-1. **先按「故事 → 视觉表现形式 → 150 张动效卡」三步法映射**（见 `references/narrative-architectures.md`）：先列产品功能与故事段落清单，确定每段应采用的视觉表现形式（实拍/截图/数据图表/终端/卡片对比等），再逐一匹配镜头卡。核心功能漏拍等于返工；
-   一种动画手法（飞入/堆叠/翻页）全片只当一次主角，同质化即返工信号。
-2. 扫描 `references/shots/` 全部卡片的 frontmatter，根据用途、能量、建议时长、
-   限制和所需页面状态，为每项功能选择首选与备选卡；Agent 自主定案并记录依据。
-3. 完整读取选中卡片，并按“参考实现”定位准确 demo 源码。没有合适卡片时可新写，
-   但必须在设计 spec 中说明范围与验证风险。
-
-**产出**：功能到镜头映射表；选中卡名、变体、demo 源码和参考样片定位。
+**产出**：`design-spec.md`（色板/字体/动效 tokens + 镜头卡映射表）。
 
 ---
 
-## 阶段 3：分镜与制作放行
+## 阶段 3：分镜与三级子分镜规划
 
-**目标**：把已定案的功能与镜头映射排成有能量曲线的完整镜头序列，并转成帧级
-实施计划。自主自由创作由 Agent 自行放行，不暂停等待确认。
+1. **帧级时间轴与三级嵌套**：依据阶段 1 锁定的母分镜配音时长，规划「幕/章 → 母分镜（`S01..Sxx`）→ 视觉子分镜（`Sxx-A/B/C`）」方案：`<9s` 不拆（`S01` 开场快切除外）、`9s–17s` 拆 `1–2` 子镜、`18s–28s` 拆 `2–3` 子镜。
+2. **四类子分镜职责与时长护栏**：
+   - `evidence_video`（`3.5s–7.0s`，`S01` 特例 `1.5s–2.5s`）：纯净证据原片，使用 `PureEvidenceVideo.tsx` 物理禁叠数据卡；
+   - `bridge_data`（`5.5s–14.0s`）：使用 `LoopingBgVideo.tsx` 低干扰过桥衬底 + `ShotFrame` 前景数据卡；
+   - `evidence_doc`（`>= 8.0s`，相邻间隔 `>= 25s`）：使用 `EvidenceShot.tsx` 荧光黄双模笔触 + `anchorBoxes` 精确坐标；
+   - `mechanism_canvas`（`6.0s–14.0s`）：连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
+3. **落盘逐段素材台账**：生成 `素材/asset-coverage.json`（按子分镜粒度登记 `parentShotId`、`shotRole`、`visualType`、`durationSec`、`publicPath` 与来源留痕），确保去重真实动态影像占比 `>= 50%`、无连续 3 模板。
+4. **若用户指定强节奏 BGM**：按 `references/music-beat-sync.md` 先出音乐结构表，镜头边界锚到 `beatF(n)`。
 
-**具体操作**：
-
-1. 先查 `references/sequences/` 有无适用的桥段模板；有则按其填空流程分配段位
-   与帧预算，再把映射好的镜头排成低能量开场→功能段与呼吸位交替→高能量收尾。
-2. **已有指定 BGM 时**：先出音乐结构表（满能量起点/breakdown 拍号，
-   见 music-beat-sync.md §2），镜头边界全部锚到拍号，最强 hit 分给
-   全片 2–3 个大 slam；breakdown 段天然是品牌呼吸位。
-3. 写完整分镜表：镜头顺序、时长、功能信息、具体页面状态、镜头卡与变体、主动作、
-   素材来源、字幕、转场和 SFX。每镜只讲一个主要动效。
-4. 排时间线时**预留 hold/rest 帧预算**：品牌字标落定 hold ≥1s（30f）、
-   批量动效收尾 0.5s 静止、开场主体动作 ≥3s。节奏返工是单向的——
-   过快必返工、放慢从未被否。
-5. Agent 检查分镜与产品简报、需求决策、视觉方向和镜头映射一致后自行放行，
-   把分镜转译成帧级时间轴进实施计划：
-   `| shot | from | duration | 内容 |`（卡点片则 from/to 全用 `beatF(n)`
-   表达），并给每镜头指定源文件与验收帧号。
-
-**产出**：设计 spec（含风格 tokens + motion breakdown + 分镜表）；
-帧级时间轴。
-
-**常见坑**：
-
-- 没对功能清单，凭手感排镜头：核心功能漏拍、动画手法同质化，两种都返工。
-- 开场贪多：开场信息宁少而聚焦，一个主角、一条完整动作弧。
-- 时长预算不含呼吸位：动效排满每一帧，后期逐镜头补 hold 等于全线挪帧。
+**产出**：`design-spec.md` 完整分镜表、`素材/asset-coverage.json`。
 
 ---
 
-### 采用本机豆包旁白与三级子分镜时
+## 阶段 4：真实视频与原件取证素材采集
 
-将定稿旁白按母分镜 ID（`S01..Sxx`，每段 `10s–28s` 讲透一个小论点）写入选题的 `文案/script.json`。
-1. **阶段 3 末（锁定母分镜配音时长）**：按[热词审校流程](../tools/doubao-tts/README.md#按期审音与热词表)运行 `hotwords.mjs scan` / `verify-pronunciation`，再显式开启联网权限执行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（无需单独跑 `--test-connection`，**此时也不传 `--shotcraft-project`**），产出整段连贯的 48kHz 单段 WAV、服务级词轴与 `review/audio_qa_report.json`。
-2. **阶段 5 初始化 `工程/src/` 后（气口切分子分镜与拆轨）**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30` 与 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"` 生成 `src/narration.generated.json` 和 `src/cueMap.ts`。在母分镜内调用 `splitShotByCues(parentId, from, duration, specs)` 按台词停顿气口切分为 1–3 个职责纯粹的子分镜（`evidence_video` 用 `PureEvidenceVideo.tsx`、`bridge_data` 用 `LoopingBgVideo.tsx`、`evidence_doc` 用 `EvidenceShot.tsx`、`mechanism_canvas` 用画布组件），子镜内用 `scopedCue(parentId, sub.localOffset, sub.duration)` 驱动本地帧动效，`withNarration()` 自动校验 `1:N` 无缝区间覆盖并在工作台展开独立子分镜轨。需要标注一手信源的镜头，使用 `assets/lib/SourceCredit.tsx` 挂载左下角自适应防截断角标（`bottom: 114, maxWidth: 780`）。
+严格执行三源真实视频优先级与留痕制度：
+1. **首选（P1 · `real_footage` → `素材/raw/`）**：全网真实搜索新闻现场、官方发布会、实测原片或用户实拍，登记 `sourceUrl` / `sourceNote`。严禁 `ffmpeg` 直连远程 HTTPS，一律先下载到本地再裁剪转码。
+2. **次选（P2 · `ai_video` → `素材/ai-video/`）**：仅在已查证无可用真实原片或需隐喻视觉时启用，登记 `realVideoSearchLog` / `prompt` / `fallbackReason` 并挂克制示意角标。
+3. **备选（P3 · `stock_broll` → `素材/broll/`）**：显式开网调用 `node tools/broll-fetch/fetch.mjs --topic-dir "项目输出/<编号>" --query "<英文动作词>" --name "<文件名>" --duration <秒>`（自动写 `manifest.json` 留痕），仅作过桥与环境衬底，**严禁冒充案件证据**。
+4. **帧数盘点**：编码前按 `.agents/skills/remotion-fast-qa/SKILL.md` 盘点全部 MP4 真实帧数，防止短片冻帧。
 
-## 阶段 4：最终素材采集
-
-**前置条件**：最终设计 spec 与分镜已经放行。共同创作以用户确认作为放行；自主
-自由创作以 Agent 完成一致性检查并记录为放行。此前为 styleframe 采过的少量安全
-截图只能作为方向验证，不得直接替代最终素材。
-
-**目标**：严格按最终分镜拿到全部镜头所需的真实页面素材，包括全页纹理、元素
-切片和坐标表，为 2.5D 运镜与页面空间动画打地基。
-
-**具体操作**：
-
-1. 起产品本地 dev server（桌面端产品则用窗口截图工具，同样出三件套）。
-2. 复制 `assets/scripts/capture-template.mjs` 进项目，改 BASE_URL 与选择器，
-   跑一次产出三件套：
-   - **全页 2x 截图**：viewport 1920×1080、`deviceScaleFactor: 2`；截图前
-     `document.fonts.ready` + 600ms settle，实时同步页额外再等 1.5–2s。
-   - **per-element cutout**：按语义选择器逐元素截图；悬浮件用透明底，需要
-     “卡片飞入空板”的镜头则额外截空 backplate。
-   - **layout.json**：记录每个元素在整页坐标系下的 `{x,y,w,h}` bbox 与每页
-     `pageH`，供飞行目标位、遮罩位置和入场区域直接使用。
-3. 支持按页/按元素增量重采。活数据源先按阶段 0 的数据口径冻结、虚构或脱敏，
-   再进行最终采集。
-
-**产出**：`public/textures/` 全页图、元素切片与空 backplate；`layout.json`；
-可重跑的 capture 脚本。
-
-**常见坑**：
-
-- 在分镜放行前做全量采集：页面状态和素材范围尚未确定，会造成重复采集。
-- 手搓 HTML 复刻既有页面：复刻默认走真实截图；手搓 UI 只用于非复刻场景。
-- 活数据源不锁定，或只截整页不记录 layout 坐标。
+**产出**：`素材/raw/`、`素材/broll/`、`素材/evidence/` 及已整理至 `工程/public/` 的媒体文件。
 
 ---
 
-## 阶段 5：逐镜头实现
+## 阶段 5：逐镜头实现与静帧自检
 
-**前置条件**：需已有可跑的 Remotion 项目（30fps、1920×1080，`src/index.ts`
-注册 Composition；新项目可 `npx create-video@latest` 初始化后把
-`assets/lib/` 组件 copy 进去；走模板路线则直接从 `template/` 起步）。
+**前置条件**：运行 `node workbench/scripts/init-episode.mjs "项目输出/<编号>"` 自动初始化零 `node_modules` 的 `工程/` 骨架与白名单 `src/lib/`（自动剔除 `FlatPanel.tsx`、`helpers/camera.tsx` 与 `helpers/__tests__/`），**严禁在单集工程安装独立 `node_modules` 或裸跑 `npx`**，统一复用内置盘 `workbench/node_modules`。中途恢复或交接时可随时运行 `node tools/qa/episode-status.mjs "项目输出/<编号>"` 查看阶段完成度与下一步命令。
 
-**目标**：按帧级时间轴逐镜头落地，每镜头完成即自证质量——
-验收在这个阶段就开始，不留到最后。
+1. **生成旁白与词轴**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30` 与 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"`，产出 `src/narration.generated.json`、`src/narration.workbench.ts` 与 `src/cueMap.ts`。
+2. **子镜切分与声画咬合**：在母分镜内用 `splitShotByCues(parentId, from, duration, specs)` 吸附气口帧切分子镜，子镜内用 `scopedCue(parentId, sub.localOffset, sub.duration)` + `VoiceSync` 实现「读到哪、哪动起来」。正文数据卡统一用 `ShotFrame.tsx` 静态 Flex/Grid 布局，严禁主内容区手写绝对定位叠卡片。
+3. **引用组件与信源红线**：所有引用一手数据/原件的镜头挂载 `SourceCredit.tsx`（`bottom: 114, maxWidth: 780`，显式传实际帧数 `duration`）；全片保持右上角 `<ChannelBadge name="事件" />` 不断档；严禁 `preserve-3d` 直挂 `filter`/`opacity`；严禁使用 `before-after-slider-scrub`。
+4. **单 Chromium 静帧验收**：每批镜头完成后运行 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"`（零依赖 `tsc` + `cue()` 零漏词门禁 + 单 Chromium 关键帧抽检，3D 翻转自动采 `0.7 * dur` 立体斜态）或 `node tools/qa/sample-stills.mjs`，肉眼逐帧核对构图/字锐度/底栏安全区。
+5. **写入 `src/workbench.ts`**：按 `references/workbench.md` §2–3 通过 `withNarration()` 导出时间线、子分镜组件、字幕与音频清单，确保工作台无损拆解。
 
-**具体操作**：
-
-1. **每镜头先解析再三读**（硬规则，不可跳）：用
-   `gallery/api/library.json` 校验卡名和 `style-key` → 读对应配方卡全文 →
-   按卡片“参考实现”定位并读准确的 demo TSX 全文 → copy `assets/lib/`
-   对应组件进项目。同时保存该 style 的 Gallery 参考样片路径，供实现对照和终检。
-   标为“仅供参考，需要自定义实现”的样式不默认推荐，用户明确点名后才可实现并
-   标注风险；标为“缺少预览”的样式不得声称已按动态样片复刻。
-   demo 代码是调校过的参数真相（缓动、时值配比、
-   摘罩时机、已知坑的规避写法都在里面）——允许按目标产品做适配性
-   改动，但配方卡"已知坑/命门"标注的参数不得降档，质量标准只升不降。
-   凭卡名和理解新写＝放弃全部调校积累，实测质感差一档。
-2. **PageCam 是一切"真实页面"镜头的地基**：整页纹理 + 关键帧 2.5D 相机 +
-   页面空间 overlay，children 按页面 CSS px 定位、与 layout.json 共坐标系。
-3. **静帧验收（最高频动作）**：每镜头在计划里写死 2 个验收帧号，
-   完成即跑 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"` 或
-   `node tools/qa/sample-stills.mjs --topic "项目输出/<编号>" --frames ...`
-   （单 Chromium 批量抽帧输出至 `out/qa/`，严禁裸跑 `npx remotion still`），自己肉眼检查构图/穿帮/文字锐度后才算完成。
-4. **默认不跑整片渲染**：常规制作以 `verify-episode.mjs` / `sample-stills.mjs` 关键静帧自检与零依赖严格类型检查为准，
-   **不在每轮修改后执行耗时的整片 MP4 渲染**；仅在用户明确要求直接出 MP4 时才通过底座
-   `workbench/node_modules/.bin/remotion render` 出片并用 `ffmpeg` 抽帧回看。
-5. 像素级自检备小工具：裁剪放大看文字锐度（crop）、两帧像素 diff、
-   量元素 bbox 对构图。
-6. **确定性渲染铁律**：禁 `Date.now()` / `Math.random()` / 无参 `new Date()`。
-   一切伪随机用固定种子（mulberry32/哈希函数，seed 从 index 派生），
-   保证逐帧可复现、渲染间零抖动。
-7. 对照 `references/aesthetic-rules.md` 边做边自检（不等阶段 7）：
-   落地要弹的缓动 y1 必须 >1、光效裁进圆角、3D 下文字糊先查
-   栅格化路径（CSS `zoom` 布局级放大，而非 transform scale）而不是调 DoF。
-8. 指代含糊的用户反馈（"第一个标题"）先确认对象再动手；改错立即整
-   commit revert 重来，不在错误版本上打补丁——每个改动独立 commit
-   以便干净回滚。
-9. **为交付后的动效工作台留好接口**（`references/workbench.md` §2–3）：时间表只写一份
-   （`SHOTS` 是唯一事实源，字幕表 / SFX 钉帧 / 转场点从它派生并 `export`）；镜头的语境级
-   参数（文案 / 颜色 / 字号 / 位置）做成带默认值的 props，节奏命门保持常量；
-   `src/workbench.ts` 里 import 这些表、给每个单元补 `component` / `props` / `schema`。
-   模板路线已自带（`template/src/workbench.ts`），自由创作在时间线定稿后补写，
-   交付前 `cd workbench && npm run parity` 证明拆解无损。
-
-**产出**：逐镜头 commit；`out/qa/` 静帧档案；`src/workbench.ts` 清单（默认不产出整片 MP4）。
-
-**阶段输出**：关键静帧 + 可导入工作台的完整工程。自主自由创作不因该输出
-暂停等待确认；用户主动反馈时再纳入下一轮。
-
-**常见坑**：
-
-- 首检交给用户：交付前必须自己抽帧看片，"镜头视角很差，
-  而且有小抖动"这种问题不该由用户发现。
-- 跳过 demo 代码直接写：参数是几轮真实裁决调校出来的，
-  新写的版本几乎必然回踩已知坑。
-- 产品宣传片默认不加手持 shake；相机噪声只在明确追求纪实感时用。
-- 装饰性 glint/泛光群发：批量元素入场靠运动本身。单点高质量光效可做，
-  群发即廉价。
-- 3D 推进下文字发糊：根因是纹理源分辨率/栅格化路径，先查素材链路
-  （2x 纹理 + CSS zoom + 关键元素 4x 单独截图），别先动相机和景深。
-- 飞入动画终点悬空：元素必须落进页面布局的真实槽位（嵌入、归位、
-  排进滚动流），悬浮在页面上方不落地会显得假。
+**产出**：零编译错误、零漏词的 `工程/src/` + `工程/out/qa/` 静帧档案 + `src/workbench.ts`。
 
 ---
 
 ## 阶段 6：声音设计
 
-**目标**：BGM 定全片能量骨架，SFX 逐拍钉在动效关键帧上，
-音色符合"产品宣传片"片种而非 UI 事件语义。
+**前置条件**：画面时间线已锁定（画面改动后必须全表重对 SFX 相对帧号）。
 
-**前置条件（最贵的顺序教训）**：**画面时间线锁定后才开始。**
-画面每动一次，钉帧表就要全体重对。若画面确实又改了，收尾动作固定
-包含"全表 SFX 帧号重对"，音画错位是必查项。
+1. **本地 CC0 金库优先**：按 `references/sound-design.md` 与 `references/sfx-sourcing.md`，先跑 `python3 assets/scripts/sfx-source.py vault` 从本机 `assets/audio/sfx-vault/` 秒取复用；仅缺特殊拟音时显式开网 `search` / `get`（下载后自动沉淀入库，并生成 `public/audio/sfx/audio-manifest.json` 与 `FREESOUND-CREDITS.md`）。调查模式严禁高频廉价电子提示音。
+2. **BGM 与淡入淡出**：选用合适 BGM（或 `assets/audio/bgm/` 备选），首尾必须加 `24f` `interpolate` 淡入淡出，并受 `bgm` inputProp 控制（方便导出库同时导出无 BGM 版），同步配置进 `src/workbench.ts`。
+3. **中央 SFX 表 + 相对钉帧**：使用 `SHOTS.x.from + offset` 或 `beatF(n)`，按 `sound-design.md §4.6` 扣除音源峰值滞后与实测 `OUTPUT_AUDIO_OFFSET`；>5s 样本显式给 `durationInFrames`。
 
-**具体操作**（细节与判例见 `references/sound-design.md`）：
-
-1. 读 `references/sound-design.md` 与 `references/sfx-sourcing.md`，优先运行
-   `python3 assets/scripts/sfx-source.py vault` 从本机常驻 CC0 音效库 `assets/audio/sfx-vault/` 秒取复用；
-   仅缺特殊拟音时再从 Freesound 联网 `search`/`get`（下载后自动入库，严禁从其他单集工程私拷无溯源音效）。
-   默认 CC0，允许署名时可选 CC BY；相关性与声源匹配优先，下载量/评分人数仅作辅助。
-2. 用 `assets/scripts/sfx-source.py get` 下载到工程 `public/audio/sfx/`，核对详情页许可，
-   保存 `audio-manifest.json` 与 `FREESOUND-CREDITS.md`。脚本下载的是 MP3 预览，
-   不当成原始无损音频；原音质要求按素材页支持的流程获取并重新测量。
-3. **BGM**：已指定则沿用前期节奏分析；未指定则结合产品方向选择，可使用
-   `assets/audio/bgm/` 备选。候选必须垫进成片试听，音量按实测给 SFX/配音留空间。
-   BGM 独立受 `bgm` inputProp 控制，从同一时间线交付带 BGM / 无 BGM（保留 SFX）两版。
-4. 音色按片种和实际声源判断：运镜 whoosh、落地 impact、铺垫 riser、光效 sparkle、
-   转场 transition；点击/开关/碎裂要有拟音。合成反馈提示音只在有明确叙事理由时使用。
-5. **中央 SFX 表 + 相对钉帧**：`{ from, src, volume }[]`，逐条注释动作，
-   `from` 用 `SHOTS.x.from + offset` 或 `beatF(n)`，不写裸绝对帧号；
-   按 sound-design §4.6 扣除音源峰值与输出音轨偏移。Remotion 使用工程内固定文件。
-6. 下载时的分析记录用于确定播放窗口、增益和候选峰值。>5s 动作样本显式给
-   `durationInFrames`，环境声按段落铺，impact 混响保留自然尾音。处理后重新分析并更新
-   文件哈希与修改记录；10ms 能量峰不是 LUFS/true peak，也不自动等于语义落点。
-7. 连发防机枪感：不同样本交替、音量递减、间隔贴动画加速，密集段收成 swoosh。
-   强鼓点片只给画面独有动作配 SFX，重音留给分镜中的少量峰值。
-8. 在成片语境里试听并验峰，确认拟音可听见、不削波、不盖住必要人声。
-   元数据和测量不能冒充试听结论；候选尚未试听时如实记录。
-9. 若分镜采用结尾三拍句式，用 Freesound 的 riser→impact→sparkle 贴实际动作，
-   不照抄模板音源名/帧号。下载失败不静默用旧库替代，按结果只重试失败项。
-
-**产出**：完整带声工程（含 `bgm` inputProp 与 `src/workbench.ts` 音频表）；SFX 相对钉帧表；工程内固定音频、来源许可清单、署名文件与分析记录。
-CC BY 素材的署名随交付提供，发布时进入说明或成片署名。
-
-**阶段输出**：带声可导入工作台的完整工程（默认不执行整片 MP4 渲染）。自主自由创作继续进入终检，不暂停等待确认。
-
-**常见坑**：
-
-- 画面未锁定就精确钉音，后续变更漏掉 SFX 复核。
-- 只看下载量选到不匹配的声源，或把合成提示音当成真实 UI 拟音。
-- 长样本不设播放窗口，或照抄增益而忽略素材本身峰值。
-- 将 MP3 预览当原始无损音频、许可只留搜索标签、CC BY 署名只留在工程中。
-- 直接在渲染时间线引用远程 URL，网络变化导致成片不可复现。
+**产出**：带声工程（含 `bgm` inputProp、SFX 相对钉帧表、`audio-manifest.json` 与 `FREESOUND-CREDITS.md`）。
 
 ---
 
-## 阶段 7：验收与归档交付（默认不整片渲染）
+## 阶段 7：独立终检与无头归档交付（默认不整片渲染）
 
-**目标**：把贯穿全程的静帧自检升级为一次正式的全片过检，
-同时验证工程是否忠实执行当前模式下确认或记录的产品简报、需求到执行决策表、视觉方向、镜头映射和分镜，
-对照终检与审美准则逐条出报告，通过后**执行 `--deliver --no-open` 归档放进「成片库」即任务完成**（不预渲染整片 MP4，也不替用户打开工作台面板），由用户自行在工作台审核定稿并在「导出库」触发渲染。
+1. **8 平台交付包生成与硬校验**：运行 `node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（严禁自动生图，仅保留封面生图提示词与 8 平台发布文案/`公众号/文章.md`/`YouTube/subtitles.srt`）。
+2. **全量编译与前置 QA 门禁**：依次运行：
+   - `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"`（确认 `ok: true`，零 TS 错、零 `cue()` 漏词、静帧已刷新至 `工程/out/qa/`）；
+   - `node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`（确认 `ok: true, blockers: []`，产出 `文案/review/pre-deliver-qa.json` 与 `clip-sheet.jpg`）。
+3. **独立终检（必做）**：派一个干净上下文 subagent 按 `references/final-review.md` 与 `references/aesthetic-rules.md` 逐镜头检查静帧、工程源码、数据出处一致性与音频清单，并将结论落盘至 `文案/review/final-review.json`（`{"verdict":"PASS","round":1,"p0Count":0,"reviewedAt":"..."}`）。终审报告强制区分 `[P0 阻断]` 与 `[P2 建议]`，仅 P0 触发返工，**最多 2 轮封顶**（第 2 轮仅增量复核改过镜头），源码零改动严禁重复派审。
+4. **无头归档交付**：终审 `PASS` 后执行：
 
-**具体操作**：
+```bash
+node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-open --title "选题名称"
+```
 
-1. **关键静帧全镜抽查（默认免整片渲染）**：用 `node tools/qa/verify-episode.mjs` / `node tools/qa/sample-stills.mjs` 抽取全部镜头的关键帧（每镜头覆盖峰值/3D 翻转 `0.7 * dur` 立体斜态），结合零依赖 `tsc`、豆包 `audio_qa_report.json`、`narration.generated.json`、`pre-deliver-qa.mjs` 和 Freesound `audio-manifest.json` 准备终检材料。
-   - 仅当用户**当次明确要求直接渲染 MP4** 时，才通过工作台导出库或底座 `workbench/node_modules/.bin/remotion render` 产出带 BGM / 无 BGM 两版（无 BGM 版通过 `props-nobgm.json` `{"bgm":false}` 同源产出）。
-   - 常规流程中，工程通过 `withNarration` 接入旁白与 `bgm` 清单后，用户审核完毕可在工作台「导出库」一键勾选渲染（含「同时导出无 BGM 版」）。
-2. **独立终检（必做）**：派一个干净上下文的 subagent 做第三方审查。
-   不给它制作过程中的辩解、修改历史或“应该通过”的暗示，只提供：关键静帧（若当次已渲染 MP4 则一并提供）、工程源码、音频 QA/来源清单、创作模式、产品简报、需求到执行决策表、确认或记录的视觉方向/tokens、styleframe 或跳过理由、
-   功能到镜头映射、
-   Gallery 卡名与具体变体、`library.json` 中对应记录、卡片文档定位到的准确
-   demo TSX、Gallery 参考样片或从中抽出的关键帧、最终分镜、选中的镜头卡、
-   `references/final-review.md` 和 `references/aesthetic-rules.md`。
-3. 审查 Agent 按 `final-review.md` 检查产品目标、功能完整性、视觉方向一致性、
-   镜头卡/变体还原度、分镜一致性、数据安全、音画同步与清单合规、视觉技术质量。逐镜头
-   看帧与源码，给出 "F2 ✗（第 340 帧缺少已确认的知识图谱功能）" 或
-   "Q2 ✗（第 615 帧文字发糊）" 式结论，每条问题附可复核帧号/截图。
-   镜头卡适配不要求和 Gallery 样片像素级相同，但必须保留动作语法、关键时值、
-   已知坑/命门参数和用户点名的具体变体。
-4. 内容级自查：每个镜头问"给了什么新信息"，重复镜头/重复 tagline 删；
-   文案按最终画面重写一遍，纯动画段落也要有解说 caption，不留哑巴段落。
-5. 音画对齐检查：核对中央 SFX 相对钉帧表、音源峰值补偿与 `durationInFrames` 裁剪；如当次进行了整片渲染，再做渲后音轨回测。
-6. **8 平台交付包生成与前置 QA（归档前必跑）**：
-   - 生成并通过 8 平台硬校验：`node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（覆盖抖音/小红书/视频号/B站/公众号/今日头条/知乎/YouTube，输出 `交付包/package.json`、各平台 `发布信息.md/.json`、`公众号/文章.md` 及 `YouTube/subtitles.srt`）；
-   - 运行前置 QA：`node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`，验证旁白/字幕/音频清单/交付包完整性并产出素材拼接审查图 `文案/review/clip-sheet.jpg`。
-7. 审查报告的修复项回到阶段 3/5/6 小循环：方案或分镜偏差回阶段 3，画面实现
-   问题回阶段 5，声音问题回阶段 6；修复并重抽静帧验证通过后直接归档交付。
-
-**产出**：独立审查报告（final-review + aesthetic-rules checklist + 帧号证据）+ 已过硬校验的 8 平台 `交付包/` + `clip-sheet.jpg` 前置 QA 报告 + 已归档至「成片库」的可编辑工程。
-
-**交付物**：审查报告 + 8 平台交付包 + 成片库归档工程（默认不预渲染 MP4；用户在「导出库」渲染后自动运行 `tools/qa/post-render-qa.mjs` 生成 `*.qa.json` 与 `*.contact.jpg`）。
-
-验收通过后执行 `node workbench/scripts/open.mjs <工程目录> --deliver --no-open --title "选题名称"` 将工程归档进「成片库」即完成交付（不替用户打开浏览器面板）。
-由用户自行在工作台「成片库」中按选题导入正片、审核微调、点「保存定稿」，再在「导出库」自行触发渲染。
-输出写入各选题自己的 `成片/` 目录。
-接入方式见 `references/workbench.md`。最后按
-1-2-3 依次说三件事：① 发布时推荐（非强制）在简介 @ 一下
-skill 作者（三个平台账号都带链接）；② 邀请把成片放到作品展示页（用日常语言
-说，可留自己的账号）；③ 可以导出剪映工程文件（需要则读
-`references/jianying-export.md` 执行）。逐条口径与账号链接见 `SKILL.md`
-「交付收尾」。
-
-**常见坑**：
-
-- 把验收当"最后才做的事"：本阶段只是收口。若前五阶段没做静帧自检，
-  这里堆积的问题量会让 checklist 失去意义——验收贯穿全程是定式。
-- 自检报告流于"全部 ✓"：用户会读清屏幕上每个字、会自己截帧对比——
-  报告里每条结论都应附可复核的帧号/截图。
-- 制作 agent 自己出审查报告：确认偏差不可避免，独立 subagent 审查
-  不可省略。
-- 只查“好不好看”不查“是否符合当前模式的制作基准”：功能漏拍、视觉方向漂移、
-  镜头变体用错和未经确认的数据都属于终检失败。
+脚本自动校验 `pre-deliver-qa.json`、`verify-episode.json`（严禁 `--no-stills`）与 `final-review.json` 三凭证均通过且晚于工程源码及核心台账最新修改，归档进「成片库」并刷新索引后直接以退出码 `0` 结束（不启动 dev server、不弹出浏览器）。告知用户工作台地址 http://localhost:5198，由用户在工作台「成片库」审看定稿并在「导出库」触发渲染（渲染完成后自动触发 `tools/qa/post-render-qa.mjs` 输出 `*.qa.json` 与 `*.contact.jpg`）。

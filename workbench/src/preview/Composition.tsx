@@ -49,7 +49,7 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
             const props: Record<string, unknown> = themedProps(MANIFEST, card, project.themeId, clip.props, project.themeColors);
             // 成片组件按 `duration`/`dur` 算出场淡出：注入 clip 的源时长，拉长/裁短后淡出跟着挪
             if (card.durationProp)
-              props[card.durationProp] = Math.max(1, Math.round(clip.inOffset + duration * clip.speed));
+              props[card.durationProp] = Math.max(1, Math.round(Math.max(0, clip.inOffset + duration * clip.speed)));
             // 音频卡：裁入/变速交给卡内 <Audio trimBefore playbackRate>，
             // 不能包 Freeze（会掐死原生播放），也无需图层包裹
             if (card.kind === "audio") {
@@ -83,7 +83,7 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
                     // 视频卡：同音频卡走原生播放通道，保留图层包裹
                     <Comp {...props} inOffset={clip.inOffset} speed={clip.speed} clipDuration={duration} />
                   ) : (
-                    <TimeRemap inOffset={clip.inOffset} speed={clip.speed} baseDuration={card.durationInFrames}>
+                    <TimeRemap inOffset={clip.inOffset} speed={clip.speed} baseDuration={clip.sourceDuration ?? card.durationInFrames}>
                       <Comp {...props} />
                     </TimeRemap>
                   )}

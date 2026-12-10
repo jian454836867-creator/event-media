@@ -19,19 +19,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { computeSourceCreditLayout } from '../../assets/lib/helpers/subshotMetrics.ts';
-import { validatePublishPackage } from '../../workbench/scripts/cover-package.mjs';
+import { PLATFORMS, validatePublishPackage } from '../../workbench/scripts/cover-package.mjs';
 import { mediaToolEnv } from '../narration/audio-assets.mjs';
 import { isJunkFile, purgeJunkFiles, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
 import {
   checkOpeningBlacklist,
   checkSpokenScriptStyle,
   isAllowedSfxLicense,
+  measureCaptionVisualChars,
   resolveProjectProfile,
+  resolveSegmentParentId,
   validateAssetCoverage,
   validateInvestigationSfx,
   validateReadingBudgets,
 } from '../shared/investigation-rules.mjs';
 import { resolveMediaBin } from '../shared/media-bin.mjs';
+
+const [NODE_MAJOR, NODE_MINOR] = String(process.versions.node || '0.0')
+  .split('.')
+  .map((v) => Number(v) || 0);
+if (NODE_MAJOR < 22 || (NODE_MAJOR === 22 && NODE_MINOR < 6)) {
+  console.error(`[pre-deliver-qa] 需要 Node.js >= 22.6（当前 ${process.versions.node}）`);
+  process.exit(2);
+}
 
 const MEDIA_EXT = /\.(png|jpe?g|webp|mp4|mov|mkv|webm)$/i;
 const VIDEO_EXT = /\.(mp4|mov|mkv|webm)$/i;
@@ -99,12 +109,29 @@ function listSourceFiles(dir) {
   return out.sort();
 }
 
-export function buildClipSheet(topicDir, outPath) {
+export function buildClipSheet(topicDir, outPath, { force = false } = {}) {
   const files = [
     ...listMediaFiles(path.join(topicDir, '素材')),
     ...listMediaFiles(path.join(topicDir, '工程', 'public', 'media')),
   ].slice(0, 24);
   if (files.length === 0) return { generated: false, count: 0, path: null };
+
+  // 若 clip-sheet.jpg 已存在且晚于全部素材文件修改时间，跳过重复 ffmpeg 解码
+  if (!force && fs.existsSync(outPath)) {
+    try {
+      const sheetMtime = fs.statSync(outPath).mtimeMs;
+      let latestMediaMtime = 0;
+      for (const f of files) {
+        const mt = fs.statSync(f).mtimeMs;
+        if (mt > latestMediaMtime) latestMediaMtime = mt;
+      }
+      if (sheetMtime >= latestMediaMtime) {
+        return { generated: true, cached: true, count: files.length, path: outPath };
+      }
+    } catch {
+      /* fall through to rebuild */
+    }
+  }
 
   const ffmpegBin = resolveMediaBin('ffmpeg');
   const env = mediaToolEnv(process.env);
@@ -128,6 +155,7 @@ export function buildClipSheet(topicDir, outPath) {
   const single = spawnSync(ffmpegBin, ['-y', '-v', 'error', ...inputs, '-filter_complex', `${scaleChains.join(';')};${concat}`, '-frames:v', '1', outPath], {
     env,
     encoding: 'utf8',
+    timeout: 60_000,
   });
   if (single.status === 0 && fs.existsSync(outPath)) {
     return { generated: true, count: files.length, path: outPath };
@@ -142,7 +170,7 @@ export function buildClipSheet(topicDir, outPath) {
       const args = VIDEO_EXT.test(file)
         ? ['-y', '-v', 'error', '-ss', '00:00:01', '-i', file, '-frames:v', '1', '-vf', vf, thumb]
         : ['-y', '-v', 'error', '-i', file, '-frames:v', '1', '-vf', vf, thumb];
-      const r = spawnSync(ffmpegBin, args, { env, encoding: 'utf8' });
+      const r = spawnSync(ffmpegBin, args, { env, encoding: 'utf8', timeout: 60_000 });
       if (r.status === 0 && fs.existsSync(thumb)) thumbs.push(thumb);
     });
     if (thumbs.length === 0) return { generated: false, count: files.length, path: null };
@@ -153,6 +181,7 @@ export function buildClipSheet(topicDir, outPath) {
     const r = spawnSync(ffmpegBin, ['-y', '-v', 'error', ...fbInputs, '-filter_complex', fbFilter, '-frames:v', '1', outPath], {
       env,
       encoding: 'utf8',
+      timeout: 60_000,
     });
     return { generated: r.status === 0 && fs.existsSync(outPath), count: thumbs.length, path: outPath };
   } finally {
@@ -288,17 +317,131 @@ function extractStaticJsxStringAttr(tagSnippet, attrName) {
 }
 
 /**
+ * 感知 `{...}` 花括号嵌套深度与单/双引号/模板字符串状态的轻量 JSX 开标签扫描器。
+ * 彻底避免非贪婪正则 `/<Tag\b([\s\S]*?)\/?>/g` 在属性内的箭头函数 `=>` 或比较符 `>` 处提前截断。
+ */
+export function scanJsxOpeningTags(cleanCode, tagNames) {
+  const wanted = tagNames instanceof Set ? tagNames : new Set(tagNames);
+  const results = [];
+  const len = cleanCode.length;
+  let i = 0;
+
+  while (i < len) {
+    const lt = cleanCode.indexOf('<', i);
+    if (lt === -1) break;
+
+    let nameEnd = lt + 1;
+    while (nameEnd < len && /[A-Za-z0-9_$]/.test(cleanCode[nameEnd])) {
+      nameEnd += 1;
+    }
+    const tagName = cleanCode.slice(lt + 1, nameEnd);
+    const nextCh = cleanCode[nameEnd];
+    const isBoundary =
+      nameEnd > lt + 1 &&
+      wanted.has(tagName) &&
+      (nextCh === undefined || /[\s/>]/.test(nextCh));
+
+    if (!isBoundary) {
+      i = lt + 1;
+      continue;
+    }
+
+    const attrStart = nameEnd;
+    let cur = nameEnd;
+    let quote = null; // "'" | '"' | null
+    let escaped = false;
+    // Stack of nested states: 'brace' for {...}, 'tpl' for `...`, 'tplExpr' for ${...}
+    const stack = [];
+    let foundEnd = -1;
+
+    while (cur < len) {
+      const ch = cleanCode[cur];
+      const top = stack.length > 0 ? stack[stack.length - 1] : null;
+
+      if (quote) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === quote) {
+          quote = null;
+        }
+        cur += 1;
+        continue;
+      }
+
+      if (top === 'tpl') {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '`') {
+          stack.pop();
+        } else if (ch === '$' && cleanCode[cur + 1] === '{') {
+          stack.push('tplExpr');
+          cur += 2;
+          continue;
+        }
+        cur += 1;
+        continue;
+      }
+
+      if (ch === "'" || ch === '"') {
+        quote = ch;
+        cur += 1;
+        continue;
+      }
+      if (ch === '`') {
+        stack.push('tpl');
+        cur += 1;
+        continue;
+      }
+      if (ch === '{') {
+        stack.push('brace');
+        cur += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (stack.length > 0 && (top === 'brace' || top === 'tplExpr')) {
+          stack.pop();
+        }
+        cur += 1;
+        continue;
+      }
+      if (ch === '>' && stack.length === 0) {
+        foundEnd = cur;
+        break;
+      }
+      cur += 1;
+    }
+
+    if (foundEnd === -1) {
+      i = nameEnd;
+      continue;
+    }
+
+    const isSelfClosing = foundEnd > attrStart && cleanCode[foundEnd - 1] === '/';
+    const attrs = cleanCode.slice(attrStart, isSelfClosing ? foundEnd - 1 : foundEnd);
+    const line = cleanCode.slice(0, lt).split('\n').length;
+    results.push({ tagName, attrs, index: lt, line });
+    i = foundEnd + 1;
+  }
+
+  return results;
+}
+
+/**
  * 门禁 ②：扫描 TSX 中的 <SourceCredit ... /> 与 <PureEvidenceVideo source="..." /> / <EvidenceShot source="..." />
  * 静态估算视觉宽度，超出 780px 硬上限直接 P0 阻断
  */
 export function scanSourceCreditOverflows(code, relPath, blockers) {
   const clean = stripJsComments(code);
   const hits = [];
-  const tagRe = /<(SourceCredit|PureEvidenceVideo|EvidenceShot)\b([\s\S]*?)\/?>/g;
-  let m;
-  while ((m = tagRe.exec(clean)) !== null) {
-    const compName = m[1];
-    const attrs = m[2] || '';
+  for (const { tagName: compName, attrs, line } of scanJsxOpeningTags(clean, [
+    'SourceCredit',
+    'PureEvidenceVideo',
+    'EvidenceShot',
+  ])) {
     const source = extractStaticJsxStringAttr(attrs, 'source');
     if (!source) continue;
     const date = extractStaticJsxStringAttr(attrs, 'date') || undefined;
@@ -314,7 +457,6 @@ export function scanSourceCreditOverflows(code, relPath, blockers) {
       minFontSize: 17,
     });
     if (layout.overflows) {
-      const line = clean.slice(0, m.index).split('\n').length;
       hits.push({ file: relPath, line, estimatedWidth: layout.estimatedWidth, text: layout.fullText });
       blockers.push(
         `<SourceCredit> 静态估算总宽 ${layout.estimatedWidth}px 超出 780px 硬上限（缩至 17px 仍截断，命中：${relPath}:${line}「${layout.fullText}」），请精简出处文字`,
@@ -373,7 +515,322 @@ export function extractReferencedVisualAssets(code) {
   return [...refs];
 }
 
-function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings) {
+/**
+ * 将 TSX 源码按顶层组件声明切分为函数体片段，用于隔离同一文件内多个子分镜组件（如 Shot01A / Shot01B）。
+ * 若文件仅含单个组件或无法切分，返回空数组由调用方回退至整文件扫描。
+ */
+export function extractTopLevelComponentBlocks(cleanCode) {
+  const declRe = /(?:^|\n)\s*(?:export\s+(?:default\s+)?)?(?:(?:const|let)\s+([A-Z][A-Za-z0-9_$]*)\s*(?::[^=]+)?=\s*(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>|function\s+([A-Z][A-Za-z0-9_$]*)\s*\([^)]*\))/g;
+  const starts = [];
+  let m;
+  while ((m = declRe.exec(cleanCode)) !== null) {
+    starts.push({ name: m[1] || m[2], start: m.index });
+  }
+  if (starts.length < 2) return [];
+  return starts.map((item, idx) => ({
+    name: item.name,
+    body: cleanCode.slice(item.start, idx + 1 < starts.length ? starts[idx + 1].start : cleanCode.length),
+  }));
+}
+
+export function findEvidenceVideoViolationsInCode(cleanCode) {
+  const blocks = extractTopLevelComponentBlocks(cleanCode);
+  if (blocks.length >= 2) {
+    const hits = new Set();
+    for (const blk of blocks) {
+      if (!/\bPureEvidenceVideo\b/.test(blk.body)) continue;
+      for (const comp of BANNED_IN_EVIDENCE_VIDEO_COMPONENTS) {
+        if (new RegExp(`\\b${comp}\\b`).test(blk.body)) hits.add(comp);
+      }
+    }
+    return [...hits];
+  }
+  return BANNED_IN_EVIDENCE_VIDEO_COMPONENTS.filter((comp) =>
+    new RegExp(`\\b${comp}\\b`).test(cleanCode),
+  );
+}
+
+/**
+ * 门禁 ④：扫描 TSX 中的 <EvidenceShot> / <SourceCredit> 是否漏传 duration（默认 240f/150f 极易提前退场或滞留）
+ */
+export function scanMissingDurationProps(code, relPath, blockers) {
+  const clean = stripJsComments(code);
+  const hits = [];
+  for (const { tagName: compName, attrs, line } of scanJsxOpeningTags(clean, ['EvidenceShot', 'SourceCredit'])) {
+    if (/\bduration\s*=/.test(attrs) || /\{\s*\.\.\./.test(attrs)) continue;
+    hits.push({ file: relPath, line, component: compName });
+    blockers.push(
+      `<${compName}> 缺少必填属性 duration（命中：${relPath}:${line}；组件默认 240f/150f，必须显式传入子分镜实际帧数）`,
+    );
+  }
+  return hits;
+}
+
+/**
+ * 门禁 ⑤：确定性渲染检查（严禁在分镜源码中使用 Date.now() / Math.random() / 无参 new Date()）
+ */
+export function scanNonDeterministicApis(code, relPath, blockers) {
+  const clean = stripJsComments(code);
+  const hits = [];
+  const rules = [
+    { label: 'Date.now()', re: /\bDate\.now\s*\(/g },
+    { label: 'Math.random()', re: /\bMath\.random\s*\(/g },
+    { label: 'new Date()', re: /\bnew\s+Date\s*\(\s*\)/g },
+  ];
+  for (const rule of rules) {
+    let m;
+    while ((m = rule.re.exec(clean)) !== null) {
+      const line = clean.slice(0, m.index).split('\n').length;
+      hits.push({ file: relPath, line, api: rule.label });
+      blockers.push(`确定性渲染违例：分镜源码严禁调用 ${rule.label}（命中：${relPath}:${line}，请改用固定种子或静态常量）`);
+    }
+  }
+  return hits;
+}
+
+/**
+ * 提取 JSX 属性中平衡花括号表达式内容（如 `highlights={...}` → 返回最外层 `{` 与 `}` 之间的源码）
+ */
+function extractJsxBraceExpr(attrs, propName) {
+  const re = new RegExp(`\\b${propName}\\s*=\\s*\\{`);
+  const m = re.exec(attrs);
+  if (!m) return null;
+  let depth = 1;
+  let cur = m.index + m[0].length;
+  const start = cur;
+  let quote = null;
+  let escaped = false;
+  while (cur < attrs.length) {
+    const ch = attrs[cur];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      cur += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      cur += 1;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return attrs.slice(start, cur);
+    }
+    cur += 1;
+  }
+  return null;
+}
+
+function readBoxRectFromBody(body) {
+  const readNum = (k) => {
+    const nm = body.match(new RegExp(`\\b${k}\\s*:\\s*(-?\\d+(?:\\.\\d+)?)`));
+    return nm ? Number(nm[1]) : null;
+  };
+  const x = readNum('x');
+  const y = readNum('y');
+  const w = readNum('w');
+  const h = readNum('h');
+  if (x === null || y === null || w === null || h === null) return null;
+  return { x, y, w, h };
+}
+
+function readPngCssDimensions(filePath, explicitPageW = 0) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(24);
+    const bytesRead = fs.readSync(fd, buf, 0, 24, 0);
+    if (
+      bytesRead < 24 ||
+      buf[0] !== 0x89 ||
+      buf[1] !== 0x50 ||
+      buf[2] !== 0x4e ||
+      buf[3] !== 0x47
+    ) {
+      return null;
+    }
+    const pxW = buf.readUInt32BE(16);
+    const pxH = buf.readUInt32BE(20);
+    if (pxW <= 0 || pxH <= 0) return null;
+    if (explicitPageW > 0) {
+      return { pageW: explicitPageW, pageH: Math.round((pxH * explicitPageW) / pxW) };
+    }
+    if (pxW > 1920) {
+      return { pageW: Math.round(pxW / 2), pageH: Math.round(pxH / 2) };
+    }
+    return { pageW: pxW, pageH: pxH };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
+function extractStaticJsxNumAttr(attrs, propName) {
+  const m = attrs.match(new RegExp(`\\b${propName}\\s*=\\s*\\{\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\}`));
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * 门禁 ⑥：校验 <EvidenceShot> 引用的图片、focusBox 以及 highlights[].box 字面量坐标是否与 素材/evidence/manifest.json 一致且不越界
+ */
+export function scanEvidenceManifestCrossCheck(code, relPath, manifest, blockers, warnings = null, publicDir = null) {
+  if (!manifest || typeof manifest !== 'object') return [];
+  const entries = Array.isArray(manifest)
+    ? manifest
+    : Array.isArray(manifest.items)
+      ? manifest.items
+      : Array.isArray(manifest.captures)
+        ? manifest.captures
+        : Array.isArray(manifest.files)
+          ? manifest.files
+          : Array.isArray(manifest.results)
+            ? manifest.results
+            : Array.isArray(manifest.entries)
+              ? manifest.entries
+              : [];
+
+  const byBase = new Map();
+  for (const item of entries) {
+    if (!item || typeof item !== 'object') continue;
+    const rawFile = String(
+      item.publicFile || item.fileName || item.file || item.output || item.path || item.image || '',
+    ).trim();
+    const fallbackId = String(item.fact_id || item.factId || item.id || '').trim();
+    const base = rawFile ? path.basename(rawFile) : fallbackId ? `${fallbackId}.png` : '';
+    if (base) byBase.set(base.toLowerCase(), item);
+  }
+  if (byBase.size === 0) {
+    if (Array.isArray(warnings)) {
+      const warnMsg = '素材/evidence/manifest.json 存在但解析出 0 条有效原件记录（请检查 items/publicFile/fileName/fact_id 字段）';
+      if (!warnings.includes(warnMsg)) warnings.push(warnMsg);
+    }
+    return [];
+  }
+
+  const clean = stripJsComments(code);
+  const hits = [];
+  for (const { attrs, line } of scanJsxOpeningTags(clean, ['EvidenceShot'])) {
+    const src = extractStaticJsxStringAttr(attrs, 'src');
+    if (!src) continue;
+    const base = path.basename(src).toLowerCase();
+    const entry = byBase.get(base);
+    if (!entry) {
+      hits.push({ file: relPath, line, issue: 'missing_in_manifest', src });
+      blockers.push(`<EvidenceShot> 引用的原件图 "${src}" 不在 素材/evidence/manifest.json 记录中（命中：${relPath}:${line}）`);
+      continue;
+    }
+    const status = String(entry.status || '').trim().toLowerCase();
+    if (status === 'rejected') {
+      hits.push({ file: relPath, line, issue: 'rejected_in_manifest', src });
+      blockers.push(`<EvidenceShot> 使用了已被质检淘汰的原件图 "${src}"（manifest status="rejected"，命中：${relPath}:${line}）`);
+      continue;
+    }
+
+    const jsxPageW = extractStaticJsxNumAttr(attrs, 'pageW');
+    const jsxPageH = extractStaticJsxNumAttr(attrs, 'pageH');
+    let pageW = Number(entry.pageW ?? entry.width ?? 0);
+    let pageH = Number(entry.pageH ?? entry.height ?? 0);
+    const diskPath = publicDir ? path.join(publicDir, src.replace(/^\/+/, '')) : null;
+    const diskExists = Boolean(diskPath && fs.existsSync(diskPath));
+
+    if (pageW <= 0 || pageH <= 0) {
+      const pngDims = diskExists ? readPngCssDimensions(diskPath, jsxPageW > 0 ? jsxPageW : 0) : null;
+      if (pngDims) {
+        if (pageW <= 0) pageW = pngDims.pageW;
+        if (pageH <= 0) pageH = pngDims.pageH;
+      }
+    }
+    if (pageW <= 0) pageW = jsxPageW || Number(manifest.pageW ?? manifest.viewport_css_width ?? 0);
+    if (pageH <= 0) pageH = jsxPageH || Number(manifest.pageH ?? 0);
+
+    if (status === 'needs_manual' && !diskExists && (pageW <= 0 || pageH <= 0)) {
+      hits.push({ file: relPath, line, issue: 'manual_evidence_missing', src });
+      blockers.push(
+        `<EvidenceShot> 引用的原件图 "${src}" 在 manifest 中标记为 needs_manual 且未找到人工补齐的磁盘文件或有效尺寸（命中：${relPath}:${line}）`,
+      );
+      continue;
+    }
+    if (pageW <= 0 || pageH <= 0) continue;
+
+    const checkBox = (box, kindLabel, issueCode) => {
+      if (!box) return;
+      const { x, y, w, h } = box;
+      if (x < -2 || y < -2 || w <= 0 || h <= 0 || x + w > pageW + 2 || y + h > pageH + 2) {
+        hits.push({ file: relPath, line, issue: issueCode, src, x, y, w, h, pageW, pageH });
+        blockers.push(
+          `<EvidenceShot> ${kindLabel}({x:${x}, y:${y}, w:${w}, h:${h}}) 超出 manifest.json 画布尺寸 ${pageW}x${pageH}（命中：${relPath}:${line}，请直接采用 anchorBoxes 坐标）`,
+        );
+      }
+    };
+
+    const fbMatch = attrs.match(/\bfocusBox\s*=\s*\{\s*\{([\s\S]*?)\}\s*\}/);
+    if (fbMatch) {
+      checkBox(readBoxRectFromBody(fbMatch[1]), 'focusBox', 'focusBox_out_of_bounds');
+    }
+
+    const hlExpr = extractJsxBraceExpr(attrs, 'highlights');
+    if (hlExpr) {
+      const boxRe = /\bbox\s*:\s*\{([^{}]*)\}/g;
+      let bm;
+      let idx = 0;
+      while ((bm = boxRe.exec(hlExpr)) !== null) {
+        checkBox(readBoxRectFromBody(bm[1]), `highlights[${idx}].box`, 'highlight_box_out_of_bounds');
+        idx += 1;
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * 门禁 ⑦：论文编号（arXiv ID / DOI）与 文案/research-dossier.json 出处交叉对账，防止凭记忆默写错论文号
+ */
+export function scanPaperIdCrossCheck(textsWithOrigin, dossierData, blockers) {
+  if (!dossierData || typeof dossierData !== 'object') return [];
+  const corpus = JSON.stringify(dossierData).toLowerCase();
+  const hits = [];
+  const seen = new Set();
+
+  const arxivRe = /\barXiv\s*[:：]?\s*(\d{4}\.\d{4,5})(?:v\d+)?\b/gi;
+  const doiRe = /\b(10\.\d{4,9}\/[A-Za-z0-9._;()/-]+[A-Za-z0-9])\b/g;
+
+  for (const { origin, text } of textsWithOrigin) {
+    const str = String(text || '');
+    let m;
+    arxivRe.lastIndex = 0;
+    while ((m = arxivRe.exec(str)) !== null) {
+      const id = m[1].toLowerCase();
+      const key = `arxiv:${id}:${origin}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!corpus.includes(id)) {
+        hits.push({ origin, kind: 'arxiv', id });
+        blockers.push(`出处一致性阻断：${origin} 引用了 arXiv:${m[1]}，但在 文案/research-dossier.json 中未查到该编号（严禁凭记忆默写论文号）`);
+      }
+    }
+    doiRe.lastIndex = 0;
+    while ((m = doiRe.exec(str)) !== null) {
+      const doi = m[1].replace(/[.,;)]+$/, '').toLowerCase();
+      const key = `doi:${doi}:${origin}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!corpus.includes(doi)) {
+        hits.push({ origin, kind: 'doi', id: doi });
+        blockers.push(`出处一致性阻断：${origin} 引用了 DOI "${m[1]}"，但在 文案/research-dossier.json 中未查到该编号`);
+      }
+    }
+  }
+  return hits;
+}
+
+function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings, { evidenceManifest = null, dossierData = null } = {}) {
   const srcDir = path.join(topicDir, '工程', 'src');
   const publicDir = path.join(topicDir, '工程', 'public');
   const files = listSourceFiles(srcDir);
@@ -388,6 +845,10 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
   const sourceCreditOverflows = [];
   const evidenceVideoViolations = [];
   const assetDriftHits = [];
+  const missingDurationHits = [];
+  const nonDeterministicHits = [];
+  const manifestCrossCheckHits = [];
+  const paperIdCrossCheckTexts = [];
 
   const allReferencedAssets = new Map(); // assetRelPath -> fileRel
   const referencedBasenames = new Set();
@@ -396,6 +857,7 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     const code = fs.readFileSync(file, 'utf8');
     const clean = stripJsComments(code);
     const rel = path.relative(topicDir, file);
+    paperIdCrossCheckTexts.push({ origin: rel, text: clean });
 
     if (clean.includes('before-after-slider-scrub')) {
       sliderHits.push(rel);
@@ -414,11 +876,28 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     // 门禁 ②：<SourceCredit> 静态超宽阻断
     sourceCreditOverflows.push(...scanSourceCreditOverflows(code, rel, blockers));
 
-    // 门禁 ①（基于组件特征）：任何使用 <PureEvidenceVideo> 的独立分镜文件不得同时引入/渲染数据卡或数字动效
+    // 门禁 ④：<EvidenceShot> / <SourceCredit> 漏传 duration 阻断
+    missingDurationHits.push(...scanMissingDurationProps(code, rel, blockers));
+
+    // 门禁 ⑤：确定性渲染检查（禁止 Date.now / Math.random / 无参 new Date）
+    nonDeterministicHits.push(...scanNonDeterministicApis(code, rel, blockers));
+
+    // 门禁 ⑥：<EvidenceShot> 图片、focusBox 与 highlights[].box 坐标与 manifest.json 交叉对账
+    manifestCrossCheckHits.push(
+      ...scanEvidenceManifestCrossCheck(
+        code,
+        rel,
+        evidenceManifest,
+        blockers,
+        warnings,
+        path.join(topicDir, '工程', 'public'),
+      ),
+    );
+
+    // 门禁 ①（基于组件特征）：任何使用 <PureEvidenceVideo> 的子分镜组件不得引入/叠加数据卡或数字动效
+    // 若同一文件包含多个顶层子分镜组件（如 Shot01A / Shot01B），仅隔离检查含 PureEvidenceVideo 的组件体，避免误杀兄弟子镜
     if (/\bPureEvidenceVideo\b/.test(clean) && path.basename(file) !== 'Main.tsx' && !/^workbench\.tsx?$/.test(path.basename(file))) {
-      const illegal = BANNED_IN_EVIDENCE_VIDEO_COMPONENTS.filter((comp) =>
-        new RegExp(`\\b${comp}\\b`).test(clean),
-      );
+      const illegal = findEvidenceVideoViolationsInCode(clean);
       if (illegal.length > 0) {
         evidenceVideoViolations.push({ file: rel, components: illegal });
         blockers.push(
@@ -446,9 +925,7 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     if (!targetFile) continue;
     const clean = stripJsComments(fs.readFileSync(targetFile, 'utf8'));
     const rel = path.relative(topicDir, targetFile);
-    const illegal = BANNED_IN_EVIDENCE_VIDEO_COMPONENTS.filter((comp) =>
-      new RegExp(`\\b${comp}\\b`).test(clean),
-    );
+    const illegal = findEvidenceVideoViolationsInCode(clean);
     if (illegal.length > 0 && !evidenceVideoViolations.some((v) => v.file === rel)) {
       evidenceVideoViolations.push({ file: rel, components: illegal });
       blockers.push(
@@ -525,24 +1002,95 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     }
   }
 
+  const paperIdViolations = scanPaperIdCrossCheck(paperIdCrossCheckTexts, dossierData, blockers);
+
   return {
     scannedFiles: userFiles.length,
     sliderHits,
     preserve3dHits,
     sourceCreditOverflows: sourceCreditOverflows.length,
+    missingDurationProps: missingDurationHits.length,
+    nonDeterministicApis: nonDeterministicHits.length,
+    manifestCrossCheckIssues: manifestCrossCheckHits.length,
+    paperIdViolations: paperIdViolations.length,
     evidenceVideoViolations: evidenceVideoViolations.length,
     assetDriftHits,
   };
 }
 
-export function checkAudioQaReport(topicDir, blockers, warnings) {
+const ALLOWED_TOPIC_ROOT_DIRS = new Set(['文案', '素材', '工程', '成片', '交付', '交付包', 'review']);
+
+// 复用单一事实源 tools/shared/investigation-rules.mjs 的字幕视觉宽实现，保持对外导出兼容
+export { measureCaptionVisualChars };
+
+export function checkLockedEvidencePreserved(topicDir, blockers) {
+  const lockedPath = path.join(topicDir, '文案', 'locked-evidence.json');
+  if (!fs.existsSync(lockedPath)) {
+    return { present: false, ok: true, lockedCount: 0, missingUrls: [] };
+  }
+  const lockedRes = readJsonChecked(lockedPath, blockers, '文案/locked-evidence.json');
+  const dossierRes = readJsonChecked(
+    path.join(topicDir, '文案', 'research-dossier.json'),
+    blockers,
+    '文案/research-dossier.json',
+  );
+  if (!lockedRes.data || !dossierRes.data) {
+    if (!dossierRes.exists) {
+      blockers.push('存在 文案/locked-evidence.json 但缺失 文案/research-dossier.json（立项固化证据丢失）');
+    }
+    return { present: true, ok: false, lockedCount: 0, missingUrls: [] };
+  }
+  const norm = (u) => String(u || '').trim().toLowerCase().replace(/\/+$/, '');
+  const lockedUrls = (Array.isArray(lockedRes.data.facts) ? lockedRes.data.facts : [])
+    .map((f) => norm(f?.url))
+    .filter(Boolean);
+  const dossierUrlSet = new Set(
+    (Array.isArray(dossierRes.data.facts) ? dossierRes.data.facts : [])
+      .map((f) => norm(f?.url))
+      .filter(Boolean),
+  );
+  const missingUrls = lockedUrls.filter((u) => !dossierUrlSet.has(u));
+  if (missingUrls.length > 0) {
+    blockers.push(
+      `文案/research-dossier.json 丢失了 ${missingUrls.length} 条立项固化的核心证据 URL（来自 文案/locked-evidence.json）：${missingUrls.slice(0, 3).join(', ')}`,
+    );
+  }
+  return {
+    present: true,
+    ok: missingUrls.length === 0,
+    lockedCount: lockedUrls.length,
+    missingUrls,
+  };
+}
+
+export function checkTopicRootStructure(topicDir, warnings) {
+  if (!fs.existsSync(topicDir)) return { strayDirs: [] };
+  const strayDirs = [];
+  for (const ent of readdirClean(topicDir, { withFileTypes: true })) {
+    if (ent.name.startsWith('.') || isJunkFile(ent.name)) continue;
+    if (ent.isDirectory() && !ALLOWED_TOPIC_ROOT_DIRS.has(ent.name)) {
+      strayDirs.push(ent.name);
+      warnings.push(
+        `选题根目录存在非标准文件夹 "${ent.name}/"（标准目录仅限：${[...ALLOWED_TOPIC_ROOT_DIRS].join(' / ')}；如为平台产物请归位至 交付包/）`,
+      );
+    }
+  }
+  return { strayDirs };
+}
+
+export function checkAudioQaReport(topicDir, blockers, warnings, options = {}) {
+  const { requireReport = false } = options;
   const candidates = [
     path.join(topicDir, '文案', 'review', 'audio_qa_report.json'),
     path.join(topicDir, 'review', 'audio_qa_report.json'),
-    path.join(topicDir, '工程', 'public', 'audio', 'narration', 'audio_qa_report.json'),
+    path.join(topicDir, '工程', 'public', 'narration', 'audio_qa_report.json'),
   ];
   const foundPath = candidates.find((p) => fs.existsSync(p));
   if (!foundPath) {
+    if (requireReport) {
+      blockers.push('已启用口播旁白（存在 narration.generated.json），但缺少配音质检报告 文案/review/audio_qa_report.json');
+      return { present: false, ok: false, required: true };
+    }
     return { present: false, ok: true };
   }
 
@@ -622,8 +1170,10 @@ export function checkAudioQaReport(topicDir, blockers, warnings) {
 
 /**
  * 核对 asset-coverage.json 按母分镜汇总的子镜时长总和 vs narration.generated.json 真实配音时长，防重录配音后账实漂移
+ * - 偏差 > blockerSec（默认 1.5s）直接阻断（会导致 verify-episode/sample-stills 自动抽帧严重错位）
+ * - 偏差 > toleranceSec（默认 0.6s）记入告警
  */
-export function checkSubShotDurationSync(narrationPlan, coverage, warnings, toleranceSec = 0.6) {
+export function checkSubShotDurationSync(narrationPlan, coverage, warnings, toleranceSec = 0.6, blockers = null, blockerSec = 1.5) {
   const parentShots = Array.isArray(narrationPlan?.shots) ? narrationPlan.shots : [];
   const segments = Array.isArray(coverage?.segments) ? coverage.segments : [];
   if (parentShots.length === 0 || segments.length === 0) {
@@ -633,7 +1183,11 @@ export function checkSubShotDurationSync(narrationPlan, coverage, warnings, tole
   const parentDurMap = new Map(parentShots.map((p) => [String(p.id || '').trim().toUpperCase(), Number(p.duration || 0) / fps]));
   const covSumMap = new Map();
   for (const seg of segments) {
-    const pid = String(seg?.parentShotId || '').trim().toUpperCase();
+    let pid = resolveSegmentParentId(seg).toUpperCase();
+    if (!pid) {
+      const normId = String(seg?.id || '').trim().toUpperCase();
+      if (normId && parentDurMap.has(normId)) pid = normId;
+    }
     if (!pid) continue;
     covSumMap.set(pid, (covSumMap.get(pid) || 0) + Math.max(0, Number(seg?.durationSec || 0)));
   }
@@ -646,10 +1200,20 @@ export function checkSubShotDurationSync(narrationPlan, coverage, warnings, tole
     const actualSec = parentDurMap.get(pid);
     const diff = Math.abs(covSec - actualSec);
     if (diff > toleranceSec) {
-      drifts.push({ parentShotId: pid, coverageSec: Number(covSec.toFixed(2)), actualSec: Number(actualSec.toFixed(2)), diffSec: Number(diff.toFixed(2)) });
-      warnings.push(
-        `母分镜 ${pid} 账实时长漂移：asset-coverage.json 子镜合计 ${covSec.toFixed(2)}s vs 实际配音 ${actualSec.toFixed(2)}s（偏差 ${diff.toFixed(2)}s > ${toleranceSec}s，建议同步更新台账时长）`,
-      );
+      const severe = diff > blockerSec;
+      drifts.push({
+        parentShotId: pid,
+        coverageSec: Number(covSec.toFixed(2)),
+        actualSec: Number(actualSec.toFixed(2)),
+        diffSec: Number(diff.toFixed(2)),
+        severe,
+      });
+      const msg = `母分镜 ${pid} 账实时长漂移：asset-coverage.json 子镜合计 ${covSec.toFixed(2)}s vs 实际配音 ${actualSec.toFixed(2)}s（偏差 ${diff.toFixed(2)}s > ${severe ? blockerSec : toleranceSec}s，请同步更新台账时长）`;
+      if (severe && Array.isArray(blockers)) {
+        blockers.push(msg);
+      } else {
+        warnings.push(msg);
+      }
     }
   }
   return { checked: true, parentCount: covSumMap.size, drifts };
@@ -683,25 +1247,27 @@ export function runPreDeliverQa(topicDir, options = {}) {
   });
   checks.profile = { mode: profile, durationTier: durationTier || 'unspecified' };
 
-  // 1) Narration & subtitle bounds check
+  // 1) Narration, subtitle bounds & parent shot <= 28s check
   const narPath = path.join(topicDir, '工程', 'src', 'narration.generated.json');
   const narRes = readJsonChecked(narPath, blockers, '工程/src/narration.generated.json');
   if (narRes.data) {
     const nar = narRes.data;
+    const fps = Number(nar.fps) > 0 ? Number(nar.fps) : 30;
     const estimated = Array.isArray(nar.estimated) ? nar.estimated : [];
     const captions = Array.isArray(nar.captions) ? nar.captions : [];
+    const narShots = Array.isArray(nar.shots) ? nar.shots : [];
     const outOfBounds = captions.filter((c) => Number(c.from || 0) + Number(c.duration || 0) > Number(nar.total || 0));
-    const longCaps = captions.filter((c) => Array.from(String(c.text || '').trim()).length > 22);
+    const longCaps = captions.filter((c) => measureCaptionVisualChars(c.text) > 22);
+    const over28sShots = narShots.filter((s) => Number(s.duration || 0) / fps > 28.05);
     if (estimated.length > 0) blockers.push(`旁白存在估算词轴镜头：${estimated.join(', ')}`);
     if (outOfBounds.length > 0) blockers.push(`存在 ${outOfBounds.length} 条字幕超出全片总帧数 ${nar.total}`);
     if (longCaps.length > 0) {
-      const maxLen = Math.max(...longCaps.map((c) => Array.from(String(c.text || '').trim()).length));
-      const msg = `有 ${longCaps.length} 条字幕超过 22 字上限（最长 ${maxLen} 字）`;
-      if (profile === 'investigation') {
-        blockers.push(msg);
-      } else {
-        warnings.push(msg);
-      }
+      const maxLen = Math.max(...longCaps.map((c) => measureCaptionVisualChars(c.text)));
+      blockers.push(`有 ${longCaps.length} 条字幕超过 22 字上限（视觉宽折合 ${maxLen} 字）`);
+    }
+    for (const s of over28sShots) {
+      const sec = Number(s.duration || 0) / fps;
+      blockers.push(`母分镜 ${s.id} 实际配音时长 ${sec.toFixed(1)}s 超过 28s 硬上限，必须在 文案/script.json 中拆分为两个母分镜`);
     }
     checks.narration = {
       total: nar.total,
@@ -709,6 +1275,7 @@ export function runPreDeliverQa(topicDir, options = {}) {
       estimated,
       outOfBounds: outOfBounds.length,
       over22Chars: longCaps.length,
+      over28sShots: over28sShots.map((s) => s.id),
     };
   } else if (!narRes.exists) {
     warnings.push('未检测到 工程/src/narration.generated.json（如为无旁白纯动效片可忽略）');
@@ -764,7 +1331,7 @@ export function runPreDeliverQa(topicDir, options = {}) {
   }
 
   if (coverage && narRes.data) {
-    checks.subShotDurationSync = checkSubShotDurationSync(narRes.data, coverage, warnings);
+    checks.subShotDurationSync = checkSubShotDurationSync(narRes.data, coverage, warnings, 0.6, blockers, 1.5);
   }
 
   // 4) Pure reading time budget check
@@ -816,7 +1383,17 @@ export function runPreDeliverQa(topicDir, options = {}) {
     }
   }
 
-  // 7) 交付包/package.json 文本与结构硬校验
+  // 7) 交付包/package.json 文本结构、8 平台物理落盘与章节/SRT 时间轴硬校验
+  const parseChapterTimeSec = (rawTime) => {
+    const parts = String(rawTime || '').trim().split(':').map(Number);
+    if (parts.length === 2 && parts.every((n) => Number.isFinite(n) && n >= 0)) {
+      return parts[0] * 60 + parts[1];
+    }
+    if (parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0)) {
+      return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    return null;
+  };
   const pkgPath = path.join(topicDir, '交付包', 'package.json');
   const pkgRes = readJsonChecked(pkgPath, blockers, '交付包/package.json');
   if (pkgRes.data) {
@@ -825,35 +1402,124 @@ export function runPreDeliverQa(topicDir, options = {}) {
       blockers.push(`交付包/package.json 校验失败：${err}`);
     }
     warnings.push(...val.warnings.map((w) => `交付包/package.json：${w}`));
+
+    const packRoot = path.join(topicDir, '交付包');
+    const missingDiskFiles = [];
+    for (const spec of PLATFORMS) {
+      const pDir = path.join(packRoot, spec.dir);
+      if (!fs.existsSync(path.join(pDir, '发布信息.json'))) missingDiskFiles.push(`${spec.dir}/发布信息.json`);
+      if (!fs.existsSync(path.join(pDir, '发布信息.md'))) missingDiskFiles.push(`${spec.dir}/发布信息.md`);
+      if (spec.needArticle && !fs.existsSync(path.join(pDir, '文章.md'))) {
+        missingDiskFiles.push(`${spec.dir}/文章.md`);
+      }
+    }
+    if (missingDiskFiles.length > 0) {
+      blockers.push(
+        `交付包缺少 ${missingDiskFiles.length} 个平台落盘文件（${missingDiskFiles.slice(0, 4).join('、')}${missingDiskFiles.length > 4 ? '…' : ''}），请在工作台「封面制作器」保存各平台或运行 node workbench/scripts/cover-package.mjs 落盘`,
+      );
+    }
+
+    let chapterSyncIssues = 0;
+    if (narRes.data) {
+      const narFps = Number(narRes.data.fps) > 0 ? Number(narRes.data.fps) : 30;
+      const totalDurationSec = Number(narRes.data.total || 0) / narFps;
+      const requiredNarPackFiles = [
+        ['YouTube/subtitles.srt', path.join(packRoot, 'YouTube', 'subtitles.srt')],
+        ['B站/chapters.txt', path.join(packRoot, 'B站', 'chapters.txt')],
+        ['YouTube/chapters.txt', path.join(packRoot, 'YouTube', 'chapters.txt')],
+      ];
+      for (const [label, fp] of requiredNarPackFiles) {
+        if (!fs.existsSync(fp) || !fs.readFileSync(fp, 'utf8').trim()) {
+          chapterSyncIssues += 1;
+          blockers.push(`交付包/${label} 缺失或为空（请运行 tools/narration/prepare.mjs 同步最新字幕与章节）`);
+        }
+      }
+      if (totalDurationSec > 0) {
+        for (const pid of ['bilibili', 'youtube']) {
+          const chs = pkgRes.data.platforms?.[pid]?.chapters;
+          if (!Array.isArray(chs) || chs.length === 0) continue;
+          let prevSec = -1;
+          for (let ci = 0; ci < chs.length; ci += 1) {
+            const rawT = typeof chs[ci] === 'string' ? chs[ci].split(/\s+/)[0] : chs[ci]?.time;
+            const sec = parseChapterTimeSec(rawT);
+            if (sec === null) {
+              chapterSyncIssues += 1;
+              blockers.push(`交付包 ${pid} 第 ${ci + 1} 条章节时间码格式无效（"${rawT}"）`);
+              continue;
+            }
+            if (sec < prevSec) {
+              chapterSyncIssues += 1;
+              blockers.push(`交付包 ${pid} 章节时间码未单调递增（第 ${ci + 1} 条 "${rawT}" 早于上一条）`);
+            }
+            if (sec > 0 && sec >= totalDurationSec) {
+              chapterSyncIssues += 1;
+              blockers.push(
+                `交付包 ${pid} 第 ${ci + 1} 条章节时间码 "${rawT}"（${sec}s）超出成片总时长 ${totalDurationSec.toFixed(1)}s（疑似未同步真实配音的立项估算章节，请重跑 prepare.mjs）`,
+              );
+            }
+            prevSec = sec;
+          }
+        }
+      }
+    }
+
     checks.publishPackage = {
       present: true,
-      ok: val.ok,
-      errors: val.errors.length,
+      ok: val.ok && missingDiskFiles.length === 0 && chapterSyncIssues === 0,
+      errors: val.errors.length + missingDiskFiles.length + chapterSyncIssues,
       warnings: val.warnings.length,
+      missingDiskFiles: missingDiskFiles.length,
+      chapterSyncIssues,
     };
   } else if (!pkgRes.exists) {
-    checks.publishPackage = { present: false, skipped: true, reason: '未检测到 交付包/package.json' };
+    blockers.push('缺少 8 平台交付包 交付包/package.json（请先运行 node workbench/scripts/cover-package.mjs 生成并校验）');
+    checks.publishPackage = { present: false, ok: false, required: true };
   }
 
-  // 8) 静态代码门禁（调查模式及全部 SourceCredit 静态超宽门禁）与配音 QA 报告核验
-  if (profile === 'investigation') {
-    checks.staticCode = runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings);
-    checks.audioQa = checkAudioQaReport(topicDir, blockers, warnings);
-  } else {
-    // 非调查模式同样执行 <SourceCredit> 超宽门禁防截断
-    const srcFiles = listSourceFiles(path.join(topicDir, '工程', 'src'));
-    let scHits = 0;
-    for (const file of srcFiles) {
-      scHits += scanSourceCreditOverflows(fs.readFileSync(file, 'utf8'), path.relative(topicDir, file), blockers).length;
-    }
-    checks.staticCode = { scannedFiles: srcFiles.length, sourceCreditOverflows: scHits };
-    checks.audioQa = checkAudioQaReport(topicDir, blockers, warnings);
+  // 8) 静态代码门禁、证据出处交叉对账与配音 QA 报告核验（全档位单轨执行 investigation 硬门禁）
+  const hasNarration = Boolean(narRes.data);
+  const evidenceManifestRes = readJsonChecked(
+    path.join(topicDir, '素材', 'evidence', 'manifest.json'),
+    blockers,
+    '素材/evidence/manifest.json',
+  );
+  const dossierRes = readJsonChecked(
+    path.join(topicDir, '文案', 'research-dossier.json'),
+    blockers,
+    '文案/research-dossier.json',
+  );
+  checks.staticCode = runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings, {
+    evidenceManifest: evidenceManifestRes.data,
+    dossierData: dossierRes.data,
+  });
+  if (scriptRes.data && dossierRes.data) {
+    const scriptSegs = Array.isArray(scriptRes.data.segments)
+      ? scriptRes.data.segments
+      : Array.isArray(scriptRes.data.shots)
+        ? scriptRes.data.shots
+        : [];
+    const scriptCorpus = scriptSegs
+      .map((s) => `${s?.display_text || ''} ${s?.tts_text || ''} ${s?.text || ''}`)
+      .join('\n');
+    const scriptPaperHits = scanPaperIdCrossCheck(
+      [{ origin: '文案/script.json', text: scriptCorpus }],
+      dossierRes.data,
+      blockers,
+    );
+    checks.staticCode.paperIdViolations += scriptPaperHits.length;
   }
+  checks.audioQa = checkAudioQaReport(topicDir, blockers, warnings, { requireReport: hasNarration });
 
-  // 9) Clip contact sheet
+  // 8.5) 选题根目录白名单结构检查 & 立项固化证据防丢失检查
+  checks.topicRootStructure = checkTopicRootStructure(topicDir, warnings);
+  checks.lockedEvidence = checkLockedEvidencePreserved(topicDir, blockers);
+
+  // 9) Clip contact sheet（支持 --no-sheet 跳过或按 mtime 智能复用缓存）
   const reviewDir = path.join(topicDir, '文案', 'review');
   fs.mkdirSync(reviewDir, { recursive: true });
-  const sheet = buildClipSheet(topicDir, path.join(reviewDir, 'clip-sheet.jpg'));
+  const sheet = options.skipClipSheet
+    ? { generated: false, skipped: true, count: 0, path: null }
+    : buildClipSheet(topicDir, path.join(reviewDir, 'clip-sheet.jpg'), { force: Boolean(options.forceClipSheet) });
   checks.clipSheet = sheet;
 
   // 10) 收尾自动递归清理元数据残留（._* / .DS_Store）后再落盘报告
@@ -877,12 +1543,15 @@ export function runPreDeliverQa(topicDir, options = {}) {
 
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
-  const arg = process.argv[2];
+  const argv = process.argv.slice(2);
+  const skipClipSheet = argv.includes('--no-sheet');
+  const forceClipSheet = argv.includes('--force-sheet');
+  const arg = argv.find((a) => !a.startsWith('--'));
   if (!arg) {
-    console.error('用法：node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"');
+    console.error('用法：node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>" [--no-sheet] [--force-sheet]');
     process.exit(2);
   }
-  const res = runPreDeliverQa(path.resolve(arg));
+  const res = runPreDeliverQa(path.resolve(arg), { skipClipSheet, forceClipSheet });
   console.log(JSON.stringify(res, null, 2));
   if (!res.ok) process.exit(1);
 }

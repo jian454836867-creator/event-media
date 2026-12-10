@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ChannelBadge } from './ChannelBadge';
 import { PageCam, type CamKey } from './PageCam';
@@ -62,6 +62,9 @@ export interface EvidenceShotProps {
 }
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const CLAMP_OUT_QUAD = { ...CLAMP, easing: Easing.out(Easing.quad) } as const;
+const CLAMP_IN_QUAD = { ...CLAMP, easing: Easing.in(Easing.quad) } as const;
+const CLAMP_OUT_CUBIC = { ...CLAMP, easing: Easing.out(Easing.cubic) } as const;
 /** 1920 映射坐标系下可单屏同框全包的最大纵向跨度（超出则自动启用按激活帧平滑纵摇相机，防止缩太小看不清字） */
 const MAX_SINGLE_VIEW_SPAN_Y = 460;
 const DARK_BG_LUMINANCE_THRESHOLD = 0.38;
@@ -90,271 +93,275 @@ export const EvidenceShot: React.FC<EvidenceShotProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const resolvedSrc = resolveAssetSrc(src);
-  if (!resolvedSrc) return null;
-
   const safeDur = Math.max(1, duration);
 
-  // PageCam 内部画布基准宽度为 1920px，将采集坐标等比映射到 1920px 空间
-  const scaleTo1920 = 1920 / Math.max(320, pageW);
-  const scaledPageH = Math.max(1080, Math.round(pageH * scaleTo1920));
+  const { scaledPageH, strokeList, keys } = useMemo(() => {
+    // PageCam 内部画布基准宽度为 1920px，将采集坐标等比映射到 1920px 空间
+    const scaleTo1920 = 1920 / Math.max(320, pageW);
+    const nextScaledPageH = Math.max(1080, Math.round(pageH * scaleTo1920));
 
-  const mapBox = (b: EvidenceFocusBox) => ({
-    x: b.x * scaleTo1920,
-    y: b.y * scaleTo1920,
-    w: Math.max(180, b.w * scaleTo1920),
-    h: Math.max(36, b.h * scaleTo1920),
-    cx: b.cx * scaleTo1920,
-    cy: b.cy * scaleTo1920,
-    bgLuminance: typeof b.bgLuminance === 'number' && Number.isFinite(b.bgLuminance) ? b.bgLuminance : undefined,
-  });
+    const mapBox = (b: EvidenceFocusBox) => ({
+      x: b.x * scaleTo1920,
+      y: b.y * scaleTo1920,
+      w: Math.max(180, b.w * scaleTo1920),
+      h: Math.max(36, b.h * scaleTo1920),
+      cx: b.cx * scaleTo1920,
+      cy: b.cy * scaleTo1920,
+      bgLuminance: typeof b.bgLuminance === 'number' && Number.isFinite(b.bgLuminance) ? b.bgLuminance : undefined,
+    });
 
-  // 组装并执行尾部安全夹紧（<= safeDur - strokeDur - 16）
-  const mappedHighlights =
-    highlights && highlights.length > 0
-      ? highlights.map((h) => {
-          const rawDur = Math.max(6, h.duration ?? highlightDurationFrames);
-          const clamped = clampHighlightTiming({
-            at: h.at,
-            strokeDur: rawDur,
-            shotDuration: safeDur,
-            minTailReadFrames: 16,
-          });
-          const rect = mapBox(h.box);
-          const bgLum =
-            typeof h.bgLuminance === 'number' && Number.isFinite(h.bgLuminance)
-              ? h.bgLuminance
-              : (rect.bgLuminance ?? focusBox?.bgLuminance ?? 1.0);
-          return {
-            rect,
-            at: clamped.at,
-            dur: clamped.dur,
-            bgLuminance: bgLum,
-          };
-        })
-      : [];
-
-  const primaryRaw = focusBox ?? highlights?.[0]?.box ?? null;
-  const fallbackBox = primaryRaw
-    ? mapBox(primaryRaw)
-    : {
-        x: 260,
-        y: Math.round(scaledPageH * 0.34),
-        w: 1400,
-        h: 96,
-        cx: 960,
-        cy: Math.round(scaledPageH * 0.34) + 48,
-        bgLuminance: 1.0,
-      };
-
-  const singleClamped = clampHighlightTiming({
-    at: highlightStartFrame,
-    strokeDur: Math.max(6, highlightDurationFrames),
-    shotDuration: safeDur,
-    minTailReadFrames: 16,
-  });
-
-  const strokeList =
-    mappedHighlights.length > 0
-      ? mappedHighlights
-      : primaryRaw
-        ? [
-            {
-              rect: fallbackBox,
-              at: singleClamped.at,
-              dur: singleClamped.dur,
-              bgLuminance: fallbackBox.bgLuminance ?? 1.0,
-            },
-          ]
+    // 组装并执行尾部安全夹紧（<= safeDur - strokeDur - 16）
+    const mappedHighlights =
+      highlights && highlights.length > 0
+        ? highlights.map((h) => {
+            const rawDur = Math.max(6, h.duration ?? highlightDurationFrames);
+            const clamped = clampHighlightTiming({
+              at: h.at,
+              strokeDur: rawDur,
+              shotDuration: safeDur,
+              minTailReadFrames: 16,
+            });
+            const rect = mapBox(h.box);
+            const bgLum =
+              typeof h.bgLuminance === 'number' && Number.isFinite(h.bgLuminance)
+                ? h.bgLuminance
+                : (rect.bgLuminance ?? focusBox?.bgLuminance ?? 1.0);
+            return {
+              rect,
+              at: clamped.at,
+              dur: clamped.dur,
+              bgLuminance: bgLum,
+            };
+          })
         : [];
 
-  const unionCandidates = [
-    ...(focusBox ? [mapBox(focusBox)] : []),
-    ...mappedHighlights.map((m) => m.rect),
-  ];
+    const primaryRaw = focusBox ?? highlights?.[0]?.box ?? null;
+    const fallbackBox = primaryRaw
+      ? mapBox(primaryRaw)
+      : {
+          x: 260,
+          y: Math.round(nextScaledPageH * 0.34),
+          w: 1400,
+          h: 96,
+          cx: 960,
+          cy: Math.round(nextScaledPageH * 0.34) + 48,
+          bgLuminance: 1.0,
+        };
 
-  const unionSpanY =
-    unionCandidates.length > 1
-      ? Math.max(...unionCandidates.map((r) => r.y + r.h)) - Math.min(...unionCandidates.map((r) => r.y))
-      : 0;
+    const singleClamped = clampHighlightTiming({
+      at: highlightStartFrame,
+      strokeDur: Math.max(6, highlightDurationFrames),
+      shotDuration: safeDur,
+      minTailReadFrames: 16,
+    });
 
-  const clampCamCenter = (cxRaw: number, cyRaw: number, zoomVal: number) => {
-    const minCx = Math.min(960, Math.ceil(960 / zoomVal));
-    const minCy = Math.min(scaledPageH / 2, Math.ceil(540 / zoomVal));
-    return {
-      cx: Math.max(minCx, Math.min(1920 - minCx, cxRaw)),
-      cy: Math.max(minCy, Math.min(scaledPageH - minCy, cyRaw)),
-    };
-  };
+    const nextStrokeList =
+      mappedHighlights.length > 0
+        ? mappedHighlights
+        : primaryRaw
+          ? [
+              {
+                rect: fallbackBox,
+                at: singleClamped.at,
+                dur: singleClamped.dur,
+                bgLuminance: fallbackBox.bgLuminance ?? 1.0,
+              },
+            ]
+          : [];
 
-  let keys: CamKey[];
-
-  // 模式 A：多条高亮纵向跨度 > 460px，启用按激活帧平滑纵摇跟拍相机（既保证字大锐利，又绝不视口外空扫）
-  if (mappedHighlights.length > 1 && unionSpanY > MAX_SINGLE_VIEW_SPAN_Y) {
-    const ordered = [...mappedHighlights].sort((a, b) => a.at - b.at);
-    const maxItemW = Math.max(680, ...ordered.map((m) => m.rect.w));
-    const maxItemH = Math.max(160, ...ordered.map((m) => m.rect.h));
-    const panZoom = Math.min(1.88, Math.max(1.28, Math.min((1920 * 0.85) / maxItemW, (1080 * 0.56) / maxItemH)));
-    const entryZoom = Math.min(1.22, Math.max(1.06, panZoom * 0.94));
-
-    const firstCenter = clampCamCenter(ordered[0].rect.cx, ordered[0].rect.cy, panZoom);
-    const entryCenter = clampCamCenter(
-      960 + (firstCenter.cx - 960) * 0.6,
-      ordered[0].rect.cy - 36,
-      entryZoom,
-    );
-
-    const builtKeys: CamKey[] = [
-      {
-        frame: 0,
-        cx: entryCenter.cx,
-        cy: entryCenter.cy,
-        zoom: entryZoom,
-        rotX: 7.4,
-        rotY: -4.2,
-        rotZ: -0.9,
-        persp: 1500,
-      },
+    const unionCandidates = [
+      ...(focusBox ? [mapBox(focusBox)] : []),
+      ...mappedHighlights.map((m) => m.rect),
     ];
 
-    let lastFrame = 0;
-    const firstArrive = Math.max(1, Math.min(safeDur - 1, Math.max(ordered[0].at, 16)));
-    builtKeys.push({
-      frame: firstArrive,
-      cx: firstCenter.cx,
-      cy: firstCenter.cy,
-      zoom: panZoom,
-      rotX: 3.2,
-      rotY: -1.3,
-      rotZ: -0.25,
-      persp: 1500,
-    });
-    lastFrame = firstArrive;
+    const unionSpanY =
+      unionCandidates.length > 1
+        ? Math.max(...unionCandidates.map((r) => r.y + r.h)) - Math.min(...unionCandidates.map((r) => r.y))
+        : 0;
 
-    for (let i = 1; i < ordered.length; i++) {
-      const target = ordered[i];
-      const c = clampCamCenter(target.rect.cx, target.rect.cy, panZoom);
-      const prevC = clampCamCenter(ordered[i - 1].rect.cx, ordered[i - 1].rect.cy, panZoom);
-      const panLead = 14;
-      const holdUntil = Math.max(lastFrame + 1, target.at - panLead);
-      if (holdUntil < safeDur - 2 && holdUntil > lastFrame) {
-        builtKeys.push({
-          frame: holdUntil,
-          cx: prevC.cx,
-          cy: prevC.cy,
-          zoom: panZoom,
-          rotX: 3.0,
-          rotY: -1.1,
-          rotZ: -0.2,
-          persp: 1500,
-        });
-        lastFrame = holdUntil;
-      }
-      const arriveFrame = Math.min(safeDur - 1, Math.max(lastFrame + 1, target.at + 2));
-      if (arriveFrame > lastFrame) {
-        builtKeys.push({
-          frame: arriveFrame,
-          cx: c.cx,
-          cy: c.cy,
-          zoom: panZoom,
-          rotX: 2.8,
-          rotY: -1.0,
-          rotZ: -0.18,
-          persp: 1500,
-        });
-        lastFrame = arriveFrame;
-      }
-    }
+    const clampCamCenter = (cxRaw: number, cyRaw: number, zoomVal: number) => {
+      const minCx = Math.min(960, Math.ceil(960 / zoomVal));
+      const minCy = Math.min(nextScaledPageH / 2, Math.ceil(540 / zoomVal));
+      return {
+        cx: Math.max(minCx, Math.min(1920 - minCx, cxRaw)),
+        cy: Math.max(minCy, Math.min(nextScaledPageH - minCy, cyRaw)),
+      };
+    };
 
-    const lastTarget = ordered[ordered.length - 1];
-    const endZoom = Math.min(1.92, panZoom + 0.03);
-    const finalC = clampCamCenter(lastTarget.rect.cx, lastTarget.rect.cy - 8, endZoom);
-    if (safeDur > lastFrame) {
+    let nextKeys: CamKey[];
+
+    // 模式 A：多条高亮纵向跨度 > 460px，启用按激活帧平滑纵摇跟拍相机（既保证字大锐利，又绝不视口外空扫）
+    if (mappedHighlights.length > 1 && unionSpanY > MAX_SINGLE_VIEW_SPAN_Y) {
+      const ordered = [...mappedHighlights].sort((a, b) => a.at - b.at);
+      const maxItemW = Math.max(680, ...ordered.map((m) => m.rect.w));
+      const maxItemH = Math.max(160, ...ordered.map((m) => m.rect.h));
+      const panZoom = Math.min(1.88, Math.max(1.28, Math.min((1920 * 0.85) / maxItemW, (1080 * 0.56) / maxItemH)));
+      const entryZoom = Math.min(1.22, Math.max(1.06, panZoom * 0.94));
+
+      const firstCenter = clampCamCenter(ordered[0].rect.cx, ordered[0].rect.cy, panZoom);
+      const entryCenter = clampCamCenter(
+        960 + (firstCenter.cx - 960) * 0.6,
+        ordered[0].rect.cy - 36,
+        entryZoom,
+      );
+
+      const builtKeys: CamKey[] = [
+        {
+          frame: 0,
+          cx: entryCenter.cx,
+          cy: entryCenter.cy,
+          zoom: entryZoom,
+          rotX: 7.4,
+          rotY: -4.2,
+          rotZ: -0.9,
+          persp: 1500,
+        },
+      ];
+
+      let lastFrame = 0;
+      const firstArrive = Math.max(1, Math.min(safeDur - 1, Math.max(ordered[0].at, 16)));
       builtKeys.push({
-        frame: safeDur,
-        cx: finalC.cx,
-        cy: finalC.cy,
-        zoom: endZoom,
-        rotX: 2.4,
-        rotY: -0.8,
-        rotZ: -0.12,
+        frame: firstArrive,
+        cx: firstCenter.cx,
+        cy: firstCenter.cy,
+        zoom: panZoom,
+        rotX: 3.2,
+        rotY: -1.3,
+        rotZ: -0.25,
         persp: 1500,
       });
+      lastFrame = firstArrive;
+
+      for (let i = 1; i < ordered.length; i++) {
+        const target = ordered[i];
+        const c = clampCamCenter(target.rect.cx, target.rect.cy, panZoom);
+        const prevC = clampCamCenter(ordered[i - 1].rect.cx, ordered[i - 1].rect.cy, panZoom);
+        const panLead = 14;
+        const holdUntil = Math.max(lastFrame + 1, target.at - panLead);
+        if (holdUntil < safeDur - 2 && holdUntil > lastFrame) {
+          builtKeys.push({
+            frame: holdUntil,
+            cx: prevC.cx,
+            cy: prevC.cy,
+            zoom: panZoom,
+            rotX: 3.0,
+            rotY: -1.1,
+            rotZ: -0.2,
+            persp: 1500,
+          });
+          lastFrame = holdUntil;
+        }
+        const arriveFrame = Math.min(safeDur - 1, Math.max(lastFrame + 1, target.at + 2));
+        if (arriveFrame > lastFrame) {
+          builtKeys.push({
+            frame: arriveFrame,
+            cx: c.cx,
+            cy: c.cy,
+            zoom: panZoom,
+            rotX: 2.8,
+            rotY: -1.0,
+            rotZ: -0.18,
+            persp: 1500,
+          });
+          lastFrame = arriveFrame;
+        }
+      }
+
+      const lastTarget = ordered[ordered.length - 1];
+      const endZoom = Math.min(1.92, panZoom + 0.03);
+      const finalC = clampCamCenter(lastTarget.rect.cx, lastTarget.rect.cy - 8, endZoom);
+      if (safeDur > lastFrame) {
+        builtKeys.push({
+          frame: safeDur,
+          cx: finalC.cx,
+          cy: finalC.cy,
+          zoom: endZoom,
+          rotX: 2.4,
+          rotY: -0.8,
+          rotZ: -0.12,
+          persp: 1500,
+        });
+      }
+      nextKeys = builtKeys;
+    } else {
+      // 模式 B：单锚点或同屏可容多锚点（纵向跨度 <= 460px），静态并集居中全包，稳重微推
+      const box =
+        unionCandidates.length > 1
+          ? (() => {
+              const minX = Math.min(...unionCandidates.map((r) => r.x));
+              const minY = Math.min(...unionCandidates.map((r) => r.y));
+              const maxX = Math.max(...unionCandidates.map((r) => r.x + r.w));
+              const maxY = Math.max(...unionCandidates.map((r) => r.y + r.h));
+              const w = Math.max(180, maxX - minX);
+              const h = Math.max(36, maxY - minY);
+              return { x: minX, y: minY, w, h, cx: minX + w / 2, cy: minY + h / 2 };
+            })()
+          : fallbackBox;
+
+      const zoomByW = (1920 * 0.85) / Math.max(680, box.w);
+      const zoomByH = (1080 * 0.62) / Math.max(220, box.h);
+      const idealEndZoom = Math.min(1.92, Math.max(1.14, Math.min(zoomByW, zoomByH)));
+      const startZoom = Math.min(1.18, Math.max(1.04, idealEndZoom * 0.96));
+      const endZoomFinal = idealEndZoom + 0.04;
+
+      const endC = clampCamCenter(box.cx, box.cy, endZoomFinal);
+      const startC = clampCamCenter(960 + (endC.cx - 960) * 0.6, box.cy - 40, startZoom);
+      const settleC = clampCamCenter(endC.cx, endC.cy - 10, endZoomFinal);
+
+      const pushEndFrame =
+        safeDur <= 2 ? 1 : Math.min(Math.max(1, Math.round(safeDur * 0.36)), safeDur - 1);
+      nextKeys =
+        safeDur <= 2
+          ? [
+              { frame: 0, cx: startC.cx, cy: startC.cy, zoom: startZoom, rotX: 8.0, rotY: -4.8, rotZ: -1.0, persp: 1500 },
+              { frame: Math.max(1, safeDur), cx: endC.cx, cy: endC.cy, zoom: idealEndZoom, rotX: 3.4, rotY: -1.4, rotZ: -0.3, persp: 1500 },
+            ]
+          : [
+              {
+                frame: 0,
+                cx: startC.cx,
+                cy: startC.cy,
+                zoom: startZoom,
+                rotX: 8.0,
+                rotY: -4.8,
+                rotZ: -1.0,
+                persp: 1500,
+              },
+              {
+                frame: pushEndFrame,
+                cx: endC.cx,
+                cy: endC.cy,
+                zoom: idealEndZoom,
+                rotX: 3.4,
+                rotY: -1.4,
+                rotZ: -0.3,
+                persp: 1500,
+              },
+              {
+                frame: Math.max(pushEndFrame + 1, safeDur),
+                cx: endC.cx,
+                cy: settleC.cy,
+                zoom: endZoomFinal,
+                rotX: 2.6,
+                rotY: -0.9,
+                rotZ: -0.15,
+                persp: 1500,
+              },
+            ];
     }
-    keys = builtKeys;
-  } else {
-    // 模式 B：单锚点或同屏可容多锚点（纵向跨度 <= 460px），静态并集居中全包，稳重微推
-    const box =
-      unionCandidates.length > 1
-        ? (() => {
-            const minX = Math.min(...unionCandidates.map((r) => r.x));
-            const minY = Math.min(...unionCandidates.map((r) => r.y));
-            const maxX = Math.max(...unionCandidates.map((r) => r.x + r.w));
-            const maxY = Math.max(...unionCandidates.map((r) => r.y + r.h));
-            const w = Math.max(180, maxX - minX);
-            const h = Math.max(36, maxY - minY);
-            return { x: minX, y: minY, w, h, cx: minX + w / 2, cy: minY + h / 2 };
-          })()
-        : fallbackBox;
 
-    const zoomByW = (1920 * 0.85) / Math.max(680, box.w);
-    const zoomByH = (1080 * 0.62) / Math.max(220, box.h);
-    const idealEndZoom = Math.min(1.92, Math.max(1.14, Math.min(zoomByW, zoomByH)));
-    const startZoom = Math.min(1.18, Math.max(1.04, idealEndZoom * 0.96));
-    const endZoomFinal = idealEndZoom + 0.04;
+    return { scaledPageH: nextScaledPageH, strokeList: nextStrokeList, keys: nextKeys };
+  }, [pageW, pageH, focusBox, highlights, safeDur, highlightStartFrame, highlightDurationFrames]);
 
-    const endC = clampCamCenter(box.cx, box.cy, endZoomFinal);
-    const startC = clampCamCenter(960 + (endC.cx - 960) * 0.6, box.cy - 40, startZoom);
-    const settleC = clampCamCenter(endC.cx, endC.cy - 10, endZoomFinal);
-
-    const pushEndFrame =
-      safeDur <= 2 ? 1 : Math.min(Math.max(1, Math.round(safeDur * 0.36)), safeDur - 1);
-    keys =
-      safeDur <= 2
-        ? [
-            { frame: 0, cx: startC.cx, cy: startC.cy, zoom: startZoom, rotX: 8.0, rotY: -4.8, rotZ: -1.0, persp: 1500 },
-            { frame: Math.max(1, safeDur), cx: endC.cx, cy: endC.cy, zoom: idealEndZoom, rotX: 3.4, rotY: -1.4, rotZ: -0.3, persp: 1500 },
-          ]
-        : [
-            {
-              frame: 0,
-              cx: startC.cx,
-              cy: startC.cy,
-              zoom: startZoom,
-              rotX: 8.0,
-              rotY: -4.8,
-              rotZ: -1.0,
-              persp: 1500,
-            },
-            {
-              frame: pushEndFrame,
-              cx: endC.cx,
-              cy: endC.cy,
-              zoom: idealEndZoom,
-              rotX: 3.4,
-              rotY: -1.4,
-              rotZ: -0.3,
-              persp: 1500,
-            },
-            {
-              frame: Math.max(pushEndFrame + 1, safeDur),
-              cx: endC.cx,
-              cy: settleC.cy,
-              zoom: endZoomFinal,
-              rotX: 2.6,
-              rotY: -0.9,
-              rotZ: -0.15,
-              persp: 1500,
-            },
-          ];
-  }
+  if (!resolvedSrc) return null;
 
   // 入场/出场平滑淡入淡出（严格保证输入区间单调递增）
   const fadeFrames = Math.min(10, Math.max(1, Math.floor(safeDur / 3)));
-  const fadeIn = interpolate(frame, [0, fadeFrames], [0, 1], { ...CLAMP, easing: Easing.out(Easing.quad) });
+  const fadeIn = interpolate(frame, [0, fadeFrames], [0, 1], CLAMP_OUT_QUAD);
   const fadeOutStart = Math.max(fadeFrames, safeDur - fadeFrames);
   const fadeOut =
     fadeOutStart < safeDur
-      ? 1 - interpolate(frame, [fadeOutStart, safeDur], [0, 1], { ...CLAMP, easing: Easing.in(Easing.quad) })
+      ? 1 - interpolate(frame, [fadeOutStart, safeDur], [0, 1], CLAMP_IN_QUAD)
       : 1;
   const masterOpacity = Math.min(fadeIn, fadeOut);
   const vStrength = Math.max(0, Math.min(1, vignetteStrength));
@@ -373,10 +380,7 @@ export const EvidenceShot: React.FC<EvidenceShotProps> = ({
       >
         {/* 与 3D 网页严格共面的明暗双模荧光笔触：浅底 multiply 荧光黄，深底高透亮黄描边底框 */}
         {strokeList.map((st, idx) => {
-          const sweep = interpolate(frame, [st.at, st.at + st.dur], [0, 1], {
-            ...CLAMP,
-            easing: Easing.out(Easing.cubic),
-          });
+          const sweep = interpolate(frame, [st.at, st.at + st.dur], [0, 1], CLAMP_OUT_CUBIC);
           if (sweep <= 0.005) return null;
           const isDarkBg = st.bgLuminance < DARK_BG_LUMINANCE_THRESHOLD;
           return (

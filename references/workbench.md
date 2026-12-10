@@ -119,7 +119,7 @@ schema 字段类型：`text` / `textarea` / `number`（min/max/step/unit）/ `sl
 
 ## 4. 动效库（demos/）在工作台里的形态
 
-`scripts/gen-index.mjs` 扫 `demos/<类别>/<卡>/<组件>.tsx`，凡导出 `<组件>: React.FC`（无必填
+`workbench/scripts/gen-index.mjs` 扫 `demos/<类别>/<卡>/<组件>.tsx`，凡导出 `<组件>: React.FC`（无必填
 props）即接入为一张卡（152 个 tsx 里接入 150 个：`ClipCardLooping` 需要真实 mp4 素材、
 `page-waterfall-wall/VerticalTicker` 是辅助组件，两者跳过），中文名/分类/一句话取自画廊 `library.json` + `translations.js`，
 预览用 `gallery/media/<style>.mp4`（先 `gallery/fetch-media.sh` 拉取，否则用 Player 实时循环）。

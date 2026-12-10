@@ -2,6 +2,11 @@ import React from 'react';
 import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const CLAMP_OUT_CUBIC = { ...CLAMP, easing: Easing.out(Easing.cubic) } as const;
+const CLAMP_OUT_QUAD = { ...CLAMP, easing: Easing.out(Easing.quad) } as const;
+const CLAMP_INOUT_QUAD = { ...CLAMP, easing: Easing.inOut(Easing.quad) } as const;
+const REVEAL_SPRING_CONFIG = { damping: 24, stiffness: 180, mass: 0.85 } as const;
+const THOUSANDS_RE = /\B(?=(\d{3})+(?!\d))/g;
 
 /**
  * 渲染输出音轨固定编码偏移（Remotion 4.0.484 + AAC + 48kHz + MP4 实测：
@@ -32,10 +37,7 @@ export function syncFrame(
 export function useVoiceProgress(at: number, duration = 18): number {
   const frame = useCurrentFrame();
   const safeDur = Math.max(1, duration);
-  return interpolate(frame, [at, at + safeDur], [0, 1], {
-    ...CLAMP,
-    easing: Easing.out(Easing.cubic),
-  });
+  return interpolate(frame, [at, at + safeDur], [0, 1], CLAMP_OUT_CUBIC);
 }
 
 export interface VoiceRevealProps {
@@ -66,7 +68,7 @@ export const VoiceReveal: React.FC<VoiceRevealProps> = ({
   const { fps } = useVideoConfig();
   const baseIdle = idleOpacity ?? (mode === 'brighten' ? 0.22 : 0);
   // 阻尼弹簧调校至 13–23f 内丝滑收敛，动完即静止无长拖尾
-  const p = frame < at ? 0 : spring({ frame: frame - at, fps, config: { damping: 24, stiffness: 180, mass: 0.85 } });
+  const p = frame < at ? 0 : spring({ frame: frame - at, fps, config: REVEAL_SPRING_CONFIG });
 
   const opacity = baseIdle + (1 - baseIdle) * Math.min(1, p * 1.15);
   let motionTransform = '';
@@ -118,7 +120,7 @@ function formatNumber(n: number, decimals: number, comma: boolean): string {
   const fixed = decimals > 0 ? clean.toFixed(decimals) : String(Math.round(clean));
   if (!comma) return fixed;
   const [intPart, fracPart] = fixed.split('.');
-  const withComma = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const withComma = intPart.replace(THOUSANDS_RE, ',');
   return fracPart !== undefined ? `${withComma}.${fracPart}` : withComma;
 }
 
@@ -139,18 +141,15 @@ export const VoiceNumber: React.FC<VoiceNumberProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const safeDur = Math.max(4, duration);
-  const progress = interpolate(frame, [at, at + safeDur], [0, 1], {
-    ...CLAMP,
-    easing: Easing.out(Easing.cubic),
-  });
+  const progress = interpolate(frame, [at, at + safeDur], [0, 1], CLAMP_OUT_CUBIC);
 
   // 触发瞬间 0 → punchScale → 1.0 脉冲
   const punch =
     frame < at || punchScale <= 1
       ? 1
       : frame < at + 7
-        ? interpolate(frame, [at, at + 7], [1, punchScale], { ...CLAMP, easing: Easing.out(Easing.quad) })
-        : interpolate(frame, [at + 7, at + safeDur + 6], [punchScale, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+        ? interpolate(frame, [at, at + 7], [1, punchScale], CLAMP_OUT_QUAD)
+        : interpolate(frame, [at + 7, at + safeDur + 6], [punchScale, 1], CLAMP_OUT_CUBIC);
 
   const isIdle = frame < at;
   const display = isIdle && idleText !== undefined
@@ -205,10 +204,10 @@ export const VoiceFocus: React.FC<VoiceFocusProps> = ({
   children,
 }) => {
   const frame = useCurrentFrame();
-  const fadeIn = interpolate(frame, [activeAt, activeAt + 10], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+  const fadeIn = interpolate(frame, [activeAt, activeAt + 10], [0, 1], CLAMP_OUT_CUBIC);
   const fadeOut =
     endAt !== undefined
-      ? 1 - interpolate(frame, [endAt, endAt + 10], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.quad) })
+      ? 1 - interpolate(frame, [endAt, endAt + 10], [0, 1], CLAMP_INOUT_QUAD)
       : 1;
   const focus = Math.max(0, Math.min(fadeIn, fadeOut));
 

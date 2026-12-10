@@ -14,11 +14,12 @@
 // server（如手动 npm run dev）占着时直接报错，不会假装"刷新即可"。
 import { spawn, spawnSync } from "node:child_process";
 import {
-  closeSync, existsSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync,
+  closeSync, existsSync, openSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mediaToolEnv } from "../../tools/narration/audio-assets.mjs";
+import { evaluateArchiveGate } from "../../tools/qa/archive-gate.mjs";
 import { archiveFilm, filmManifestPath, linkFilmProject } from "./film-delivery.mjs";
 
 const wb = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,6 +32,13 @@ const positional = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--p
 const log = (s) => console.log(`[workbench] ${s}`);
 const die = (s, code = 1) => { console.error(`[workbench] ${s}`); process.exit(code); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const verifyPreDeliverQaBeforeArchive = (projectDir, srcDir) => {
+  const gate = evaluateArchiveGate(projectDir, srcDir);
+  if (!gate.ok) {
+    die(gate.error);
+  }
+};
 
 const url = `http://localhost:${PORT}/`;
 const alive = async () => { try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; } };
@@ -80,6 +88,11 @@ if (positional[0]) {
   const srcDir = candidates.find((d) => existsSync(d) && readdirSync(d).some((f) => /^(Root|index|entry|workbench)\.tsx?$/.test(f)));
   if (!srcDir) die(`在 ${projectDir} 下找不到 Remotion 源码目录（src/ 或 remotion/src/）`, 2);
   if (delivering) {
+    if (!flag("skip-qa")) {
+      verifyPreDeliverQaBeforeArchive(projectDir, srcDir);
+    } else {
+      log("⚠ 已通过 --skip-qa 跳过前置 QA 门禁校验");
+    }
     const entry = archiveFilm(wb, projectDir, srcDir, opt("title", undefined));
     log(`已归档 ${entry.title} → 成片库（${entry.id}）`);
   } else {
@@ -108,6 +121,12 @@ if (!delivering || !(await alive())) {
 }
 
 // —— 4. dev server ——
+// 纯无头归档（--deliver --no-open 或 --archive-only）：归档与索引已完成，直接干净退出，不强起 dev server 避免端口占用伪失败
+if (delivering && (flag("no-open") || flag("archive-only"))) {
+  console.log(`\n归档已完成（无头模式，未启动/弹出工作台）。工作台地址：${url}\n`);
+  process.exit(0);
+}
+
 if (relink) {
   // 重新链接：@proj 别名在 vite 配置加载时定死，只重启自家 server
   if (managed) {

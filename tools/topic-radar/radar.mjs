@@ -40,6 +40,7 @@ import {
   NARRATIVE_IDS,
   NARRATIVE_MODELS,
   PLATFORM_SPECS,
+  recommendDurationTier,
   TRACK_MAP,
   TRACKS,
 } from './tracks.mjs';
@@ -1027,16 +1028,21 @@ export function getRadarDashboardState({ stateFile = DEFAULT_STATE_FILE, wbRoot 
   const quotas = allocateTrackQuotas(state.tracks, 16, now);
   const topics = listTopicMetas(wbRoot);
   const recentNarratives = getRecentNarrativeTypes(wbRoot, 2);
-  const candidates = applyNarrativeRotationLock(state.candidates, recentNarratives).map((cand) => ({
-    ...cand,
-    coverPrompts: buildDefaultCoverPrompts(cand),
-    scriptBeatsByTier: {
-      T1: buildScriptBeatsForTier(cand, 'T1'),
-      T2: buildScriptBeatsForTier(cand, 'T2'),
-      T3: buildScriptBeatsForTier(cand, 'T3'),
-      T4: buildScriptBeatsForTier(cand, 'T4'),
-    },
-  }));
+  const candidates = applyNarrativeRotationLock(state.candidates, recentNarratives).map((cand) => {
+    const tierRecommendation = recommendDurationTier(cand);
+    return {
+      ...cand,
+      recommendedDurationTier: tierRecommendation.tier,
+      tierRecommendation,
+      coverPrompts: buildDefaultCoverPrompts(cand),
+      scriptBeatsByTier: {
+        T1: buildScriptBeatsForTier(cand, 'T1'),
+        T2: buildScriptBeatsForTier(cand, 'T2', { compact: tierRecommendation.compact }),
+        T3: buildScriptBeatsForTier(cand, 'T3'),
+        T4: buildScriptBeatsForTier(cand, 'T4'),
+      },
+    };
+  });
   const apiStatus = getPublicApiStatus();
   const bridgeStatus = getPublicBridgeStatus();
 

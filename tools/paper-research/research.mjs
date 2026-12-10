@@ -519,6 +519,9 @@ export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
       track: src.track,
       numbers: numbers.slice(0, 20),
       quote: src.quote,
+      ...(src.locked ? { locked: true } : {}),
+      ...(src.origin ? { origin: src.origin } : {}),
+      ...(src.lockedAt ? { lockedAt: src.lockedAt } : {}),
     };
   });
 
@@ -530,9 +533,103 @@ export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
       total_facts: facts.length,
       academic_count: facts.filter((f) => f.track === 'academic').length,
       context_count: facts.filter((f) => f.track === 'context').length,
+      locked_count: facts.filter((f) => f.locked === true).length,
+      deep_research_count: facts.filter((f) => f.origin === 'deep_research').length,
     },
     facts,
     timeline: facts
+      .filter((f) => f.year)
+      .sort((a, b) => Number(a.year) - Number(b.year))
+      .map((f) => ({ fact_id: f.fact_id, year: f.year, title: f.source_title, url: f.url })),
+  };
+}
+
+function normalizeFactDedupKeys(fact) {
+  const keys = [];
+  const url = String(fact?.url || '').trim().toLowerCase().replace(/\/+$/, '');
+  if (url) keys.push(`url:${url}`);
+  const doi = extractDoi(url || fact?.source_title || '');
+  if (doi) keys.push(`doi:${doi.toLowerCase()}`);
+  const arxiv = extractArxivId(url || fact?.source_title || '');
+  if (arxiv) keys.push(`arxiv:${arxiv.toLowerCase()}`);
+  const titleKey = String(fact?.source_title || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+  if (titleKey && titleKey.length >= 6) keys.push(`title:${titleKey}`);
+  return keys;
+}
+
+/**
+ * 锁定优先 + 增量去重合并：
+ * - 所有 locked: true（含 locked-evidence.json 快照）条目 100% 置顶保留，F01..F0k 编号永不漂移；
+ * - 既有非锁定条目与本次新深挖条目按 URL / DOI / arXiv / 标题严格去重后顺延编号追加。
+ */
+export function mergeLockedAndFreshDossier(existingDossier, freshDossier, lockedSnapshot = null) {
+  const lockedPool = [];
+  const existingUnlockedPool = [];
+  const snapFacts = Array.isArray(lockedSnapshot?.facts) ? lockedSnapshot.facts : [];
+  const prevFacts = Array.isArray(existingDossier?.facts) ? existingDossier.facts : [];
+  const freshFacts = Array.isArray(freshDossier?.facts) ? freshDossier.facts : [];
+
+  for (const f of snapFacts) {
+    lockedPool.push({ ...f, locked: true, origin: f.origin || 'radar_verified' });
+  }
+  for (const f of prevFacts) {
+    if (f?.locked === true) {
+      lockedPool.push({ ...f, locked: true, origin: f.origin || 'radar_verified' });
+    } else if (f) {
+      existingUnlockedPool.push(f);
+    }
+  }
+
+  const seen = new Set();
+  const merged = [];
+  const pushUnique = (fact, defaultOrigin) => {
+    const keys = normalizeFactDedupKeys(fact);
+    if (keys.length === 0) return false;
+    if (keys.some((k) => seen.has(k))) return false;
+    for (const k of keys) seen.add(k);
+    merged.push({
+      ...fact,
+      origin: fact.origin || defaultOrigin,
+    });
+    return true;
+  };
+
+  for (const f of lockedPool) pushUnique(f, 'radar_verified');
+  for (const f of existingUnlockedPool) pushUnique(f, 'deep_research');
+  let addedCount = 0;
+  for (const f of freshFacts) {
+    if (pushUnique({ ...f, locked: false }, 'deep_research')) addedCount += 1;
+  }
+
+  const renumbered = merged.map((f, idx) => ({
+    ...f,
+    fact_id: `F${String(idx + 1).padStart(2, '0')}`,
+  }));
+
+  const queryTerms = [
+    ...new Set([
+      ...(Array.isArray(existingDossier?.query_terms) ? existingDossier.query_terms : []),
+      ...(Array.isArray(freshDossier?.query_terms) ? freshDossier.query_terms : []),
+    ]),
+  ];
+
+  return {
+    topic: existingDossier?.topic || freshDossier?.topic || '',
+    query_terms: queryTerms,
+    generated_at: new Date().toISOString(),
+    merge_meta: {
+      locked_preserved: renumbered.filter((f) => f.locked === true).length,
+      added_new_deduped: addedCount,
+    },
+    source_stats: {
+      total_facts: renumbered.length,
+      academic_count: renumbered.filter((f) => f.track === 'academic').length,
+      context_count: renumbered.filter((f) => f.track === 'context').length,
+      locked_count: renumbered.filter((f) => f.locked === true).length,
+      deep_research_count: renumbered.filter((f) => f.origin === 'deep_research').length,
+    },
+    facts: renumbered,
+    timeline: renumbered
       .filter((f) => f.year)
       .sort((a, b) => Number(a.year) - Number(b.year))
       .map((f) => ({ fact_id: f.fact_id, year: f.year, title: f.source_title, url: f.url })),
@@ -593,10 +690,26 @@ function writeToTopicDir(topicDir, dossier) {
   const jsonPath = path.join(targetDir, 'research-dossier.json');
   const mdPath = path.join(targetDir, 'research-dossier.md');
   const ledgerPath = path.join(targetDir, 'source-ledger.md');
-  fs.writeFileSync(jsonPath, JSON.stringify(dossier, null, 2), 'utf8');
-  fs.writeFileSync(mdPath, renderDossierMarkdown(dossier), 'utf8');
-  fs.writeFileSync(ledgerPath, renderSourceLedgerMarkdown(dossier), 'utf8');
-  return { jsonPath, mdPath, ledgerPath };
+  const lockedPath = path.join(targetDir, 'locked-evidence.json');
+
+  let existingDossier = null;
+  let lockedSnapshot = null;
+  if (fs.existsSync(jsonPath)) {
+    try { existingDossier = JSON.parse(fs.readFileSync(jsonPath, 'utf8')); } catch { /* ignore */ }
+  }
+  if (fs.existsSync(lockedPath)) {
+    try { lockedSnapshot = JSON.parse(fs.readFileSync(lockedPath, 'utf8')); } catch { /* ignore */ }
+  }
+
+  const finalDossier =
+    existingDossier || lockedSnapshot
+      ? mergeLockedAndFreshDossier(existingDossier, dossier, lockedSnapshot)
+      : dossier;
+
+  fs.writeFileSync(jsonPath, JSON.stringify(finalDossier, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(mdPath, renderDossierMarkdown(finalDossier), 'utf8');
+  fs.writeFileSync(ledgerPath, renderSourceLedgerMarkdown(finalDossier), 'utf8');
+  return { jsonPath, mdPath, ledgerPath, dossier: finalDossier };
 }
 
 async function runCli(argv) {

@@ -31,6 +31,8 @@ import {
   getRecommendedCards,
   NARRATIVE_MODELS,
   PLATFORM_SPEC_MAP,
+  recommendDurationTier,
+  resolveClosingMode,
   TRACK_MAP,
 } from './tracks.mjs';
 
@@ -201,12 +203,30 @@ export function promoteCandidate({
   };
   writeJson(metaPath, extendedMeta);
 
-  // 3. 复用 research.mjs 生成 research-dossier.{json,md} 与 source-ledger.md
+  // 3. 立项即固化核心证据：将候选阶段已核实信源打标 locked: true 落盘 research-dossier.{json,md}、source-ledger.md 与只读快照 locked-evidence.json
   const copyDir = join(topic.dir, '文案');
   mkdirSync(copyDir, { recursive: true });
 
+  const lockedAt = now.toISOString();
   const factClaims = Array.isArray(target.factClaims) ? target.factClaims : [];
   const academicBackbone = Array.isArray(target.academicBackbone) ? target.academicBackbone : [];
+  const hotTriggerItem =
+    target?.hotTrigger?.url && /^https?:\/\//i.test(String(target.hotTrigger.url).trim())
+      ? [
+          {
+            title: String(target.hotTrigger.title || selectedTitle).slice(0, 90),
+            publisher: target.hotTrigger.source || '72h 热点原报道',
+            date: target.hotTrigger.publishedAt || now.toISOString().slice(0, 10),
+            year: String(now.getFullYear()),
+            url: String(target.hotTrigger.url).trim(),
+            track: 'context',
+            quote: String(target.hotTrigger.summary || target.hotTrigger.title || ''),
+            locked: true,
+            origin: 'radar_verified',
+            lockedAt,
+          },
+        ]
+      : [];
   const dossierInputs = [
     ...factClaims
       .filter((f) => Boolean(String(f?.sourceUrl || target.sourceUrl || '').trim()))
@@ -218,6 +238,9 @@ export function promoteCandidate({
         url: String(f.sourceUrl || target.sourceUrl || '').trim(),
         track: f.epistemicGrade === 'primary_doc' ? 'academic' : 'context',
         quote: String(f.claim || ''),
+        locked: true,
+        origin: 'radar_verified',
+        lockedAt,
       })),
     ...academicBackbone
       .filter((a) => Boolean(String(a?.url || '').trim()))
@@ -230,7 +253,11 @@ export function promoteCandidate({
         url: String(a.url || '').trim(),
         track: 'academic',
         quote: String(a.quote || a.title || ''),
+        locked: true,
+        origin: 'radar_verified',
+        lockedAt,
       })),
+    ...hotTriggerItem,
   ];
 
   const dossier = buildDossier(
@@ -243,13 +270,26 @@ export function promoteCandidate({
   const dossierJsonPath = join(copyDir, 'research-dossier.json');
   const dossierMdPath = join(copyDir, 'research-dossier.md');
   const sourceLedgerPath = join(copyDir, 'source-ledger.md');
+  const lockedEvidencePath = join(copyDir, 'locked-evidence.json');
   writeFileSync(dossierJsonPath, JSON.stringify(dossier, null, 2) + '\n', 'utf8');
   writeFileSync(dossierMdPath, renderDossierMarkdown(dossier), 'utf8');
   writeFileSync(sourceLedgerPath, renderSourceLedgerMarkdown(dossier), 'utf8');
+  writeJson(lockedEvidencePath, {
+    topicId: topic.id,
+    topicTitle: selectedTitle,
+    lockedAt,
+    note: '立项瞬间固化的已核实种子证据只读快照；下游运行 research.mjs 仅增量去重追加，严禁删除或覆写此清单中的证据。',
+    lockedCount: dossier.facts.length,
+    facts: dossier.facts,
+  });
 
   // 4. 写入 文案/topic-brief.json 与 文案/cover-prompts.md
   const requiresBrandDisclaimer = namedEntities.length > 0;
-  const tierScriptBeats = buildScriptBeatsForTier(target, tierSpec.id);
+  const tierRecommendation = recommendDurationTier(target);
+  const closingMode = resolveClosingMode(target.trackId, narrativeType);
+  const tierScriptBeats = buildScriptBeatsForTier(target, tierSpec.id, {
+    compact: tierSpec.id === 'T2' && tierRecommendation.compact,
+  });
   const coverPrompts = buildDefaultCoverPrompts({ ...target, platformTitles: finalPlatformTitles });
   const brief = {
     topicId: topic.id,
@@ -261,6 +301,14 @@ export function promoteCandidate({
     targetDuration: tierSpec.targetDuration,
     wordBudget: tierSpec.wordBudget,
     evidenceDepthTarget: tierSpec.evidenceDepth,
+    closingMode,
+    tierRecommendation,
+    lockedEvidence: {
+      snapshotFile: '文案/locked-evidence.json',
+      lockedCount: dossier.facts.length,
+      minAdditionalSources: tierRecommendation.minAdditionalSources,
+      lockedAt,
+    },
     subShotPolicy: tierSpec.subShotPolicy || null,
     isHotAcademicFused: Boolean(target.isHotAcademicFused),
     hotTrigger: target.hotTrigger || null,
@@ -410,6 +458,7 @@ export function promoteCandidate({
       dossierJsonPath,
       dossierMdPath,
       sourceLedgerPath,
+      lockedEvidencePath,
       complianceLedgerPath,
     },
   };

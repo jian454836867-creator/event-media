@@ -3,9 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "npm run test:platform && npm run test:cover-package && npm run test:themes && npm run test:legacy",
     "test:platform": "node --test scripts/test-platform.mjs",
+    "test:cover-package": "node --test scripts/test-cover-package.mjs",
     "test:themes": "node scripts/test-themes.mjs",
     "test:legacy": "node scripts/test-legacy.mjs",
     "gen": "node scripts/gen-index.mjs",

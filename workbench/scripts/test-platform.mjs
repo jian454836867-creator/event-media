@@ -399,6 +399,14 @@ test("parity exits before rendering if neither interpreter has Pillow", async t 
   assert.equal(result.comparisons.length, 0);
 });
 
+test("parity falls back to ffmpeg raw RGB comparison when Pillow is unavailable", async t => {
+  const result = await runParity(t, "darwin", "ffmpeg");
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.renders, 4);
+  assert.equal(result.comparisons.length, 4); // 2 frames × 2 PNG decodes
+  assert.ok(result.comparisons.every(call => call.command === "ffmpeg"));
+});
+
 async function runParity(t, platform, available) {
   const dir = fixture(t);
   const result = { exitCode: 0, bundles: 0, renders: 0, comparisons: [] };
@@ -411,12 +419,17 @@ async function runParity(t, platform, available) {
       renderStill: async () => { result.renders++; },
     },
     "node:child_process": { spawnSync: (command, args) => {
-      const probe = args[1] === "import PIL";
+      const probe = args[1] === "import PIL" || args[0] === "-version";
       if (!probe) result.comparisons.push({ command, args });
       if (command !== available) return { status: 1, stdout: "", stderr: "unavailable" };
+      if (probe) return { status: 0, stdout: "", stderr: "" };
+      if (command === "ffmpeg") {
+        // 4 identical RGB pixels (12 bytes) -> 0 diff pixels
+        return { status: 0, stdout: Buffer.from([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]), stderr: "" };
+      }
       const diffCount = 0;
       const totalPixels = 100;
-      return { status: 0, stdout: probe ? "" : `${diffCount} ${totalPixels} 0\n`, stderr: "" };
+      return { status: 0, stdout: `${diffCount} ${totalPixels} 0\n`, stderr: "" };
     } },
   };
   const mod = { exports: {} };
@@ -588,4 +601,84 @@ test("filmLibraryPlugin serves GET /api/films, returns 404 for unknown film, and
 
   const notFound = await call("GET", "/00000000-0000-0000-0000-000000000000/download");
   assert.equal(notFound.status, 404);
+});
+
+test("coverStudioPlugin readRequestBody rejects aborted/oversized streams and reassembles split UTF-8", async () => {
+  const { readRequestBody } = await import("../cover-studio-plugin.ts");
+
+  const abortedReq = new EventEmitter();
+  abortedReq.destroy = () => {};
+  const abortedPromise = readRequestBody(abortedReq, 1024);
+  abortedReq.emit("data", Buffer.from("partial", "utf8"));
+  abortedReq.emit("aborted");
+  await assert.rejects(() => abortedPromise, /客户端已中断请求/);
+
+  let destroyed = false;
+  const bigReq = new EventEmitter();
+  bigReq.destroy = () => { destroyed = true; };
+  const bigPromise = readRequestBody(bigReq, 16);
+  bigReq.emit("data", Buffer.alloc(32, 0x61));
+  bigReq.emit("data", Buffer.alloc(32, 0x62));
+  bigReq.emit("end");
+  await assert.rejects(() => bigPromise, /请求体超过/);
+  assert.equal(destroyed, true);
+
+  const utf8Req = new EventEmitter();
+  utf8Req.destroy = () => {};
+  const utf8Promise = readRequestBody(utf8Req, 1024);
+  const full = Buffer.from('{"title":"固态电池"}', "utf8");
+  utf8Req.emit("data", full.subarray(0, 12));
+  utf8Req.emit("data", full.subarray(12));
+  utf8Req.emit("end");
+  assert.equal(await utf8Promise, '{"title":"固态电池"}');
+});
+
+test("exportLibraryPlugin /archive-current returns 409 when archive gate QA reports are missing", async (t) => {
+  const { exportLibraryPlugin } = await import("../export-library-plugin.ts");
+  const rootDir = fixture(t);
+  const wb = path.join(rootDir, "workbench");
+  const topicDir = path.join(rootDir, "项目输出", "099EV-2026-12-09-01");
+  const projSrc = path.join(topicDir, "工程", "src");
+  fs.mkdirSync(wb, { recursive: true });
+  fs.mkdirSync(path.join(topicDir, "文案"), { recursive: true });
+  fs.mkdirSync(projSrc, { recursive: true });
+  fs.writeFileSync(path.join(topicDir, "选题.json"), JSON.stringify({ id: "099EV-2026-12-09-01", title: "门禁拦截测试" }));
+  fs.writeFileSync(path.join(projSrc, "workbench.ts"), "export const WORKBENCH = {};");
+  fs.symlinkSync(projSrc, path.join(wb, "proj"));
+
+  let handler = null;
+  const plugin = exportLibraryPlugin(wb, { switching: false, rendering: () => false });
+  plugin.configureServer({
+    config: { logger: { error() {}, warn() {} } },
+    middlewares: { use(prefix, fn) { if (prefix === "/api/export-library") handler = fn; } },
+    restart: async () => {},
+  });
+  assert.ok(handler);
+
+  const res = await new Promise((resolve) => {
+    const req = new EventEmitter();
+    req.method = "POST";
+    req.url = "/archive-current";
+    req.headers = { host: "localhost:5198", origin: "http://localhost:5198" };
+    req.destroy = () => {};
+    let statusCode = 200;
+    let out = "";
+    const mockRes = {
+      writableEnded: false,
+      get statusCode() { return statusCode; },
+      set statusCode(v) { statusCode = v; },
+      setHeader() {},
+      end(chunk = "") {
+        this.writableEnded = true;
+        out += String(chunk);
+        resolve({ status: statusCode, body: out ? JSON.parse(out) : null });
+      },
+    };
+    handler(req, mockRes, () => resolve({ status: 404, body: null }));
+    req.emit("data", Buffer.from(JSON.stringify({ title: "门禁拦截测试" }), "utf8"));
+    req.emit("end");
+  });
+
+  assert.equal(res.status, 409);
+  assert.match(String(res.body?.error || ""), /归档被门禁拦截/);
 });

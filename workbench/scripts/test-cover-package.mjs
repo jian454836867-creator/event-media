@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildSrtFromCaptions, formatSrtTime } from '../../narration/prepare.mjs';
-import { PLATFORMS, validatePublishPackage, writePublishPackage } from '../../../workbench/scripts/cover-package.mjs';
+import { buildSrtFromCaptions, formatSrtTime } from '../../tools/narration/prepare.mjs';
+import { PLATFORMS, validatePublishPackage, writePublishPackage } from './cover-package.mjs';
 
 function makeValidPackage() {
   const platforms = {};

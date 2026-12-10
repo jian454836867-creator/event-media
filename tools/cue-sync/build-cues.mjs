@@ -114,7 +114,7 @@ function buildTimelineCharIndex(timeline) {
   return { joined, charToWordIdx, wordStartCharPos };
 }
 
-function findCueMatchInTimeline(timeline, query, opts = {}) {
+export function findCueMatchInTimeline(timeline, query, opts = {}) {
   const { nth = 1, lead = 3, aliases = [], minCharPos = 0 } = opts;
   if (!Array.isArray(timeline) || timeline.length === 0) return null;
   const queries = expandNormalizedQueries(query, aliases);

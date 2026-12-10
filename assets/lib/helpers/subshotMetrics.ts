@@ -197,3 +197,42 @@ export function clampHighlightTiming(params: {
   const clampedAt = Math.max(0, Math.min(maxStart, Math.round(params.at)));
   return { at: clampedAt, dur };
 }
+
+/**
+ * 在按 frame 升序排列的关键帧序列中定位包含目标 frame 的区间 [a, b]。
+ * 短序列（<=8）直接顺序扫描，长序列使用二分查找，与原线性遍历语义完全等价。
+ */
+export function findKeyframeSegment<T extends { frame: number }>(
+  keys: readonly T[],
+  frame: number,
+): [T, T] {
+  const n = keys.length;
+  if (n <= 1 || frame <= keys[0].frame) return [keys[0], keys[0]];
+  if (frame >= keys[n - 1].frame) return [keys[n - 1], keys[n - 1]];
+  if (n <= 8) {
+    for (let i = 0; i < n - 1; i++) {
+      if (frame >= keys[i].frame && frame <= keys[i + 1].frame) {
+        return [keys[i], keys[i + 1]];
+      }
+    }
+    return [keys[0], keys[n - 1]];
+  }
+  let lo = 0;
+  let hi = n - 2;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (frame < keys[mid].frame) {
+      hi = mid - 1;
+    } else if (frame > keys[mid + 1].frame) {
+      lo = mid + 1;
+    } else {
+      // 遇到同帧跳切（如两个相邻关键帧 frame 相同）时向左回退定位最小下标区间，与线性 for-break 100% 等价
+      let idx = mid;
+      while (idx > 0 && frame >= keys[idx - 1].frame && frame <= keys[idx].frame) {
+        idx -= 1;
+      }
+      return [keys[idx], keys[idx + 1]];
+    }
+  }
+  return [keys[0], keys[n - 1]];
+}

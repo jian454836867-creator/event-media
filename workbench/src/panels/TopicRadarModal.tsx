@@ -112,6 +112,19 @@ type Candidate = {
   chapterOutline?: string[];
   scriptBeats?: ScriptBeat[];
   scriptBeatsByTier?: Record<string, ScriptBeat[]>;
+  recommendedDurationTier?: "T1" | "T2" | "T3" | "T4";
+  tierRecommendation?: {
+    tier: "T1" | "T2" | "T3" | "T4";
+    compact: boolean;
+    score: number;
+    cappedBy: string | null;
+    verifiedSourceCount: number;
+    academicCount: number;
+    targetSourceRange: [number, number];
+    minAdditionalSources: number;
+    closingMode: string;
+    reason: string;
+  };
   factClaims: FactClaim[];
   sourceUrl?: string;
   visualRecipe?: {
@@ -394,6 +407,13 @@ export const TopicRadarModal: React.FC = () => {
     () => filteredCandidates.find((c) => c.id === selectedId) ?? filteredCandidates[0] ?? null,
     [filteredCandidates, selectedId],
   );
+
+  useEffect(() => {
+    const rec = selectedCandidate?.recommendedDurationTier;
+    if (rec === "T1" || rec === "T2" || rec === "T3" || rec === "T4") {
+      setDurationTier(rec);
+    }
+  }, [selectedCandidate?.id, selectedCandidate?.recommendedDurationTier]);
 
   const filteredHistoryTopics = useMemo(() => {
     let list = state?.topics ?? [];
@@ -1556,13 +1576,15 @@ export const TopicRadarModal: React.FC = () => {
                 <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
                   {(() => {
                     const fallbackTiers: DurationTierSpec[] = [
-                      { id: "T1", shortLabel: "T1 · 30–60s", name: "T1 · 极速爆款档", targetDuration: "30–60 秒", wordBudget: "150–260 字", evidenceDepth: "1–3 条核心一手锚点", structureName: "4 拍结构" },
-                      { id: "T2", shortLabel: "T2 · 1.5–4m", name: "T2 · 深度科普档", targetDuration: "1.5–4 分钟", wordBudget: "450–1,200 字", evidenceDepth: "4–8 条论文/行业信源", structureName: "5 幕结构" },
-                      { id: "T3", shortLabel: "T3 · 5–10m", name: "T3 · 专题调查档", targetDuration: "5–10 分钟", wordBudget: "1,500–3,000 字", evidenceDepth: "8–15 条交叉证据链", structureName: "6 幕调查链" },
-                      { id: "T4", shortLabel: "T4 · 10m+", name: "T4 · 纪录片长片档", targetDuration: "10 分钟以上", wordBudget: "3,000+ 字", evidenceDepth: "15+ 条全量事实台账", structureName: "序幕+分章+终章" },
+                      { id: "T1", shortLabel: "T1 · 30–75s", name: "T1 · 极速爆款档", targetDuration: "30–75 秒", wordBudget: "150–360 字", evidenceDepth: "2–4 条核心一手锚点", structureName: "4 拍穿透结构" },
+                      { id: "T2", shortLabel: "T2 · 75s–4m", name: "T2 · 深度拆解档", targetDuration: "75 秒–4 分钟", wordBudget: "360–1,200 字", evidenceDepth: "4–8 条论文/行业信源", structureName: "先果后因 5 幕（<110s 紧凑 4 幕）" },
+                      { id: "T3", shortLabel: "T3 · 4–10m", name: "T3 · 专题调查档", targetDuration: "4–10 分钟", wordBudget: "1,200–3,000 字", evidenceDepth: "8–15 条交叉证据链", structureName: "6 幕深水区调查链" },
+                      { id: "T4", shortLabel: "T4 · 10m+", name: "T4 · 纪录片长片档", targetDuration: "10 分钟以上", wordBudget: "3,000+ 字", evidenceDepth: "15+ 条全量事实台账", structureName: "零序幕直入 + 3–5 章递进 + 终章全景" },
                     ];
                     const tiers = state?.durationTiers?.length ? state.durationTiers : fallbackTiers;
                     const activeTierSpec = tiers.find((t) => t.id === durationTier);
+                    const tierRec = selectedCandidate?.tierRecommendation;
+                    const recommendedTierId = selectedCandidate?.recommendedDurationTier ?? tierRec?.tier;
                     const activeBeats =
                       selectedCandidate?.scriptBeatsByTier?.[durationTier] ??
                       selectedCandidate?.scriptBeats ??
@@ -1577,12 +1599,18 @@ export const TopicRadarModal: React.FC = () => {
                           fontSize: 12,
                         }}
                       >
-                        <div style={{ fontWeight: 600, marginBottom: 8 }}>
-                          目标时长架构（对齐 T1–T4 叙事库）
+                        <div style={{ fontWeight: 600, marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <span>目标时长架构（T1–T4 2.0）</span>
+                          {recommendedTierId && (
+                            <span style={{ fontSize: 10.5, fontWeight: 500, color: palette.accent }}>
+                              取证推荐：{recommendedTierId}{tierRec?.compact ? " · 紧凑4幕" : ""}
+                            </span>
+                          )}
                         </div>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginBottom: 8 }}>
                           {tiers.map((t) => {
                             const active = durationTier === t.id;
+                            const isRec = recommendedTierId === t.id;
                             return (
                               <button
                                 key={t.id}
@@ -1596,14 +1624,48 @@ export const TopicRadarModal: React.FC = () => {
                                   border: `1.5px solid ${active ? palette.borderStrong : palette.border}`,
                                   background: active ? palette.accentSoft : palette.inputBg,
                                   color: active ? palette.accent : palette.text,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: 4,
                                 }}
                                 title={`${t.name} · ${t.wordBudget} · ${t.structureName}`}
                               >
-                                {t.shortLabel}
+                                <span>{t.shortLabel}</span>
+                                {isRec && (
+                                  <span
+                                    style={{
+                                      fontSize: 9.5,
+                                      padding: "1px 4px",
+                                      borderRadius: 4,
+                                      background: palette.accent,
+                                      color: "#fff",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    推荐
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
                         </div>
+                        {tierRec?.reason && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: palette.text,
+                              background: palette.accentSoft,
+                              border: `1px solid ${palette.borderStrong}`,
+                              borderRadius: 6,
+                              padding: "6px 8px",
+                              marginBottom: 8,
+                              lineHeight: 1.5,
+                            }}
+                          >
+                            {tierRec.reason}
+                          </div>
+                        )}
                         {activeTierSpec && (
                           <div style={{ fontSize: 11, color: palette.muted, marginBottom: 8, lineHeight: 1.45 }}>
                             {activeTierSpec.name}（{activeTierSpec.structureName}）· 口播 {activeTierSpec.wordBudget} · 证据深度：{activeTierSpec.evidenceDepth}

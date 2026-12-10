@@ -4,8 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteJson, readJsonSafe, segmentId } from '../doubao-tts/pronunciation-files.mjs';
 import { validatePronunciationGate } from '../doubao-tts/pronunciation-guard.mjs';
+import { buildChaptersFromNarration } from '../../workbench/scripts/cover-package.mjs';
 import { probeAudio, pcmLevels } from './audio-assets.mjs';
 import { buildSubtitleCuesForShot } from './subtitle-splitter.mjs';
+import {
+  PARENT_SHOT_DURATION_TOLERANCE_SEC,
+  PARENT_SHOT_MAX_DURATION_SEC,
+} from '../shared/investigation-rules.mjs';
 
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
@@ -188,6 +193,16 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
     );
   }
 
+  const maxAllowedDurSec = PARENT_SHOT_MAX_DURATION_SEC + PARENT_SHOT_DURATION_TOLERANCE_SEC;
+  const over28s = shots.filter((s) => Number(s.duration || 0) / fps > maxAllowedDurSec);
+  if (over28s.length > 0 && !options.allowOver28s) {
+    const desc = over28s.map((s) => `${s.id}(${(s.duration / fps).toFixed(1)}s)`).join(', ');
+    throw new Error(
+      `以下母分镜实测配音时长超过 ${PARENT_SHOT_MAX_DURATION_SEC}s 硬上限：${desc}。` +
+      `请在 文案/script.json 中拆分为两个母分镜后重新合成（应急调试可加 --allow-over-28s）`,
+    );
+  }
+
   const assetDir = path.join(filmDir, 'public', 'narration');
   mkdirSync(assetDir, { recursive: true });
   const activeNames = new Set();
@@ -224,14 +239,39 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
   if (chaptersTxt) {
     atomicWriteText(path.join(episodeDir, 'chapters.txt'), chaptersTxt);
   }
-  const ytDir = path.join(path.dirname(episodeDir), '交付包', 'YouTube');
-  if (existsSync(ytDir)) {
-    atomicWriteText(path.join(ytDir, 'subtitles.srt'), srt);
-    if (chaptersTxt) atomicWriteText(path.join(ytDir, 'chapters.txt'), chaptersTxt);
-  }
-  const biliDir = path.join(path.dirname(episodeDir), '交付包', 'B站');
-  if (chaptersTxt && existsSync(biliDir)) {
-    atomicWriteText(path.join(biliDir, 'chapters.txt'), chaptersTxt);
+  const publishPackDir = path.join(path.dirname(episodeDir), '交付包');
+  if (existsSync(publishPackDir)) {
+    const ytPackDir = path.join(publishPackDir, 'YouTube');
+    mkdirSync(ytPackDir, { recursive: true });
+    atomicWriteText(path.join(ytPackDir, 'subtitles.srt'), srt);
+    if (chaptersTxt) {
+      atomicWriteText(path.join(ytPackDir, 'chapters.txt'), chaptersTxt);
+      const biliPackDir = path.join(publishPackDir, 'B站');
+      mkdirSync(biliPackDir, { recursive: true });
+      atomicWriteText(path.join(biliPackDir, 'chapters.txt'), chaptersTxt);
+    }
+    const pkgPath = path.join(publishPackDir, 'package.json');
+    if (existsSync(pkgPath)) {
+      const pkg = readJsonSafe(pkgPath);
+      if (pkg && typeof pkg === 'object') {
+        const realChapters = buildChaptersFromNarration(plan);
+        const platforms = pkg.platforms && typeof pkg.platforms === 'object' ? { ...pkg.platforms } : {};
+        const yt = platforms.youtube && typeof platforms.youtube === 'object' ? { ...platforms.youtube } : {};
+        yt.subtitleFile = 'subtitles.srt';
+        if (realChapters.length >= 2) {
+          yt.chapters = realChapters;
+          const bili = platforms.bilibili && typeof platforms.bilibili === 'object' ? { ...platforms.bilibili } : {};
+          bili.chapters = realChapters;
+          platforms.bilibili = bili;
+        }
+        platforms.youtube = yt;
+        atomicWriteJson(pkgPath, {
+          ...pkg,
+          srtFile: '文案/subtitles.srt',
+          platforms,
+        });
+      }
+    }
   }
   return plan;
 }
@@ -240,17 +280,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const argv = process.argv.slice(2);
     const allowEstimatedAlignment = argv.includes('--allow-estimated-alignment');
+    const allowOver28s = argv.includes('--allow-over-28s');
     const positional = argv.filter((a) => !a.startsWith('--'));
     const [episode, film, fps = '30', cache] = positional;
     if (!episode || !film) {
-      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [fps] [合成缓存] [--allow-estimated-alignment]');
+      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [fps] [合成缓存] [--allow-estimated-alignment] [--allow-over-28s]');
     }
     const plan = prepareNarration(
       path.resolve(episode),
       path.resolve(film),
       Number(fps),
       cache && path.resolve(cache),
-      { allowEstimatedAlignment },
+      { allowEstimatedAlignment, allowOver28s },
     );
     console.log(JSON.stringify({ fps: plan.fps, total: plan.total, shots: plan.shots.length,
       captions: plan.captions.length, estimated: plan.estimated }));

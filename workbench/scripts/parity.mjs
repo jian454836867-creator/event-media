@@ -11,7 +11,7 @@
 import { bundle } from "@remotion/bundler";
 import { openBrowser, renderStill, selectComposition } from "@remotion/renderer";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, cpSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, cpSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,11 +26,17 @@ if (!existsSync(join(wb, "proj", "workbench.ts")) && !existsSync(join(wb, "proj"
   console.error("未链接带清单的成片工程：先 node scripts/open.mjs <工程目录>");
   process.exit(2);
 }
-// 比对依赖先检查，别渲完一堆帧才发现比不了（Windows 上通常是 python 而非 python3）
+// 比对依赖先检查，别渲完一堆帧才发现比不了（优先 python + Pillow，缺失时自动回退内置 ffmpeg）
 const pythonCommands = process.platform === "win32" ? ["python", "python3"] : ["python3", "python"];
 const python = pythonCommands.find((c) => spawnSync(c, ["-c", "import PIL"], { encoding: "utf8" }).status === 0);
-if (!python) {
-  console.error("parity 需要 python + Pillow 做像素比对：pip install pillow");
+const ffmpegExe = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+const localFfmpeg = join(wb, "..", ".local-tools", "bin", ffmpegExe);
+const ffmpegCandidates = [...(existsSync(localFfmpeg) ? [localFfmpeg] : []), "ffmpeg"];
+const ffmpeg = !python
+  ? ffmpegCandidates.find((c) => spawnSync(c, ["-version"], { encoding: "utf8" }).status === 0)
+  : null;
+if (!python && !ffmpeg) {
+  console.error("parity 需要 python + Pillow 或 ffmpeg 做像素比对：pip install pillow");
   process.exit(2);
 }
 
@@ -109,21 +115,82 @@ try {
     return output;
   };
 
+const readPngSize = (file) => {
+  try {
+    const hdr = readFileSync(file).subarray(0, 24);
+    if (hdr.length >= 24 && hdr[0] === 0x89 && hdr[1] === 0x50 && hdr[2] === 0x4e && hdr[3] === 0x47) {
+      return [hdr.readUInt32BE(16), hdr.readUInt32BE(20)];
+    }
+  } catch { /* fallback to buffer length check */ }
+  return null;
+};
+
+const compareWithFfmpeg = (a, b, tol) => {
+  const sizeA = readPngSize(a);
+  const sizeB = readPngSize(b);
+  if (sizeA && sizeB && (sizeA[0] !== sizeB[0] || sizeA[1] !== sizeB[1])) {
+    return { ok: false, detail: `SIZE (${sizeA[0]}, ${sizeA[1]}) (${sizeB[0]}, ${sizeB[1]})` };
+  }
+  const decode = (file) => spawnSync(
+    ffmpeg,
+    ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+  const decA = decode(a);
+  if (decA.status !== 0) {
+    return { ok: false, detail: String(decA.stderr || `ffmpeg 退出码 ${decA.status}`).trim() };
+  }
+  const decB = decode(b);
+  if (decB.status !== 0) {
+    return { ok: false, detail: String(decB.stderr || `ffmpeg 退出码 ${decB.status}`).trim() };
+  }
+  const bufA = Buffer.isBuffer(decA.stdout) ? decA.stdout : Buffer.from(decA.stdout || "");
+  const bufB = Buffer.isBuffer(decB.stdout) ? decB.stdout : Buffer.from(decB.stdout || "");
+  if (bufA.length !== bufB.length || bufA.length === 0 || bufA.length % 3 !== 0) {
+    return { ok: false, detail: `RGB 字节流长度异常：${bufA.length} vs ${bufB.length}` };
+  }
+  const total = bufA.length / 3;
+  let bad = 0;
+  let maxd = 0;
+  for (let i = 0; i < bufA.length; i += 3) {
+    const dr = Math.abs(bufA[i] - bufB[i]);
+    const dg = Math.abs(bufA[i + 1] - bufB[i + 1]);
+    const db = Math.abs(bufA[i + 2] - bufB[i + 2]);
+    const m = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+    if (m > tol) bad += 1;
+    if (m > maxd) maxd = m;
+  }
+  return { ok: true, bad, total, maxd };
+};
+
   for (const f of framesToCheck) {
     const a = await renderWithBrowser(compImported, "ProjImported", f);
     const b = await renderWithBrowser(compOriginal, "ProjOriginal", f);
-    const py = spawnSync(python, ["-c", PY_DIFF, a, b, String(TOL)], { encoding: "utf8" });
-    if (py.status !== 0) {
-      const detail = (py.stdout + py.stderr).trim().split("\n").pop() ?? "";
-      results.push({ f, verdict: "inconclusive", detail });
-      console.log(`f${f}: ? 比对未完成（${detail || `python 退出码 ${py.status}`}）`);
-      continue;
-    }
-    const [bad, total, maxd] = py.stdout.trim().split(/\s+/).map(Number);
-    if (![bad, total, maxd].every(Number.isFinite) || total <= 0) {
-      results.push({ f, verdict: "inconclusive", detail: `比对输出不可解析：${py.stdout.trim()}` });
-      console.log(`f${f}: ? 比对输出不可解析`);
-      continue;
+    let bad;
+    let total;
+    let maxd;
+    if (python) {
+      const py = spawnSync(python, ["-c", PY_DIFF, a, b, String(TOL)], { encoding: "utf8" });
+      if (py.status !== 0) {
+        const detail = (py.stdout + py.stderr).trim().split("\n").pop() ?? "";
+        results.push({ f, verdict: "inconclusive", detail });
+        console.log(`f${f}: ? 比对未完成（${detail || `python 退出码 ${py.status}`}）`);
+        continue;
+      }
+      [bad, total, maxd] = py.stdout.trim().split(/\s+/).map(Number);
+      if (![bad, total, maxd].every(Number.isFinite) || total <= 0) {
+        results.push({ f, verdict: "inconclusive", detail: `比对输出不可解析：${py.stdout.trim()}` });
+        console.log(`f${f}: ? 比对输出不可解析`);
+        continue;
+      }
+    } else {
+      const cmp = compareWithFfmpeg(a, b, TOL);
+      if (!cmp.ok) {
+        results.push({ f, verdict: "inconclusive", detail: cmp.detail });
+        console.log(`f${f}: ? 比对未完成（${cmp.detail}）`);
+        continue;
+      }
+      ({ bad, total, maxd } = cmp);
     }
     const ratio = bad / total;
     const same = ratio < 0.001; // 千分之一以下的像素差异视为一致（抗锯齿/字体光栅噪声）

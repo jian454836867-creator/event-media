@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Plugin } from "vite";
 import { buildSrtFromCaptions } from "../tools/narration/prepare.mjs";
+import { evaluateArchiveGate } from "../tools/qa/archive-gate.mjs";
+import { writeFileAtomic } from "../tools/shared/fs-clean.mjs";
 import { activeFilmId, archiveFilm, linkFilmProject, markFilmFinalized, resolveProjectRoot, unmarkFilmFinalized } from "./scripts/film-delivery.mjs";
 import { createRenderQueue, listArchivedFinals, listFinals, readExportHistory, readSavedFinalByTopic, saveFinal } from "./scripts/render-queue.mjs";
 import { createTopic, getTopic, topicsRoot } from "./scripts/topics.mjs";
@@ -146,11 +148,15 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                     const srt = buildSrtFromCaptions(capCues, Number(data.project?.fps || 30));
                     const topicDir = join(topicsRoot(root), snapshot.topicId);
                     const copyDir = join(topicDir, "文案");
-                    if (existsSync(copyDir)) writeFileSync(join(copyDir, "subtitles.srt"), srt, "utf8");
+                    if (existsSync(copyDir)) writeFileAtomic(join(copyDir, "subtitles.srt"), srt, "utf8");
                     const ytDir = join(topicDir, "交付包", "YouTube");
-                    if (existsSync(ytDir)) writeFileSync(join(ytDir, "subtitles.srt"), srt, "utf8");
+                    if (existsSync(ytDir)) writeFileAtomic(join(ytDir, "subtitles.srt"), srt, "utf8");
                   }
-                } catch { /* non-fatal SRT sync */ }
+                } catch (srtErr) {
+                  server.config.logger.warn(
+                    `[export-library] 同步 subtitles.srt 失败 (topic=${snapshot.topicId}): ${srtErr instanceof Error ? srtErr.message : String(srtErr)}`,
+                  );
+                }
                 if (typeof data.filmId === "string" && data.filmId) {
                   try { markFilmFinalized(root, data.filmId); } catch { /* non-fatal */ }
                 }
@@ -216,6 +222,12 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 try { srcDir = realpathSync(join(root, "proj")); }
                 catch { return send(400, { error: "当前未链接外部成片工程，请先用 open.mjs 链接工程或使用直接渲染" }); }
                 const projectDir = resolveProjectRoot(srcDir);
+                if (data.skipQa !== true) {
+                  const gate = evaluateArchiveGate(projectDir, srcDir);
+                  if (!gate.ok) {
+                    return send(409, { error: gate.error || "归档前置 QA 门禁未通过" });
+                  }
+                }
                 const entry = archiveFilm(root, projectDir, srcDir, typeof data.title === "string" ? data.title : undefined);
                 const writeIndex = () => {
                   const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });

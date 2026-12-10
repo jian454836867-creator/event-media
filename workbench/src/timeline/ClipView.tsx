@@ -120,7 +120,11 @@ export const ClipView: React.FC<{
           ) ?? null
         : null;
 
-    let minLeft = Math.max(-clip.start, Math.ceil(-clip.inOffset / clip.speed));
+    const isNativeMedia = card?.kind === "video" || card?.kind === "audio";
+    const allowNegativeRollOffset = Boolean(rollSibling && !isNativeMedia);
+    let minLeft = allowNegativeRollOffset
+      ? -clip.start
+      : Math.max(-clip.start, Math.ceil(-clip.inOffset / clip.speed));
     let maxRight = Infinity;
     if (rollSibling) {
       const minDur = 2;
@@ -152,14 +156,19 @@ export const ClipView: React.FC<{
         : Math.min(Math.max(df, minDur - clip.duration), maxRight);
       rollDelta = delta;
       next = side === "left"
-        ? { start: clip.start + delta, duration: clip.duration - delta, inOffset: Math.max(0, clip.inOffset + delta * clip.speed) }
+        ? {
+            start: clip.start + delta,
+            duration: clip.duration - delta,
+            inOffset: allowNegativeRollOffset
+              ? clip.inOffset + delta * clip.speed
+              : Math.max(0, clip.inOffset + delta * clip.speed),
+          }
         : { start: clip.start, duration: clip.duration + delta, inOffset: clip.inOffset };
       setDraft({ ...next, offset: 0 });
     }, (apply) => {
       setDraft(null);
       if (apply && next && (next.start !== clip.start || next.duration !== clip.duration)) {
         if (rollSibling && rollDelta !== 0) {
-          commit();
           if (side === "right") rollSubShotBoundary(clip.id, rollSibling.id, rollDelta);
           else rollSubShotBoundary(rollSibling.id, clip.id, rollDelta);
         } else {
@@ -202,7 +211,7 @@ export const ClipView: React.FC<{
           {roleMeta && <em className="badge" style={{ background: roleMeta.color, color: "#fff" }}>{roleMeta.label}</em>}
           <span style={underRoleMin ? { color: "#f59e0b", fontWeight: 700 } : undefined}>{durSec}s</span>
           {clip.speed !== 1 && <em className="badge">{clip.speed}×</em>}
-          {clip.inOffset > 0 && <em className="badge">✂{(clip.inOffset / inOffsetFps(card, fps)).toFixed(1)}s</em>}
+          {clip.inOffset !== 0 && <em className="badge">✂{(clip.inOffset / inOffsetFps(card, fps)).toFixed(1)}s</em>}
           {clip.opacity < 1 && <em className="badge">{Math.round(clip.opacity * 100)}%</em>}
         </span>
       </div>

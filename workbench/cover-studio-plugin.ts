@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { writeFileAtomic } from "../tools/shared/fs-clean.mjs";
 import { isAllowedOrigin } from "./export-library-plugin.ts";
 import { activeFilmId, getFilm } from "./scripts/film-delivery.mjs";
 import { getTopic, listTopics } from "./scripts/topics.mjs";
@@ -18,22 +19,35 @@ import {
 
 const MAX_BODY = 64 * 1024 * 1024;
 
-function readBody(req: IncomingMessage): Promise<string> {
+export function readRequestBody(req: IncomingMessage, maxBytes = MAX_BODY): Promise<string> {
   return new Promise((resolveBody, rejectBody) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      chunks.length = 0;
+      rejectBody(err);
+    };
     req.on("data", (chunk: Buffer | string) => {
+      if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buf.length;
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         req.destroy();
-        rejectBody(new Error("请求体超过 64MB 限制"));
+        fail(new Error(`请求体超过 ${Math.round(maxBytes / (1024 * 1024))}MB 限制`));
         return;
       }
       chunks.push(buf);
     });
-    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", rejectBody);
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolveBody(Buffer.concat(chunks).toString("utf8"));
+    });
+    req.on("aborted", () => fail(new Error("客户端已中断请求")));
+    req.on("error", (err) => fail(err instanceof Error ? err : new Error(String(err))));
   });
 }
 
@@ -185,7 +199,7 @@ export function coverStudioPlugin(root: string): Plugin {
 
         void (async () => {
           try {
-            const raw = await readBody(req);
+            const raw = await readRequestBody(req);
             const data = raw ? JSON.parse(raw) : {};
 
             if (route === "/package") {
@@ -236,7 +250,7 @@ export function coverStudioPlugin(root: string): Plugin {
                 const buf = decodeDataUrl(String(item?.dataUrl || ""));
                 if (!buf) continue;
                 const fname = `封面_${ratioKey}.png`;
-                writeFileSync(join(pDir, fname), buf);
+                writeFileAtomic(join(pDir, fname), buf);
                 writtenFiles.push(fname);
               }
 
@@ -246,7 +260,13 @@ export function coverStudioPlugin(root: string): Plugin {
                 if (!/^(?:3x4|9x16|16x9)$/.test(ratioKey)) continue;
                 const basePath = join(pDir, `底图_${ratioKey}.png`);
                 if (existsSync(basePath)) {
-                  try { rmSync(basePath, { force: true }); } catch { /* ignore */ }
+                  try {
+                    rmSync(basePath, { force: true });
+                  } catch (rmErr) {
+                    server.config.logger.warn(
+                      `[cover-studio] 清理旧底图失败 (${basePath}): ${rmErr instanceof Error ? rmErr.message : String(rmErr)}`,
+                    );
+                  }
                 }
               }
 
@@ -257,7 +277,7 @@ export function coverStudioPlugin(root: string): Plugin {
                 const buf = decodeDataUrl(dataUrl);
                 if (!buf) continue;
                 const fname = `底图_${ratioKey}.png`;
-                writeFileSync(join(pDir, fname), buf);
+                writeFileAtomic(join(pDir, fname), buf);
                 writtenFiles.push(fname);
               }
 
@@ -279,18 +299,18 @@ export function coverStudioPlugin(root: string): Plugin {
                   },
                 },
               };
-              writeFileSync(join(packDir, "package.json"), JSON.stringify(updatedPkg, null, 2) + "\n", "utf8");
-              writeFileSync(join(pDir, "发布信息.json"), JSON.stringify({ ...info, disclaimer }, null, 2) + "\n", "utf8");
-              writeFileSync(join(pDir, "发布信息.md"), renderPlatformMarkdown(spec, info, updatedPkg), "utf8");
+              writeFileAtomic(join(packDir, "package.json"), JSON.stringify(updatedPkg, null, 2) + "\n", "utf8");
+              writeFileAtomic(join(pDir, "发布信息.json"), JSON.stringify({ ...info, disclaimer }, null, 2) + "\n", "utf8");
+              writeFileAtomic(join(pDir, "发布信息.md"), renderPlatformMarkdown(spec, info, updatedPkg), "utf8");
               writtenFiles.push("发布信息.json", "发布信息.md", "../package.json");
 
               if (spec.needArticle) {
-                writeFileSync(join(pDir, "文章.md"), renderWechatArticleMarkdown(info, updatedPkg), "utf8");
+                writeFileAtomic(join(pDir, "文章.md"), renderWechatArticleMarkdown(info, updatedPkg), "utf8");
                 writtenFiles.push("文章.md");
               }
 
               if (data.state && typeof data.state === "object") {
-                writeFileSync(join(pDir, "state.json"), JSON.stringify(data.state, null, 2) + "\n", "utf8");
+                writeFileAtomic(join(pDir, "state.json"), JSON.stringify(data.state, null, 2) + "\n", "utf8");
                 writtenFiles.push("state.json");
               }
 
@@ -313,7 +333,7 @@ export function coverStudioPlugin(root: string): Plugin {
               mkdirSync(pDir, { recursive: true });
               const filename = `封面_${ratioKey}.png`;
               const filePath = join(pDir, filename);
-              writeFileSync(filePath, buf);
+              writeFileAtomic(filePath, buf);
               return sendJson(res, 200, { ok: true, filePath, filename, dir: pDir });
             }
 

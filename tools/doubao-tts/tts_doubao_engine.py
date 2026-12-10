@@ -130,18 +130,44 @@ ROLE_PRESETS = {
 }
 
 
+_SCRIPT_LINT_SSOT_PATH = Path(__file__).resolve().parent.parent / "shared" / "script-lint-rules.json"
+_SCRIPT_LINT_SSOT = json.loads(_SCRIPT_LINT_SSOT_PATH.read_text(encoding="utf-8"))
+
 PRE_TTS_OPENING_BLACKLIST = [
-    ("OB01", "禁用「你付的 X 块到底买到了什么」", re.compile(r"那?你付的.{0,14}(?:到底|究竟)?买到了什么")),
-    ("OB02", "禁用「贵出来的钱去了哪」", re.compile(r"(?:贵出来|多花|多付)的钱(?:到底)?去了哪")),
-    ("OB03", "禁用「这笔账怎么算」", re.compile(r"这笔账(?:到底)?怎么算")),
-    ("OB04", "禁用「把公开资料摊开一笔一笔看」", re.compile(r"(?:我们)?把公开资料摊开.{0,10}(?:一笔一笔)?看")),
-    ("OB05", "禁用「先别急，这不能直接判给…」", re.compile(r"先别急(?:[，,。！？!\s]*(?:这不能直接判给|别急着?下结论|下定论|给.{0,6}定性)|着下结论)")),
-    ("OB06", "禁用「我们要先看 X 再看 Y」路线预告", re.compile(r"(?:我们要?|要看清这件事[，,]?\s*)先看[^。！？!?\n]{1,24}再看")),
+    (
+        str(r.get("shortId") or r["id"]),
+        str(r["label"]),
+        re.compile(str(r["pattern"])),
+    )
+    for r in _SCRIPT_LINT_SSOT["openingBlacklist"]
 ]
 
-PRE_TTS_MAX_CLAUSE_CHARS = 22
+PRE_TTS_SPOKEN_STYLE_RULES = [
+    (
+        str(r["id"]),
+        str(r["label"]),
+        re.compile(str(r["pattern"])),
+    )
+    for r in _SCRIPT_LINT_SSOT["spokenScriptStyleRules"]
+]
+
+PRE_TTS_MAX_CLAUSE_CHARS = int(_SCRIPT_LINT_SSOT.get("maxClauseVisualChars", 22))
+PRE_TTS_ASCII_WEIGHT = float(_SCRIPT_LINT_SSOT.get("asciiVisualWeight", 0.55))
+PRE_TTS_MAX_SHOT_NET_CHARS = int(_SCRIPT_LINT_SSOT.get("parentShotMaxNetChars", 148))
+PRE_TTS_OPENING_NET_CHARS = int(_SCRIPT_LINT_SSOT.get("openingCheckNetChars", 195))
+PARENT_SHOT_MAX_DURATION_SEC = float(_SCRIPT_LINT_SSOT.get("parentShotMaxDurationSec", 28.0))
+PARENT_SHOT_DURATION_TOLERANCE_SEC = float(_SCRIPT_LINT_SSOT.get("parentShotDurationToleranceSec", 0.05))
 _UNGROUPED_4DIGIT_RE = re.compile(r"(?<![0-9.,A-Za-z\-/:])\d{4,}(?![0-9.,])")
 _CLAUSE_SPLIT_RE = re.compile(r"(?:[。！？!?；;，、：\n]|(?<!\d),(?!\d))+")
+_PUNCT_STRIP_RE = re.compile(r"[\s，。！？；：、,.!?;:（）()【】《》“”\"'‘’—…·\-]+")
+
+
+def measure_caption_visual_chars(text: str) -> int:
+    """与 Node.js pre-deliver-qa.mjs 同源的字幕等效视觉宽度（CJK/全角计 1，ASCII/Latin-1 计 0.55，向上取整）。"""
+    units = 0.0
+    for ch in str(text or "").strip():
+        units += PRE_TTS_ASCII_WEIGHT if ord(ch) <= 0xFF else 1.0
+    return int(math.ceil(units - 1e-9)) if units > 0 else 0
 
 
 def _node_subprocess_env() -> dict[str, str]:
@@ -187,60 +213,47 @@ def _atomic_copy_file(src: Path, dst: Path) -> None:
 
 
 def _resolve_episode_profile(episode_dir: Path, explicit_profile: str | None = None) -> str:
-    if explicit_profile in ("investigation", "promo"):
-        return explicit_profile
-    topic_root = episode_dir.parent if episode_dir.name == "文案" else episode_dir
-    meta: dict = {}
-    for candidate in (
-        topic_root / "meta.json",
-        topic_root / "选题.json",
-        episode_dir / "topic-brief.json",
-        topic_root / "素材" / "asset-coverage.json",
-    ):
-        if candidate.is_file():
-            try:
-                doc = json.loads(candidate.read_text(encoding="utf-8-sig"))
-                if isinstance(doc, dict):
-                    meta.update({k: v for k, v in doc.items() if v is not None})
-            except Exception:
-                pass
-    prof = str(meta.get("profile") or "").strip().lower()
-    if prof in ("investigation", "promo"):
-        return prof
-    tier = str(meta.get("durationTier") or "").strip().upper()
-    if tier in ("T3", "T4"):
-        return "investigation"
-    has_brief = (episode_dir / "topic-brief.json").is_file() or (topic_root / "topic-brief.json").is_file()
-    if has_brief and tier != "T1":
-        return "investigation"
-    return "promo"
+    """全仓库单轨化：所有选题一律执行 investigation 深度调查前置门禁。"""
+    return "investigation"
 
 
 def lint_script_before_tts(
     prepared_specs: list[dict],
     *,
     max_clause_chars: int = PRE_TTS_MAX_CLAUSE_CHARS,
+    max_shot_net_chars: int = PRE_TTS_MAX_SHOT_NET_CHARS,
     profile: str = "investigation",
 ) -> list[str]:
-    """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、未加逗号的 >=4 位数字与调查模式前 30 秒黑名单。"""
+    """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、超 28s 母分镜字数、未加逗号的 >=4 位数字、口播人设禁用词与前 30 秒黑名单。"""
     errors: list[str] = []
     opening_acc = ""
+    opening_net_chars = 0
 
     for i, spec in enumerate(prepared_specs):
         shot_id = str(spec.get("shot_id") or f"S{i + 1:02d}")
         display_text = str(spec.get("display_text") or "").strip()
         tts_text = str(spec.get("cleaned_tts") or display_text).strip()
+        shot_net_chars = len(_PUNCT_STRIP_RE.sub("", display_text))
 
-        if len(opening_acc) < 165:
+        if opening_net_chars < PRE_TTS_OPENING_NET_CHARS:
             opening_acc += (" " if opening_acc else "") + display_text
+            opening_net_chars += shot_net_chars
 
-        # 1) 单条未断句分句 <= 22 字硬检（切句正则排除数字千分位逗号）
+        # 0) 母分镜合成前净字数上限预检（按豆包实测约 5.27 字/秒，超过 148 净字极易突破 28s 硬上限）
+        if max_shot_net_chars > 0 and shot_net_chars > max_shot_net_chars:
+            est_sec = shot_net_chars / 5.25
+            errors.append(
+                f"[{shot_id}] 母分镜净字数 {shot_net_chars} 字 > {max_shot_net_chars} 字上限（预估约 {est_sec:.1f}s > {PARENT_SHOT_MAX_DURATION_SEC:.0f}s）→ 请在 script.json 中拆分为两个母分镜"
+            )
+
+        # 1) 单条未断句分句等效视觉宽 <= 22 字硬检（CJK 计 1、ASCII 计 0.55，与 pre-deliver-qa.mjs 同源）
         clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(display_text) if c.strip()]
         for clause in clauses:
-            visual_len = len(re.sub(r"[\s“”\"'‘’《》【】（）()]", "", clause))
+            stripped_clause = re.sub(r"[\s“”\"'‘’《》【】（）()]", "", clause)
+            visual_len = measure_caption_visual_chars(stripped_clause)
             if visual_len > max_clause_chars:
                 errors.append(
-                    f"[{shot_id}] 单句超长（{visual_len} 字 > {max_clause_chars} 字）：「{clause}」→ 请在约第 14–18 字处加逗号或句号断句"
+                    f"[{shot_id}] 单句超长（等效视觉宽 {visual_len} 字 > {max_clause_chars} 字）：「{clause}」→ 请在约第 14–18 字处加逗号或句号断句"
                 )
 
         # 2) >=4 位数量/统计数字漏千分位逗号检查（豁免年份如 2026年 与国标/编号如 GB 38031）
@@ -260,7 +273,14 @@ def lint_script_before_tts(
                 f"[{shot_id}] ≥4 位数字缺少英文千分位逗号：「{num_str}」→ 请在 tts_text 改写为「{grouped}」（防止豆包逐位读数字）"
             )
 
-    # 3) 前 30 秒 6 条开场黑名单拦截（仅在 investigation 模式下启用，不误拦 promo）
+        # 3) 口播人设禁用词与不可读符号前置拦截（与 investigation-rules.mjs 同源）
+        if profile == "investigation":
+            for code, label, pat in PRE_TTS_SPOKEN_STYLE_RULES:
+                m = pat.search(display_text)
+                if m:
+                    errors.append(f"[{shot_id}][口播人设红线 {code}] {label}（命中：「{m.group(0)}」）")
+
+    # 4) 前 30 秒 6 条开场黑名单拦截（仅在 investigation 模式下启用）
     if profile == "investigation":
         for code, label, pat in PRE_TTS_OPENING_BLACKLIST:
             m = pat.search(opening_acc)
@@ -1607,7 +1627,7 @@ def main() -> int:
     ap.add_argument("--emit-voice-full", action="store_true", help="Also synthesize merged voice_full.wav (-14 LUFS) for listening review")
     ap.add_argument("--allow-estimated-alignment", action="store_true", help="Allow proportional char fallback when service word alignment is unavailable")
     ap.add_argument("--cache-only", action="store_true", help="Use cached PCM only; fail if missing")
-    ap.add_argument("--profile", choices=["investigation", "promo"], default=None, help="Explicit project profile for pre-TTS lint")
+    ap.add_argument("--profile", choices=["investigation"], default="investigation", help="Project profile for pre-TTS lint (investigation only)")
     ap.add_argument("--test-connection", action="store_true", help="Run minimal live TTS connectivity test")
     args = ap.parse_args()
 
@@ -1970,7 +1990,19 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
     max_seg_tp = max((a["true_peak_dbtp"] for a in segment_alignments), default=-99.0)
     service_aligned_count = sum(1 for a in segment_alignments if a["timing_source"] == "service_word_alignment")
 
+    max_allowed_dur = PARENT_SHOT_MAX_DURATION_SEC + PARENT_SHOT_DURATION_TOLERANCE_SEC
+    over_limit_shots = [
+        f"{a['shot_id']}({a['duration_s']:.1f}s)"
+        for a in segment_alignments
+        if float(a.get("duration_s") or 0.0) > max_allowed_dur
+    ]
     qa_checks = [
+        {
+            "name": "parent_shot_duration_limit",
+            "expect": f"全部母分镜实测配音时长 <= {PARENT_SHOT_MAX_DURATION_SEC:.0f}s",
+            "actual": "全部达标" if not over_limit_shots else f"超限：{', '.join(over_limit_shots)}",
+            "pass": len(over_limit_shots) == 0,
+        },
         {
             "name": "segment_alignments_complete",
             "expect": f"{len(segments)} 段全部具备服务级词轴",

@@ -36,6 +36,21 @@ export default defineConfig({
     preserveSymlinks: true,
     alias: { "@proj": path.join(root, proj), "@demos": path.join(root, "demosrc") },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const norm = id.replaceAll("\\", "/");
+          if (!norm.includes("node_modules")) return undefined;
+          if (norm.includes("/three/") || norm.includes("/@react-three/")) return "vendor-three";
+          if (norm.includes("/remotion/") || norm.includes("/@remotion/")) return "vendor-remotion";
+          if (norm.includes("/react/") || norm.includes("/react-dom/") || norm.includes("/scheduler/")) return "vendor-react";
+          if (norm.includes("/zod/") || norm.includes("/zustand/")) return "vendor-state";
+          return undefined;
+        },
+      },
+    },
+  },
   // 外部工程 / demo 源码经符号链接进来，提前预构建全部重依赖，避免懒加载 3D / Player 时触发二次全页重载或请求瀑布
   optimizeDeps: {
     include: [

@@ -189,11 +189,14 @@ jobs:
           node --test tools/evidence-capture/tests/capture.test.mjs
           node --test tools/narration/tests/integration.test.mjs
           node --test tools/paper-research/tests/research.test.mjs
-          node --test tools/publish-pack/tests/cover-package.test.mjs
+          node --test workbench/scripts/test-cover-package.mjs
           node --test tools/qa/tests/infra-guards.test.mjs
           node --test tools/qa/tests/investigation-rules.test.mjs
           node --test tools/qa/tests/verify-episode.test.mjs
+          node --test tools/qa/tests/workflow-audit-fixes.test.mjs
+          node --test tools/shared/tests/async-pool.test.mjs
           node --test tools/topic-radar/tests/radar.test.mjs
+          python3 -m unittest discover -s tools/doubao-tts/tests -p 'test_*.py' -v
           python3 -m unittest publish/test_upload_post.py -v
 
   demo-smoke:

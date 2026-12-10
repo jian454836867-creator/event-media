@@ -11,7 +11,7 @@
  *    避开 0.5 * dur 的 90° 侧立隐形死点；每次抽检前清空旧 out/qa/ 并在收尾自动清理 ._* 元数据残留。
  *
  * 用法：
- *   node tools/qa/verify-episode.mjs <选题目录或工程目录> [--no-stills] [--sync-adapter] [--comp Main]
+ *   node tools/qa/verify-episode.mjs <选题目录或工程目录> [--no-stills] [--bundle] [--sync-adapter] [--comp Main]
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -19,9 +19,12 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { findCueFrameInTimeline } from '../cue-sync/build-cues.mjs';
+import { findCueMatchInTimeline } from '../cue-sync/build-cues.mjs';
+import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { isJunkFile, purgeJunkFiles, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
+import { resolveSegmentParentId } from '../shared/investigation-rules.mjs';
+import { getLatestPublicMtimeMs, getLatestSrcMtimeMs } from './archive-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '../..');
@@ -82,8 +85,225 @@ function parseCueMapJsonBlock(code, varName) {
   return null;
 }
 
+function findEnclosingBlockEnd(code, declStartIndex) {
+  // 从声明位置向上找最近一层未闭合的 `{`，若在顶层则返回 code.length
+  let depth = 0;
+  let openBrace = -1;
+  for (let i = declStartIndex - 1; i >= 0; i--) {
+    const ch = code[i];
+    if (ch === '}') depth += 1;
+    else if (ch === '{') {
+      if (depth === 0) {
+        openBrace = i;
+        break;
+      }
+      depth -= 1;
+    }
+  }
+  if (openBrace < 0) return code.length;
+  depth = 0;
+  for (let i = openBrace; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return code.length;
+}
+
 /**
  * 扫描单集工程 srcDir 下的 cue() / scopedCue() 调用词元与未替换占位符
+ */
+/**
+ * 平衡括号与引号扫描函数调用参数列表（从 `(` 索引开始，返回顶层逗号分隔的参数源码数组）。
+ */
+function extractCallArgs(code, openParenIdx) {
+  if (code[openParenIdx] !== '(') return null;
+  const args = [];
+  let cur = openParenIdx + 1;
+  let argStart = cur;
+  let parenDepth = 1;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let quote = null;
+  let escaped = false;
+
+  while (cur < code.length) {
+    const ch = code[cur];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      cur += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      cur += 1;
+      continue;
+    }
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')') {
+      parenDepth -= 1;
+      if (parenDepth === 0) {
+        const last = code.slice(argStart, cur).trim();
+        if (last || args.length > 0) args.push(last);
+        return { args, endIdx: cur };
+      }
+    } else if (ch === '[') bracketDepth += 1;
+    else if (ch === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+    else if (ch === '{') braceDepth += 1;
+    else if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
+    else if (ch === ',' && parenDepth === 1 && bracketDepth === 0 && braceDepth === 0) {
+      args.push(code.slice(argStart, cur).trim());
+      argStart = cur + 1;
+    }
+    cur += 1;
+  }
+  return null;
+}
+
+function unquoteStaticLiteral(expr) {
+  const s = String(expr || '').trim();
+  if (s.length < 2) return null;
+  const q = s[0];
+  if ((q !== "'" && q !== '"' && q !== '`') || s[s.length - 1] !== q) return null;
+  if (q === '`' && s.includes('${')) return null;
+  return s.slice(1, -1).replace(/\\(['"`\\])/g, '$1');
+}
+
+function parseQueryLiteralOrArray(expr) {
+  const s = String(expr || '').trim();
+  const single = unquoteStaticLiteral(s);
+  if (single !== null) {
+    return single ? { queries: [single], label: `'${single}'` } : null;
+  }
+  if (!s.startsWith('[') || !s.endsWith(']')) return null;
+  const inner = s.slice(1, -1);
+  const items = [];
+  let cur = 0;
+  let itemStart = 0;
+  let quote = null;
+  let escaped = false;
+  let depth = 0;
+  while (cur <= inner.length) {
+    const ch = cur < inner.length ? inner[cur] : ',';
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      cur += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      cur += 1;
+      continue;
+    }
+    if (ch === '[' || ch === '(' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === ')' || ch === '}') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      const lit = unquoteStaticLiteral(inner.slice(itemStart, cur));
+      if (lit) items.push(lit);
+      itemStart = cur + 1;
+    }
+    cur += 1;
+  }
+  if (items.length === 0) return null;
+  return { queries: items, label: `[${items.map((x) => `'${x}'`).join(', ')}]` };
+}
+
+function extractExprAt(code, startIdx) {
+  let cur = startIdx;
+  while (cur < code.length && /\s/.test(code[cur])) cur += 1;
+  if (cur >= code.length) return null;
+  const first = code[cur];
+  if (first === "'" || first === '"' || first === '`') {
+    let i = cur + 1;
+    let escaped = false;
+    while (i < code.length) {
+      const ch = code[i];
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === first) return code.slice(cur, i + 1);
+      i += 1;
+    }
+    return null;
+  }
+  if (first === '[') {
+    let i = cur + 1;
+    let depth = 1;
+    let quote = null;
+    let escaped = false;
+    while (i < code.length) {
+      const ch = code[i];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === quote) quote = null;
+        i += 1;
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+      else if (ch === '[') depth += 1;
+      else if (ch === ']') {
+        depth -= 1;
+        if (depth === 0) return code.slice(cur, i + 1);
+      }
+      i += 1;
+    }
+  }
+  return null;
+}
+
+function extractNthOption(expr) {
+  if (!expr) return null;
+  const m = String(expr).match(/\bnth\s*:\s*(\d+)/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+function splitTopLevelArrayElements(arrayExpr) {
+  const s = String(arrayExpr || '').trim();
+  if (!s.startsWith('[') || !s.endsWith(']')) return [];
+  const inner = s.slice(1, -1);
+  const out = [];
+  let cur = 0;
+  let itemStart = 0;
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  while (cur <= inner.length) {
+    const ch = cur < inner.length ? inner[cur] : ',';
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      cur += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      cur += 1;
+      continue;
+    }
+    if (ch === '[' || ch === '(' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === ')' || ch === '}') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      const piece = inner.slice(itemStart, cur).trim();
+      if (piece) out.push(piece);
+      itemStart = cur + 1;
+    }
+    cur += 1;
+  }
+  return out;
+}
+
+/**
+ * 静态扫描 src/ 中所有 cue() / cueRange() / scopedCue() / splitShotByCues() 调用，核验查询词（含候选数组、{ nth } 与顺序游标）是否在 cueMap.ts 词轴中真实命中
  */
 export function scanEpisodeCueTokens(srcDir) {
   const blockers = [];
@@ -115,6 +335,28 @@ export function scanEpisodeCueTokens(srcDir) {
   let checkedQueries = 0;
   const missedQueries = [];
 
+  const verifyQueryHit = (rel, callLabel, shotId, parsedQ, opts = {}) => {
+    if (!parsedQ) return null;
+    checkedQueries += 1;
+    const timeline = shotsMap[shotId];
+    if (!timeline) {
+      blockers.push(`${rel}: ${callLabel} 引用的母分镜 ID "${shotId}" 不在 cueMap.ts 中`);
+      missedQueries.push({ file: rel, shotId, query: parsedQ.queries.length === 1 ? parsedQ.queries[0] : parsedQ.queries });
+      return null;
+    }
+    const hit = findCueMatchInTimeline(timeline, parsedQ.queries, {
+      aliases: aliasesMap[shotId] || [],
+      nth: opts.nth || 1,
+      minCharPos: opts.minCharPos || 0,
+    });
+    if (!hit) {
+      blockers.push(`${rel}: ${callLabel}（母分镜 ${shotId}）未在词轴命中（MISS），请核对 tts_text 词元`);
+      missedQueries.push({ file: rel, shotId, query: parsedQ.queries.length === 1 ? parsedQ.queries[0] : parsedQ.queries });
+      return null;
+    }
+    return hit;
+  };
+
   for (const file of files) {
     const raw = fs.readFileSync(file, 'utf8');
     const clean = stripJsComments(raw);
@@ -127,55 +369,125 @@ export function scanEpisodeCueTokens(srcDir) {
 
     if (!shotsMap) continue;
 
-    // 1) 直接调用：cue('S04', '821Wh') / cueRange('S04', '756Wh', '821Wh')
-    const directCueRe = /\bcue(?:Range)?\s*\(\s*['"`]([^'"`]+)['"`]\s*,\s*['"`]([^'"`]+)['"`]/g;
+    // 1) 直接调用：cue('S04', '821Wh' | ['A', 'B']) / cueRange('S04', startQ, endQ?)
+    const directCueRe = /\b(cueRange|cue)\s*\(/g;
     let m;
     while ((m = directCueRe.exec(clean)) !== null) {
-      const shotId = m[1];
-      const query = m[2];
-      checkedQueries += 1;
-      const timeline = shotsMap[shotId];
-      if (!timeline) {
-        warnings.push(`${rel}: cue('${shotId}', '${query}') 引用的母分镜 ID "${shotId}" 不在 cueMap.ts 中`);
-        missedQueries.push({ file: rel, shotId, query });
-        continue;
-      }
-      const SENTINEL = -999999;
-      const hitFrame = findCueFrameInTimeline(timeline, query, {
-        aliases: aliasesMap[shotId] || [],
-        fallback: SENTINEL,
-      });
-      if (hitFrame === SENTINEL) {
-        warnings.push(`${rel}: cue('${shotId}', '${query}') 未在词轴命中，将退回兜底帧`);
-        missedQueries.push({ file: rel, shotId, query });
+      const fnName = m[1];
+      const openIdx = m.index + m[0].length - 1;
+      const parsed = extractCallArgs(clean, openIdx);
+      if (!parsed || parsed.args.length < 2) continue;
+      const shotId = unquoteStaticLiteral(parsed.args[0]);
+      if (!shotId) continue;
+      const startQ = parseQueryLiteralOrArray(parsed.args[1]);
+      if (!startQ) continue;
+      const startNth = fnName === 'cue' ? extractNthOption(parsed.args[2]) : extractNthOption(parsed.args[3]);
+      const startHit = verifyQueryHit(
+        rel,
+        `${fnName}('${shotId}', ${startQ.label}${startNth ? `, { nth: ${startNth} }` : ''})`,
+        shotId,
+        startQ,
+        { nth: startNth || 1 },
+      );
+      if (fnName === 'cueRange' && parsed.args.length >= 3) {
+        const endQ = parseQueryLiteralOrArray(parsed.args[2]);
+        if (endQ) {
+          verifyQueryHit(
+            rel,
+            `cueRange('${shotId}', ..., ${endQ.label})`,
+            shotId,
+            endQ,
+            { minCharPos: startHit ? startHit.charEnd : 0 },
+          );
+        }
       }
     }
 
-    // 2) scopedCue 绑定调用：const cueB = scopedCue('S04', ...) -> cueB('821Wh')
+    // 2) scopedCue 绑定调用：按词法块作用域隔离同名局部变量，支持字符串、数组候选与 .range(startQ, endQ)
     const scopedBindRe = /\b(?:const|let)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*scopedCue\s*\(\s*['"`]([^'"`]+)['"`]/g;
+    const bindings = [];
     let sb;
     while ((sb = scopedBindRe.exec(clean)) !== null) {
-      const fnVar = sb[1];
-      const parentId = sb[2];
-      const callRe = new RegExp(`\\b${fnVar}(?:\\.range)?\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g');
-      let cm;
-      while ((cm = callRe.exec(clean)) !== null) {
-        const query = cm[1];
-        checkedQueries += 1;
-        const timeline = shotsMap[parentId];
-        if (!timeline) {
-          warnings.push(`${rel}: ${fnVar}('${query}') 绑定的母分镜 "${parentId}" 不在 cueMap.ts 中`);
-          missedQueries.push({ file: rel, shotId: parentId, query });
-          continue;
+      bindings.push({
+        fnVar: sb[1],
+        parentId: sb[2],
+        declStart: sb.index,
+        bodyStart: sb.index + sb[0].length,
+      });
+    }
+    for (let bi = 0; bi < bindings.length; bi++) {
+      const { fnVar, parentId, declStart, bodyStart } = bindings[bi];
+      let scopeEnd = findEnclosingBlockEnd(clean, declStart);
+      for (let bj = bi + 1; bj < bindings.length; bj++) {
+        if (bindings[bj].fnVar === fnVar && bindings[bj].declStart < scopeEnd) {
+          scopeEnd = bindings[bj].declStart;
+          break;
         }
-        const SENTINEL = -999999;
-        const hitFrame = findCueFrameInTimeline(timeline, query, {
-          aliases: aliasesMap[parentId] || [],
-          fallback: SENTINEL,
-        });
-        if (hitFrame === SENTINEL) {
-          warnings.push(`${rel}: ${fnVar}('${query}')（母分镜 ${parentId}）未在词轴命中，将退回兜底帧`);
-          missedQueries.push({ file: rel, shotId: parentId, query });
+      }
+      const scopeSlice = clean.slice(bodyStart, scopeEnd);
+      const callRe = new RegExp(`\\b${fnVar}(\\.range)?\\s*\\(`, 'g');
+      let cm;
+      while ((cm = callRe.exec(scopeSlice)) !== null) {
+        const isRange = Boolean(cm[1]);
+        const openIdx = cm.index + cm[0].length - 1;
+        const parsed = extractCallArgs(scopeSlice, openIdx);
+        if (!parsed || parsed.args.length < 1) continue;
+        const startQ = parseQueryLiteralOrArray(parsed.args[0]);
+        if (!startQ) continue;
+        const startNth = isRange ? extractNthOption(parsed.args[2]) : extractNthOption(parsed.args[1]);
+        const startHit = verifyQueryHit(
+          rel,
+          `${fnVar}${isRange ? '.range' : ''}(${startQ.label}${startNth ? `, { nth: ${startNth} }` : ''})`,
+          parentId,
+          startQ,
+          { nth: startNth || 1 },
+        );
+        if (isRange && parsed.args.length >= 2) {
+          const endQ = parseQueryLiteralOrArray(parsed.args[1]);
+          if (endQ) {
+            verifyQueryHit(
+              rel,
+              `${fnVar}.range(..., ${endQ.label})`,
+              parentId,
+              endQ,
+              { minCharPos: startHit ? startHit.charEnd : 0 },
+            );
+          }
+        }
+      }
+    }
+
+    // 3) splitShotByCues('S04', from, dur, [ { atQuery: '词' | ['A', 'B'] } ])：与 build-cues.mjs 一致从第 1..N-1 项顺序推进 searchCharCursor
+    const splitRe = /\bsplitShotByCues\s*\(/g;
+    let sm;
+    while ((sm = splitRe.exec(clean)) !== null) {
+      const openIdx = sm.index + sm[0].length - 1;
+      const parsed = extractCallArgs(clean, openIdx);
+      if (!parsed || parsed.args.length < 4) continue;
+      const parentId = unquoteStaticLiteral(parsed.args[0]);
+      if (!parentId) continue;
+      const specElems = splitTopLevelArrayElements(parsed.args[3]);
+      let searchCharCursor = 0;
+      for (let si = 1; si < specElems.length; si += 1) {
+        const elem = specElems[si];
+        const atM = elem.match(/\batQuery\s*:\s*/);
+        if (!atM) continue;
+        const expr = extractExprAt(elem, atM.index + atM[0].length);
+        const parsedQ = parseQueryLiteralOrArray(expr);
+        if (!parsedQ) continue;
+        const specNth = extractNthOption(elem);
+        const hit = verifyQueryHit(
+          rel,
+          `splitShotByCues('${parentId}', [${si}].atQuery: ${parsedQ.label}${specNth ? `, nth:${specNth}` : ''})`,
+          parentId,
+          parsedQ,
+          {
+            nth: specNth || 1,
+            minCharPos: specNth ? 0 : searchCharCursor,
+          },
+        );
+        if (hit && !specNth) {
+          searchCharCursor = Math.max(searchCharCursor, hit.charEnd);
         }
       }
     }
@@ -277,6 +589,7 @@ export function runZeroDepTypecheck(srcDir) {
     const res = spawnSync(process.execPath, [WORKBENCH_TSC_BIN, '--noEmit', '--pretty', 'false', '-p', tsconfigPath], {
       cwd: WORKBENCH_ROOT,
       encoding: 'utf8',
+      timeout: 60_000,
     });
     const output = `${res.stdout || ''}\n${res.stderr || ''}`.trim();
     const errors = output
@@ -285,8 +598,11 @@ export function runZeroDepTypecheck(srcDir) {
           .map((l) => l.trim())
           .filter(Boolean)
       : [];
+    if (res.error) {
+      errors.push(`tsc 执行异常（${res.error.code || 'ERROR'}）：${res.error.message}`);
+    }
     return {
-      ok: res.status === 0,
+      ok: res.status === 0 && !res.error,
       exitCode: res.status ?? 1,
       tsconfigPath,
       errors,
@@ -334,7 +650,7 @@ export function buildSubShotSamplePlan(narrationPlan, assetCoverage, allTsxCode 
   const fps = Number(narrationPlan?.fps) > 0 ? Number(narrationPlan.fps) : 30;
   const parentShots = Array.isArray(narrationPlan?.shots) ? narrationPlan.shots : [];
   const covSegments = Array.isArray(assetCoverage?.segments) ? assetCoverage.segments : [];
-  const hasSubShots = covSegments.some((s) => Boolean(s?.shotRole || s?.parentShotId));
+  const hasSubShots = covSegments.some((s) => Boolean(s?.shotRole || resolveSegmentParentId(s)));
   const maxFrame = Number.isFinite(maxDurationInFrames) ? Math.max(0, maxDurationInFrames - 1) : Infinity;
 
   const findCode = (id) => {
@@ -351,7 +667,7 @@ export function buildSubShotSamplePlan(narrationPlan, assetCoverage, allTsxCode 
     const out = [];
     for (const seg of covSegments) {
       const dur = Math.max(1, Math.round((Number(seg?.durationSec) || 1) * fps));
-      const pid = String(seg?.parentShotId || '').trim().toUpperCase();
+      const pid = resolveSegmentParentId(seg).toUpperCase();
       let from = globalCursor;
       if (pid && parentById.has(pid)) {
         const p = parentById.get(pid);
@@ -406,7 +722,7 @@ function findEntryPoint(srcDir) {
   return null;
 }
 
-async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Main' }) {
+async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Main', concurrency = 3 }) {
   const entryPoint = findEntryPoint(srcDir);
   if (!entryPoint) {
     return { skipped: true, reason: '未找到 src/index.ts(x) 入口文件' };
@@ -493,8 +809,7 @@ async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Mai
       }));
     }
 
-    const rendered = [];
-    for (const item of sampleFrames) {
+    const rendered = await mapWithConcurrency(sampleFrames, concurrency, async (item) => {
       const outFile = path.join(outQaDir, `${item.label}-f${item.frame}.png`);
       await renderStill({
         composition,
@@ -504,8 +819,8 @@ async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Mai
         imageFormat: 'png',
         ...(browser ? { puppeteerInstance: browser } : { chromiumOptions: { gl: 'angle' } }),
       });
-      rendered.push({ label: item.label, frame: item.frame, file: outFile });
-    }
+      return { label: item.label, frame: item.frame, file: outFile };
+    });
     return { skipped: false, count: rendered.length, outQaDir, rendered };
   } finally {
     if (browser) {
@@ -543,20 +858,71 @@ export async function verifyEpisode(targetDir, options = {}) {
   warnings.push(...cueScan.warnings);
   blockers.push(...cueScan.blockers);
 
+  let bundleCheck = { skipped: true, reason: '未启用 --bundle' };
   let stills = { skipped: true, reason: '--no-stills 已跳过静帧渲染' };
+
+  // 避免 --bundle 与静帧渲染重复执行两次 webpack bundle：
+  // 1) 未传 --no-stills 时，renderEpisodeKeyframes 内部已执行完整 bundle()，直接复用其结果；
+  // 2) 仅在 --no-stills 且显式传 --bundle 时单独跑一次 bundle()。
   if (!options.noStills && blockers.length === 0) {
-    stills = await renderEpisodeKeyframes({
-      projectDir,
-      srcDir,
-      compositionId: options.compositionId || 'Main',
-    });
+    try {
+      stills = await renderEpisodeKeyframes({
+        projectDir,
+        srcDir,
+        compositionId: options.compositionId || 'Main',
+        concurrency: options.concurrency ?? 3,
+      });
+      if (options.bundleOnly) {
+        bundleCheck = stills.skipped
+          ? { skipped: true, reason: stills.reason }
+          : { skipped: false, ok: true, reusedFromStills: true };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      blockers.push(`Remotion 打包或静帧渲染失败：${msg}`);
+      stills = { skipped: false, ok: false, error: msg };
+      if (options.bundleOnly) {
+        bundleCheck = { skipped: false, ok: false, error: msg };
+      }
+    }
+  } else if (options.bundleOnly && blockers.length === 0) {
+    const entryPoint = findEntryPoint(srcDir);
+    if (!entryPoint) {
+      bundleCheck = { skipped: true, reason: '未找到 src/index.ts(x) 入口文件' };
+    } else {
+      const req = createRequire(path.join(WORKBENCH_ROOT, 'package.json'));
+      const { bundle } = req('@remotion/bundler');
+      const wbModules = path.join(WORKBENCH_ROOT, 'node_modules');
+      let serveUrl = null;
+      try {
+        serveUrl = await bundle({
+          entryPoint,
+          webpackOverride: (config) => ({
+            ...config,
+            resolve: {
+              ...config.resolve,
+              symlinks: false,
+              modules: [wbModules, ...(config.resolve?.modules ?? ['node_modules'])],
+            },
+          }),
+        });
+        bundleCheck = { skipped: false, ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        blockers.push(`Remotion 打包失败：${msg}`);
+        bundleCheck = { skipped: false, ok: false, error: msg };
+      } finally {
+        if (serveUrl) fs.rmSync(serveUrl, { recursive: true, force: true });
+      }
+    }
   }
 
   const cleanTarget = topicDir || projectDir;
   const cleaned = purgeJunkFiles(cleanTarget);
 
-  return {
+  const result = {
     ok: blockers.length === 0,
+    checkedAt: new Date().toISOString(),
     topicDir,
     projectDir,
     srcDir,
@@ -566,10 +932,51 @@ export async function verifyEpisode(targetDir, options = {}) {
       adapterMirror: adapterCheck,
       typecheck: { ok: tscRes.ok, errorCount: tscRes.errors.length },
       cueScan,
+      bundle: bundleCheck,
       stills,
       junkCleaned: cleaned.removedCount,
     },
   };
+
+  if (topicDir && fs.existsSync(path.join(topicDir, '文案'))) {
+    const reviewDir = path.join(topicDir, '文案', 'review');
+    fs.mkdirSync(reviewDir, { recursive: true });
+    const officialPath = path.join(reviewDir, 'verify-episode.json');
+    let reportPath = options.reportPath ? path.resolve(options.reportPath) : officialPath;
+
+    if (options.noStills && !options.reportPath && fs.existsSync(officialPath)) {
+      let prev = null;
+      try {
+        prev = JSON.parse(fs.readFileSync(officialPath, 'utf8'));
+      } catch {
+        prev = null;
+      }
+      const hasValidPriorStills =
+        prev?.checks?.stills?.skipped !== true && Number(prev?.checks?.stills?.count || 0) > 0;
+      if (hasValidPriorStills) {
+        const prevCheckedMs = Number.isFinite(Date.parse(prev.checkedAt))
+          ? Date.parse(prev.checkedAt)
+          : fs.statSync(officialPath).mtimeMs;
+        const latestVisualMs = Math.max(
+          getLatestSrcMtimeMs(srcDir),
+          getLatestPublicMtimeMs(path.join(projectDir, 'public')),
+        );
+        if (latestVisualMs <= prevCheckedMs + 1500) {
+          result.checks.stills = {
+            ...prev.checks.stills,
+            preservedFromPriorReport: true,
+          };
+        } else {
+          reportPath = path.join(reviewDir, 'verify-episode.fast.json');
+        }
+      }
+    }
+
+    writeFileAtomic(reportPath, JSON.stringify(result, null, 2) + '\n', 'utf8');
+    result.reportPath = reportPath;
+  }
+
+  return result;
 }
 
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
@@ -578,21 +985,27 @@ if (isMain) {
   let target = '';
   let compositionId = 'Main';
   let noStills = false;
+  let bundleOnly = false;
   let syncAdapter = false;
+  let concurrency = 3;
+  let reportPath = '';
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--no-stills') noStills = true;
+    else if (a === '--bundle') bundleOnly = true;
     else if (a === '--sync-adapter') syncAdapter = true;
     else if ((a === '--topic' || a === '--project') && args[i + 1]) target = args[++i];
     else if ((a === '--comp' || a === '--composition') && args[i + 1]) compositionId = args[++i];
+    else if (a === '--concurrency' && args[i + 1]) concurrency = Math.max(1, Number(args[++i]) || 3);
+    else if (a === '--report' && args[i + 1]) reportPath = args[++i];
     else if (!a.startsWith('--') && !target) target = a;
   }
   if (!target) {
-    console.error('用法：node tools/qa/verify-episode.mjs [--topic] <选题目录或工程目录> [--no-stills] [--sync-adapter] [--comp Main]');
+    console.error('用法：node tools/qa/verify-episode.mjs [--topic] <选题目录或工程目录> [--no-stills] [--bundle] [--sync-adapter] [--comp Main] [--concurrency 3] [--report <path>]');
     process.exit(2);
   }
 
-  verifyEpisode(target, { noStills, syncAdapter, compositionId })
+  verifyEpisode(target, { noStills, bundleOnly, syncAdapter, compositionId, concurrency, reportPath })
     .then((res) => {
       console.log(JSON.stringify(res, null, 2));
       if (!res.ok) process.exit(1);

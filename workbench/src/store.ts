@@ -422,7 +422,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   rollSubShotBoundary: (leftClipId, rightClipId, deltaFrames) => {
     const df = Math.round(deltaFrames);
     if (!Number.isFinite(df) || df === 0) return false;
-    const { project } = get();
+    const { project, past } = get();
     const leftHit = findClip(project, leftClipId);
     const rightHit = findClip(project, rightClipId);
     if (!leftHit || !rightHit || leftHit.track.id !== rightHit.track.id) return false;
@@ -430,15 +430,24 @@ export const useStore = create<WorkbenchState>((set, get) => ({
     const right = rightHit.clip;
     if (!left.parentId || left.parentId !== right.parentId) return false;
     if (left.start + left.duration !== right.start) return false;
+    const rightCard = CARDS[right.cardId];
+    const isNativeMedia = rightCard?.kind === "video" || rightCard?.kind === "audio";
     const minDur = 2;
     const nextLeftDur = left.duration + df;
     const nextRightDur = right.duration - df;
     const nextRightStart = right.start + df;
     const nextRightInOffset = right.inOffset + df * right.speed;
-    if (nextLeftDur < minDur || nextRightDur < minDur || nextRightStart < 0 || nextRightInOffset < 0) {
+    if (
+      nextLeftDur < minDur ||
+      nextRightDur < minDur ||
+      nextRightStart < 0 ||
+      (isNativeMedia && nextRightInOffset < 0)
+    ) {
       return false;
     }
     set({
+      past: [...past.slice(-49), clone(project)],
+      future: [],
       project: mutateProject(project, (draft) => {
         const l = findClip(draft, leftClipId);
         const r = findClip(draft, rightClipId);
@@ -446,7 +455,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         l.clip.duration = nextLeftDur;
         r.clip.start = nextRightStart;
         r.clip.duration = nextRightDur;
-        r.clip.inOffset = Math.max(0, nextRightInOffset);
+        r.clip.inOffset = isNativeMedia ? Math.max(0, nextRightInOffset) : nextRightInOffset;
       }),
     });
     return true;

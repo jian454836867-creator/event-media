@@ -87,26 +87,33 @@ export function buildKeywordAgentPrompt({ keyword, trackId = 'wealth-biz', recen
     .join('\n');
 }
 
+const INVESTIGATION_EXECUTION_BRIEF = `
+执行与交付核心约定（唯一权威口径见 \`AGENTS.md\`、\`SKILL.md\`、\`references/pipeline.md\` 与 \`references/final-review.md\`，严禁偏离）：
+- **标准工序**：阶段 0 选题与一手调研取证（\`research.mjs\` + \`capture.mjs\`） → 口播写稿与豆包配音（遵循 \`references/scriptwriter-persona.md\`，先审音后配音，产出 \`review/audio_qa_report.json\`） → 三级子分镜与逐镜头实现（\`prepare.mjs\` + \`build-cues.mjs\` + \`splitShotByCues\` / \`scopedCue\`，遵循四类子分镜纯粹性红线） → 声音设计（\`sfx-source.py vault\` 本地 CC0 优先） → 8 平台交付包校验与前置 QA → 关键静帧抽检与独立终审 → 归档入成片库。
+- **封面与 8 平台交付包**：严禁自动生成封面图片或做封面图核验（仅在立项简报与 \`交付包/package.json\` 保留生图提示词）；但 **8 平台文本/结构交付包**须在归档前通过 \`node workbench/scripts/cover-package.mjs\` 与 \`node tools/qa/pre-deliver-qa.mjs\` 硬校验。
+- **默认不渲染整片 MP4**：全程以 \`node tools/qa/verify-episode.mjs --topic "<选题目录>"\`（含零依赖 \`tsc\`、\`cue()\` 零漏词门禁与单 Chromium 关键静帧抽检）和独立 subagent 终检为准，**不执行耗时的整片 MP4 渲染**；终审通过后直接执行 \`node workbench/scripts/open.mjs "<工程目录>" --deliver --no-open --title "<标题>"\` 归档进「成片库」即任务完成。
+- **联网白名单与零 \`npx\`**：调用 \`research.mjs\` / \`capture.mjs\` / \`fetch.mjs\` / \`tts_doubao_engine.py\` / \`sfx-source.py\`（仅 \`search\`/\`get\`）时首次即显式开网，无需单独 \`--test-connection\`；严禁裸跑 \`npx tsc\` / \`npx remotion\`。
+`;
+
 export function buildManualTopicAgentPrompt({ topicId, title, topicDir, durationTier = 'T2' } = {}) {
   const tier = DURATION_TIER_MAP[durationTier] || DURATION_TIER_MAP.T2;
   return [
-    `你正在执行新选题 **${topicId}「${title}」** 的全流程制作任务（本会话为该选题的唯一专属会话，后续所有工序都在本会话内完成，直到交付到成片库）。`,
+    `你正在执行新选题 **${topicId}「${title}」** 的全流程制作任务（本会话为该选题的唯一专属会话，后续所有工序都在本会话内完成，直到归档交付至成片库）。`,
     '',
     '请按以下顺序推进：',
     '1. 先执行 `node tools/topic-radar/sync-bridge.mjs` 自动刷新工作台桥接。',
     `2. 选题目录已创建在 \`${topicDir}\`，目标时长架构：**${tier.name}（${tier.targetDuration}，${tier.wordBudget}，${tier.structureName}，证据深度：${tier.evidenceDepth}）**。`,
-    `3. 立刻按仓库 \`SKILL.md\`、\`references/narrative-architectures.md\` 与 \`references/scriptwriter-persona.md\`（口播写稿主理人人设与语感铁律）启动阶段 0：联网查 72h 最新动态 + 运行 \`node tools/paper-research/research.mjs search ${shellQuote(title)} --topic-dir ${shellQuote(topicDir)}\` 落盘可溯源文献档案 + 运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取网页/论文/国标 2x 高清原件截图与 \`focusBox\` 坐标至 \`素材/evidence/\`。`,
+    `3. 立刻启动阶段 0：联网查 72h 最新动态 + 运行 \`node tools/paper-research/research.mjs search ${shellQuote(title)} --topic-dir ${shellQuote(topicDir)}\` 落盘可溯源文献档案 + 运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取网页/论文/国标 2x 高清原件截图与 \`focusBox\` 坐标至 \`素材/evidence/\`。`,
     '4. 同步补全 `文案/topic-brief.json`（含完整不截断的 8 平台标题 + cinema/surreal/macro 三套中英双语封面生图提示词 `coverPrompts`）与 `文案/cover-prompts.md`。',
-    '5. **封面、配音、画面与字幕硬红线**：① 严禁自动生成封面图片、严禁执行封面核验（封面由用户在工作台「封面与发布包」手动制作，提供生图提示词即可）；② **真实视频片头、严格三源优先级与留痕硬制度**：开场 `S01` 必须抓眼球，严禁纯模板开场，配合 `assets/lib/CinematicHook.tsx` 做 2–3 镜动作快切；**必须先找真实查证素材并留痕**，视频来源严格按 **首选：真实搜索到的查证视频/实拍（`素材/raw/`，登记 `sourceUrl`/`sourceNote`） → 次选：大模型生成电影级视频（`素材/ai-video/`，登记 `realVideoSearchLog`+`prompt`+`fallbackReason`） → 备选：免费可商用素材库（`node tools/broll-fetch/fetch.mjs` → `素材/broll/`，自动写 `manifest.json` 留痕，严禁当案件证据）**；**全片模板/卡片镜头严禁连续 3 个挨着用**（最多连续 2 个），中间必须穿插真实视频转场，模板时长可适当缩短保持紧凑；③ 写 `script.json` 的 `tts_text` 时，**≥ 4 位的数量/金额/统计数字必须保留英文千分位逗号**（如 `3,464 款`、`1,054 款`），**3 位数 + 款/期/型**直接写中文基数词（如 `三百五十四款`，`display_text` 保留阿拉伯数字），年份如 `2022 年` 与编号不加逗号；④ **画面去噪与按需取证**：**严禁在镜头顶部添加 `CHAPTER 01/02/03`、`PROLOGUE`、`EPILOGUE` 等章节胶囊/眉标**；只在核心反直觉铁证、法规/国标/招股书原文条款处按需插入真实原件截图，相邻两张截图必须间隔 **≥ 25–35 秒**；统一用 `assets/lib/EvidenceShot.tsx` 做超近景 2.5D 特写 + **纯荧光黄笔触扫过具体证据行（严禁红框）**，并用 `cue()` 实现说到哪里划到哪里；⑤ **声画逐字咬合**：配音后运行 `node tools/cue-sync/build-cues.mjs` 生成 `src/cueMap.ts`，关键数字/卡片/要点/划重点必须用 `cue()` + `assets/lib/VoiceSync.tsx` 实现「读到哪、哪动起来」；⑥ 口播生成字幕时，**单条字幕必须硬控制在 ≤ 20–22 个汉字**，全程大字单行不折两行，且**字号固定 `46px`、底距固定 `24px`**；⑦ **音效本地优先**：SFX 一律先跑 `python3 assets/scripts/sfx-source.py vault` 从本机常驻 CC0 库秒取，缺特殊拟音才联网下载（下载后自动入库）。',
-    '6. **三级子分镜架构、联网白名单与零 `npx` 校验**：① 严格采用「幕 → 母分镜整段配音（`10s–28s`）→ 四类视觉子分镜」架构：用 `cueMap.ts` 的 `splitShotByCues` 按台词停顿气口切分子镜、`scopedCue` 驱动子镜本地词轴，`evidence_video` 用 `PureEvidenceVideo.tsx`（0 数据卡遮挡，`3.5s–7.0s`）、`bridge_data` 用 `LoopingBgVideo.tsx` 低干扰过桥衬底拆数据（`5.5s–14.0s`）、`evidence_doc` 用 `EvidenceShot.tsx`（`>= 8.0s`，相邻间隔 `>= 25s`）、`mechanism_canvas`（`6.0s–14.0s`，最多连续 2 镜），并在 `素材/asset-coverage.json` 按子分镜粒度如实登记 `shotRole` 与 `parentShotId`；② 调用 `research.mjs` / `capture.mjs` / `fetch.mjs` / `tts_doubao_engine.py` / `sfx-source.py`（`search`/`get` 联网子命令，不含离线 `vault`）时首次即显式开网（无需单独跑 `--test-connection`）；③ 类型检查与交付门禁统一执行 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"` 与 `node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`，静帧抽检用 `node tools/qa/sample-stills.mjs`（3D 翻转取 `at + Math.round(dur * 0.7)`），严禁裸跑 `npx tsc` / `npx remotion`。',
-    '7. 完成后请给出简短立项简报，并直接按阶段推进口播写稿、分镜搭建、配音合成、渲染直到交付到成片库为止。',
+    INVESTIGATION_EXECUTION_BRIEF.trim(),
+    '5. 完成后给出简短立项简报，并直接连续推进口播写稿、豆包配音、三级子分镜实现、声音设计、前置 QA、关键静帧独立终审，直至归档交付至成片库。',
   ].join('\n');
 }
 
 export function buildPromoteResumePrompt({ topicId, title, topicDir, durationTier = 'T2', briefPath } = {}) {
   const tier = DURATION_TIER_MAP[durationTier] || DURATION_TIER_MAP.T2;
   return [
-    `【新选题专属制作会话】我已在工作台选定本选题并完成立项，本会话为 **${topicId}** 的唯一专属制作会话，请在本会话内一路推进全部工序，直到交付到成片库！`,
+    `【新选题专属制作会话】我已在工作台选定本选题并完成立项，本会话为 **${topicId}** 的唯一专属制作会话，请在本会话内一路推进全部工序，直到归档交付至成片库！`,
     '',
     `- **选题编号**：\`${topicId}\``,
     `- **选定主标题**：${title}`,
@@ -116,9 +123,8 @@ export function buildPromoteResumePrompt({ topicId, title, topicDir, durationTie
     '',
     '请立刻执行：',
     '1. 运行 `node tools/topic-radar/sync-bridge.mjs` 保持桥接最新；',
-    `2. 读取 \`${briefPath}\`（内含独有观点、72h 热点、学术底座、8 平台标题、${tier.id} 叙事骨架与封面生图提示词 \`coverPrompts\`）以及 \`文案/research-dossier.md\`，并先运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取原件高清证据截图与 \`focusBox\` 坐标至 \`素材/evidence/\`；`,
-    '3. 按仓库 `SKILL.md`、`references/narrative-architectures.md` 与 `references/scriptwriter-persona.md`（写口播稿前必读，严格按实战派主理人人设、碎句气口、数据体感化、生活化降维比喻及绝对禁用词零容忍撰写）开始执行 **阶段 1 口播文案定稿 → 阶段 2 分镜与镜头卡工程 → 配音与字幕 → 渲染预览 → 交付到成片库**（若需要我确认大纲或风格，先简明列出关键确认项再继续）。',
-    '4. **封面、配音、画面与字幕硬红线（务必遵守）**：① 严禁自动生成封面图片、严禁做封面图片核验或交付包阻塞校验（封面由我自己在工作台「封面与发布包」手动制作，你的终点是把正片完整交付到成片库）；② **真实视频片头、严格三源优先级与留痕硬制度**：开场 `S01` 必须抓眼球，严禁纯模板开场，配合 `assets/lib/CinematicHook.tsx` 做 2–3 镜动作快切；**必须先找真实查证素材并留痕**，视频来源严格按 **首选：真实搜索到的查证视频/实拍（`素材/raw/`，登记 `sourceUrl`/`sourceNote`） → 次选：大模型生成电影级视频（`素材/ai-video/`，登记 `realVideoSearchLog`+`prompt`+`fallbackReason`） → 备选：免费可商用素材库（`node tools/broll-fetch/fetch.mjs` → `素材/broll/`，自动写 `manifest.json` 留痕，严禁当案件证据）**；**全片模板/卡片镜头严禁连续 3 个挨着用**（最多连续 2 个），中间必须穿插真实视频转场，模板时长可适当缩短保持紧凑；③ 写 `script.json` 的 `tts_text` 时，**≥ 4 位的数量/金额/统计数字必须保留英文千分位逗号**（如 `3,464 款`、`1,054 款`），**3 位数 + 款/期/型**直接写中文基数词（如 `三百五十四款`，`display_text` 保留阿拉伯数字），年份如 `2022 年` 与编号不加逗号；④ **画面去噪与按需取证**：**严禁在镜头顶部添加 `CHAPTER 01/02/03`、`PROLOGUE`、`EPILOGUE` 等章节胶囊/眉标**；只在核心反直觉铁证、法规/国标/招股书原文条款处按需插入真实原件截图，相邻两张截图必须间隔 **≥ 25–35 秒**；统一用 `assets/lib/EvidenceShot.tsx` 做超近景 2.5D 特写 + **纯荧光黄笔触扫过具体证据行（严禁红框）**，并用 `cue()` 实现说到哪里划到哪里；⑤ **声画逐字咬合**：配音后运行 `node tools/cue-sync/build-cues.mjs` 生成 `src/cueMap.ts`，关键数字/卡片/要点/划重点必须用 `cue()` + `assets/lib/VoiceSync.tsx` 实现「读到哪、哪动起来」；⑥ **口播切句生成字幕时，单条字幕硬控制在 ≤ 20–22 个汉字，全程大字单行不折两行，字号固定 `46px`、底距固定 `24px`**；⑦ **音效本地优先**：SFX 一律先跑 `python3 assets/scripts/sfx-source.py vault` 从本机常驻 CC0 库秒取，缺特殊拟音才联网下载（下载后自动入库）。',
-    '5. **三级子分镜架构、联网白名单与零 `npx` 校验**：① 严格采用「幕 → 母分镜整段配音（`10s–28s`）→ 四类视觉子分镜」架构：用 `cueMap.ts` 的 `splitShotByCues` 按台词停顿气口切分子镜、`scopedCue` 驱动子镜本地词轴，`evidence_video` 用 `PureEvidenceVideo.tsx`（0 数据卡遮挡，`3.5s–7.0s`）、`bridge_data` 用 `LoopingBgVideo.tsx` 低干扰过桥衬底拆数据（`5.5s–14.0s`）、`evidence_doc` 用 `EvidenceShot.tsx`（`>= 8.0s`，相邻间隔 `>= 25s`）、`mechanism_canvas`（`6.0s–14.0s`，最多连续 2 镜），并在 `素材/asset-coverage.json` 按子分镜粒度如实登记 `shotRole` 与 `parentShotId`；② 调用 `research.mjs` / `capture.mjs` / `fetch.mjs` / `tts_doubao_engine.py` / `sfx-source.py`（`search`/`get` 联网子命令，不含离线 `vault`）时首次即显式开网（无需单独跑 `--test-connection`）；③ 类型检查与交付门禁统一执行 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"` 与 `node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`，静帧抽检用 `node tools/qa/sample-stills.mjs`（3D 翻转取 `at + Math.round(dur * 0.7)`），严禁裸跑 `npx tsc` / `npx remotion`。',
+    `2. 读取 \`${briefPath}\`（内含独有观点、72h 热点、学术底座、8 平台标题、${tier.id} 2.0 叙事骨架、\`tierRecommendation\` 证据增补目标与封面生图提示词 \`coverPrompts\`）以及 \`文案/research-dossier.md\` 与 \`文案/locked-evidence.json\`（**立项已固化锁定的种子证据，严禁覆盖丢失**）；请先按 \`tierRecommendation.minAdditionalSources\` 增量运行 \`node tools/paper-research/research.mjs search ... --topic-dir ${shellQuote(topicDir)}\` 补足去重一手材料（脚本会自动置顶保留全部锁定证据并去重追加），再运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取原件高清证据截图与 \`focusBox\` 坐标至 \`素材/evidence/\`；`,
+    '3. 遵循仓库 `AGENTS.md`、`SKILL.md`、`references/narrative-architectures.md` 与 `references/scriptwriter-persona.md`，连续推进口播定稿与豆包配音 → 三级子分镜实现 → 声音设计 → 8 平台交付包与前置 QA → 关键静帧独立终审 → `--deliver --no-open` 归档入成片库（若需要确认大纲或风格，先简明列出关键确认项再继续）。',
+    INVESTIGATION_EXECUTION_BRIEF.trim(),
   ].join('\n');
 }

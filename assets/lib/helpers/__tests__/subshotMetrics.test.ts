@@ -4,6 +4,7 @@ import {
   computeLoopSchedule,
   computeSourceCreditLayout,
   estimateVisualTextWidth,
+  findKeyframeSegment,
 } from '../subshotMetrics';
 
 describe('computeSourceCreditLayout', () => {
@@ -94,5 +95,71 @@ describe('clampHighlightTiming', () => {
 
     const early = clampHighlightTiming({ at: 45, strokeDur: 24, shotDuration: 240, minTailReadFrames: 16 });
     expect(early.at).toBe(45);
+  });
+});
+
+describe('findKeyframeSegment', () => {
+  it('handles single key and out-of-range frames identically to linear clamp', () => {
+    const single = [{ frame: 10, v: 1 }];
+    expect(findKeyframeSegment(single, 0)).toEqual([single[0], single[0]]);
+    expect(findKeyframeSegment(single, 50)).toEqual([single[0], single[0]]);
+
+    const shortKeys = [
+      { frame: 10, v: 1 },
+      { frame: 30, v: 2 },
+      { frame: 60, v: 3 },
+    ];
+    expect(findKeyframeSegment(shortKeys, 5)).toEqual([shortKeys[0], shortKeys[0]]);
+    expect(findKeyframeSegment(shortKeys, 10)).toEqual([shortKeys[0], shortKeys[0]]);
+    expect(findKeyframeSegment(shortKeys, 20)).toEqual([shortKeys[0], shortKeys[1]]);
+    expect(findKeyframeSegment(shortKeys, 30)).toEqual([shortKeys[0], shortKeys[1]]);
+    expect(findKeyframeSegment(shortKeys, 45)).toEqual([shortKeys[1], shortKeys[2]]);
+    expect(findKeyframeSegment(shortKeys, 99)).toEqual([shortKeys[2], shortKeys[2]]);
+  });
+
+  it('binary search path (>8 keys) matches linear scan for every frame', () => {
+    const longKeys = Array.from({ length: 16 }, (_, i) => ({ frame: i * 15, idx: i }));
+    for (let f = -5; f <= 240; f++) {
+      const [a, b] = findKeyframeSegment(longKeys, f);
+      if (f <= longKeys[0].frame) {
+        expect(a.frame).toBe(0);
+        expect(b.frame).toBe(0);
+      } else if (f >= longKeys[longKeys.length - 1].frame) {
+        expect(a.frame).toBe(225);
+        expect(b.frame).toBe(225);
+      } else {
+        expect(f).toBeGreaterThanOrEqual(a.frame);
+        expect(f).toBeLessThanOrEqual(b.frame);
+        expect(b.idx - a.idx).toBe(1);
+      }
+    }
+  });
+
+  it('binary search matches linear scan exactly on >=12 keys with duplicate-frame jump cuts', () => {
+    const keys = [
+      { frame: 0, id: 'k0' },
+      { frame: 20, id: 'k1' },
+      { frame: 40, id: 'k2' },
+      { frame: 60, id: 'k3-before' },
+      { frame: 60, id: 'k4-jump' },
+      { frame: 80, id: 'k5' },
+      { frame: 100, id: 'k6-a' },
+      { frame: 100, id: 'k7-b' },
+      { frame: 100, id: 'k8-c' },
+      { frame: 130, id: 'k9' },
+      { frame: 160, id: 'k10' },
+      { frame: 200, id: 'k11' },
+    ];
+    const linearRef = (f: number) => {
+      if (f <= keys[0].frame) return [keys[0], keys[0]];
+      if (f >= keys[keys.length - 1].frame) return [keys[keys.length - 1], keys[keys.length - 1]];
+      for (let i = 0; i < keys.length - 1; i++) {
+        if (f >= keys[i].frame && f <= keys[i + 1].frame) return [keys[i], keys[i + 1]];
+      }
+      return [keys[0], keys[keys.length - 1]];
+    };
+    for (let f = -5; f <= 210; f++) {
+      expect(findKeyframeSegment(keys, f)).toEqual(linearRef(f));
+    }
   });
 });

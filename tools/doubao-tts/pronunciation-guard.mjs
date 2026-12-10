@@ -316,6 +316,22 @@ export function verifyAndStampEpisodePronunciation(episodeId) {
     }
   }
 
+  // 预编译系统级 masterMap 锚点匹配器，消除双层循环内 O(E×M) 次重复正则编译
+  const masterMatchers = [];
+  for (const [mk, mv] of Object.entries(masterMap)) {
+    if (mk.length < 2) continue;
+    const isAsciiKey = /^[A-Za-z0-9._-]+$/.test(mk);
+    const escapedMk = isAsciiKey ? mk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+    masterMatchers.push({
+      mk,
+      mv,
+      mvCompact: mv.replace(/\s+/g, ''),
+      isAsciiKey,
+      matchRe: isAsciiKey ? new RegExp(`(?<![A-Za-z0-9])${escapedMk}(?![A-Za-z0-9])`, 'i') : null,
+      replaceRe: isAsciiKey ? new RegExp(escapedMk, 'gi') : null,
+    });
+  }
+
   for (const [term, spoken] of Object.entries(epEntries)) {
     if (!fullVo.includes(term)) continue;
     if (masterMap[term] && masterMap[term] !== spoken) {
@@ -332,23 +348,18 @@ export function verifyAndStampEpisodePronunciation(episodeId) {
 
     let subConflict = null;
     const spokenCompact = spoken.replace(/\s+/g, '');
-    for (const [mk, mv] of Object.entries(masterMap)) {
-      if (mk.length < 2 || term === mk) continue;
-      if (spoken.includes(mv) || spokenCompact.includes(mv.replace(/\s+/g, ''))) continue;
-      const isAsciiKey = /^[A-Za-z0-9._-]+$/.test(mk);
-      const escapedMk = mk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const matched = isAsciiKey
-        ? new RegExp(`(?<![A-Za-z0-9])${escapedMk}(?![A-Za-z0-9])`, 'i').test(term)
-        : term.includes(mk);
+    for (const m of masterMatchers) {
+      if (term === m.mk) continue;
+      if (spoken.includes(m.mv) || spokenCompact.includes(m.mvCompact)) continue;
+      const matched = m.matchRe ? m.matchRe.test(term) : term.includes(m.mk);
       if (matched) {
-        subConflict = { mk, mv, isAsciiKey, escapedMk };
+        subConflict = m;
         break;
       }
     }
     if (subConflict) {
-      const replaceRe = subConflict.isAsciiKey ? new RegExp(subConflict.escapedMk, 'gi') : null;
-      const alignedSpoken = replaceRe
-        ? spoken.replace(replaceRe, subConflict.mv)
+      const alignedSpoken = subConflict.replaceRe
+        ? spoken.replace(subConflict.replaceRe, subConflict.mv)
         : spoken.replace(subConflict.mk, subConflict.mv);
       if (alignedSpoken === spoken) {
         // 英文原词在纯中文注音串里无法直接按英文字符 replace：若当期已为完整中文注音，记录冲突告警并提示或保留原读法；
