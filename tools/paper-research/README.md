@@ -16,18 +16,31 @@
 ## 常用命令
 
 ```bash
-# 1. 按选题关键词多源并发检索，并落盘到选题的 文案/ 目录
+# 1. 先不带 --topic-dir 试搜预览（严禁裸传中文长问句；中文 >12 字或含标点/疑问词未传 --en 将以退出码 2 拦截）
+node tools/paper-research/research.mjs search "大语言模型推理加速" --en "LLM inference acceleration"
+
+# 2. 确认 facts_preview 切题后，再带 --topic-dir 增量落盘到选题的 文案/ 目录（重洗未锁定草稿可加 --replace-unlocked）
 node tools/paper-research/research.mjs search "大语言模型推理加速" --en "LLM inference acceleration" --topic-dir "项目输出/<编号>"
 
-# 2. 仅查 4 大纯学术论文接口（OpenAlex + arXiv + Crossref + Semantic Scholar）
+# 3. 仅查 4 大纯学术论文接口（OpenAlex + arXiv + Crossref + Semantic Scholar）
 node tools/paper-research/research.mjs search "Attention Is All You Need" --sources academic --limit 8
 
-# 3. 按 arXiv ID 或链接精准拉取单篇论文
+# 4. 按 arXiv ID 或 DOI 精准拉取单篇论文
 node tools/paper-research/research.mjs arxiv "2401.12345" --topic-dir "项目输出/<编号>"
-
-# 4. 按 DOI 精准拉取 Crossref + OpenAlex 论文详情
 node tools/paper-research/research.mjs doi "10.1038/s41586-021-03819-2" --topic-dir "项目输出/<编号>"
+
+# 5. 登记核实过的非学术一手网页（企业公告 / 行业研报 / 国标等）并同步刷新 md 与 source-ledger.md
+node tools/paper-research/research.mjs add-fact --topic-dir "项目输出/<编号>" --url "https://example.org/report" --title "报告标题" --publisher "发布机构" --year "2026" --quote "原文关键摘录与数值"
+
+# 6. 冻结已核实的核心证据为 locked: true 并写入 文案/locked-evidence.json（补齐手动立项种子快照）
+node tools/paper-research/research.mjs lock --topic-dir "项目输出/<编号>" --ids F01,F02,F03
 ```
+
+## 硬防呆退出码
+
+- `2`：`QUERY_REJECTED`（裸传中文长句/问句且未传 `--en`，发请求前拦截）或结果为空。
+- `3`：`RELEVANCE_ZERO`（远端有返回但相关性门禁 0 命中，零降级拒写磁盘，防止跑偏文献污染 `research-dossier.json`）。
+- `78`：`SANDBOX_NETWORK_BLOCKED`（离线沙盒 DNS 拦截，请显式开启联网权限后重试）。
 
 ## 落盘产物（写入 `项目输出/<编号>/文案/`）
 

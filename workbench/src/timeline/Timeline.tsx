@@ -10,12 +10,19 @@ import { snapToLane, trackForTiming, TRACK_KINDS, TRACK_LABELS } from "../track-
 
 const HEADER_W = 140;
 
-/** 播放头竖线：唯一订阅 playhead 的时间轨组件——播放中每帧只动它 */
+/** 播放头竖线：纯 GPU translate3d 位移，避免每帧修改 left 触发回流 */
 const PlayheadLine: React.FC = () => {
   const playhead = useStore((s) => s.playhead);
   const ppf = useStore((s) => s.pxPerFrame);
   return (
-    <div className="playhead" style={{ left: HEADER_W + playhead * ppf }}>
+    <div
+      className="playhead"
+      style={{
+        left: 0,
+        transform: `translate3d(${HEADER_W + playhead * ppf}px, 0, 0)`,
+        willChange: "transform",
+      }}
+    >
       <div className="playhead-cap" />
     </div>
   );
@@ -40,6 +47,7 @@ export const Timeline: React.FC = () => {
 
   const [dropLane, setDropLane] = useState<{ id: string; allowed: boolean } | null>(null);
   const [scrollerW, setScrollerW] = useState(1200);
+  const scrollerWRef = useRef(1200);
   const duration = projectDuration(project);
   const laneRefs = useRef(new Map<string, HTMLDivElement>());
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -47,24 +55,29 @@ export const Timeline: React.FC = () => {
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    const sync = () => setScrollerW(el.clientWidth || 1200);
+    const sync = () => {
+      const w = el.clientWidth || 1200;
+      scrollerWRef.current = w;
+      setScrollerW(w);
+    };
     sync();
     const ro = new ResizeObserver(sync);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // 预览播放时时间轴每帧连续跟随播放头（0:00 从最左启动，过中线后连续平滑滚动，不触发组件重渲染）
+  // FCP 式边缘翻页跟随：播放期复用 ResizeObserver 缓存宽度，仅播放头越过视口右侧 88% 或左侧 0% 时一次性翻页，消除每帧 Layout Thrashing
   useEffect(() => {
     return useStore.subscribe((state, prev) => {
       if (!state.playing || state.playhead === prev.playhead) return;
       const scroller = scrollerRef.current;
       if (!scroller) return;
-      const viewW = Math.max(100, scroller.clientWidth - HEADER_W);
+      const viewW = Math.max(100, scrollerWRef.current - HEADER_W);
       const x = state.playhead * state.pxPerFrame;
-      const targetScroll = Math.max(0, x - viewW * 0.5);
-      if (Math.abs(scroller.scrollLeft - targetScroll) >= 1) {
-        scroller.scrollLeft = targetScroll;
+      const curScroll = scroller.scrollLeft;
+      const relX = x - curScroll;
+      if (relX > viewW * 0.88 || relX < 0) {
+        scroller.scrollLeft = Math.max(0, x - viewW * 0.15);
       }
     });
   }, []);

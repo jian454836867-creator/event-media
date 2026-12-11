@@ -167,7 +167,7 @@ export function inspectEpisodeStatus(topicDir) {
   const relTopic = path.relative(process.cwd(), absTopic) || absTopic;
   let nextAction = '已完成归档，可在工作台 http://localhost:5198「成片库」审看定稿并导出渲染。';
   if (!dossier) {
-    nextAction = `node tools/paper-research/research.mjs search "<选题>" --topic-dir "${relTopic}"`;
+    nextAction = `node tools/paper-research/research.mjs search "<核心短词>" --en "<English academic terms>" --topic-dir "${relTopic}"`;
   } else if (!evidenceManifest) {
     nextAction = `node tools/evidence-capture/capture.mjs "${relTopic}"`;
   } else if (!script || !audioQa) {

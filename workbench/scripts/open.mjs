@@ -171,6 +171,23 @@ if (await alive()) {
   log(`dev server 就绪：${url}`);
 }
 
+// —— 4.5 后台非阻塞预热内置 SSD 预览代理（不阻塞工作台打开，未就绪文件透明回退原画）——
+if (proj && !(delivering && flag("no-open"))) {
+  try {
+    const proxyScript = join(wb, "scripts", "gen-preview-proxies.mjs");
+    if (existsSync(proxyScript)) {
+      spawn(process.execPath, [proxyScript, proj], {
+        cwd: wb,
+        detached: true,
+        stdio: "ignore",
+        env: toolEnv,
+      }).unref();
+    }
+  } catch {
+    /* best-effort background warmup */
+  }
+}
+
 // —— 5. 打开浏览器（交付模式等用户点击「导入成片」）——
 const openUrl = url + (delivering || flag("no-import") ? "" : "?import=project");
 if (!flag("no-open")) {

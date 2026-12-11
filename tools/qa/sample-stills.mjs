@@ -19,6 +19,7 @@ import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { isJunkFile, purgeJunkFiles } from '../shared/fs-clean.mjs';
 import { getLatestSrcMtimeMs } from './archive-gate.mjs';
+import { buildHfLayoutReport, parseHfAuditBrowserLog } from './hf-layout-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
@@ -153,7 +154,10 @@ export function isBuildCacheReusable(buildDir, projDir, srcDir, publicDir) {
   }
 }
 
-export async function renderEpisodeQaStills(topicDir, { compositionId = 'Main', targets = null, concurrency = 3 } = {}) {
+export async function renderEpisodeQaStills(
+  topicDir,
+  { compositionId = 'Main', targets = null, concurrency = 3, hfAudit = true } = {},
+) {
   const absTopic = path.resolve(topicDir);
   const projDir = path.join(absTopic, '工程');
   const srcDir = path.join(projDir, 'src');
@@ -214,22 +218,54 @@ export async function renderEpisodeQaStills(topicDir, { compositionId = 'Main', 
 
   let browser = null;
   let rendered = [];
+  const frameAudits = [];
+  const prevCwd = process.cwd();
   try {
+    // 切换至 workbench 根目录以复用 workbench/node_modules/.remotion 本地浏览器缓存，纯离线运行
+    process.chdir(WORKBENCH_ROOT);
     browser = await openBrowser('chrome', { chromiumOptions: { gl: 'angle' } });
-    const comp = await selectComposition({ serveUrl, id: compositionId, puppeteerInstance: browser });
+    const auditInputProps = hfAudit ? { __hfAudit: true } : {};
+    const comp = await selectComposition({
+      serveUrl,
+      id: compositionId,
+      inputProps: auditInputProps,
+      puppeteerInstance: browser,
+    });
     rendered = await mapWithConcurrency(finalTargets, concurrency, async (t) => {
       const f = Math.min(comp.durationInFrames - 1, Math.max(0, Math.round(t.frame)));
-      const output = path.join(outDir, t.name);
+      const output = t.auditOnly ? null : path.join(outDir, t.name);
+      let latestPayload = null;
       await renderStill({
         composition: comp,
         serveUrl,
         output,
         frame: f,
+        inputProps: auditInputProps,
         puppeteerInstance: browser,
+        ...(hfAudit
+          ? {
+              onBrowserLog: (log) => {
+                const parsed = parseHfAuditBrowserLog(log);
+                if (parsed) latestPayload = parsed;
+              },
+            }
+          : {}),
       });
-      return { name: t.name, frame: f, output };
+      if (hfAudit) {
+        frameAudits.push({
+          label: String(t.name || `f${f}`).replace(/\.png$/i, ''),
+          frame: f,
+          payload: latestPayload,
+        });
+      }
+      return { name: t.name, frame: f, output, audited: Boolean(latestPayload) };
     });
   } finally {
+    try {
+      process.chdir(prevCwd);
+    } catch {
+      /* ignore */
+    }
     if (browser) {
       try { await browser.close({ silent: true }); } catch { /* ignore */ }
     }
@@ -241,7 +277,15 @@ export async function renderEpisodeQaStills(topicDir, { compositionId = 'Main', 
     }
     purgeJunkFiles(outDir);
   }
-  return { ok: true, reusedBuild: canReuseBuild, count: rendered.length, outDir, rendered };
+  const hfLayoutReport = hfAudit ? buildHfLayoutReport({ srcDir, frameAudits }) : null;
+  return {
+    ok: hfLayoutReport ? hfLayoutReport.ok : true,
+    reusedBuild: canReuseBuild,
+    count: rendered.length,
+    outDir,
+    rendered,
+    hfLayoutReport,
+  };
 }
 
 /** 解析 --frames 参数（支持 "120,360" 或 "S01_mid:120,S02_mid:360"） */

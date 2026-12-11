@@ -1,12 +1,23 @@
-import { staticFile } from 'remotion';
+import { getRemotionEnvironment, staticFile } from 'remotion';
 
 const ALREADY_RESOLVED_RE = /^(?:https?:|data:|blob:|file:|\/)/i;
+const PROXYABLE_EXT_RE = /\.(?:mp4|mov|webm|png|jpe?g|webp)$/i;
+// 音频文件体积小且需保持波形采样精度，严禁走视觉降采样代理
+const SKIP_PROXY_DIR_RE = /^(?:audio|narration|sfx|bgmlib)\//i;
+
+declare global {
+  interface Window {
+    __WB_PREVIEW_QUALITY__?: 'smooth' | 'fast' | 'full';
+    __WB_PREVIEW_PLAYING__?: boolean;
+  }
+}
 
 /**
- * 幂等资源路径解析：
- * - 已含 `/public/`、`http://`、`https://`、`data:`、`blob:`、`file:` 或以 `/` 开头（已被 `staticFile()` 处理过）的路径原样返回；
- * - 裸相对路径（如 `evidence/F01.png` 或 `./broll/clip.mp4`）规范化后调用 `staticFile()`。
- * 避免上游传 `staticFile(...)` 而下游组件又调一次 `staticFile(...)` 导致双斜杠或 404。
+ * 幂等资源路径解析（带工作台实时预览代理双轨物理隔离）：
+ * - 已含 `/public/`、`http://`、`https://`、`data:`、`blob:`、`file:` 或以 `/` 开头的路径原样返回；
+ * - 严格三锁隔离：仅当 `isRendering === false` + 浏览器环境 + `quality` 为 `smooth` 或 `fast` + 视觉重资产时，
+ *   路由至本地 Vite `/__wb_proxy__/` 流（代理未就绪时透明回退原文件）；
+ * - 正式成片渲染（`isRendering === true`）、`verify-episode` 静帧 QA、工作台「原画」档与全部音频资产 100% 返回原始 `staticFile(...)`。
  */
 export function resolveAssetSrc(src: string): string {
   const trimmed = src.trim();
@@ -15,5 +26,24 @@ export function resolveAssetSrc(src: string): string {
     return trimmed;
   }
   const normalized = trimmed.replace(/^\.\/+/, '');
+
+  let isRendering = true;
+  try {
+    isRendering = getRemotionEnvironment().isRendering;
+  } catch {
+    isRendering = true;
+  }
+
+  if (
+    !isRendering &&
+    typeof window !== 'undefined' &&
+    (window.__WB_PREVIEW_QUALITY__ === 'smooth' || window.__WB_PREVIEW_QUALITY__ === 'fast') &&
+    PROXYABLE_EXT_RE.test(normalized) &&
+    !SKIP_PROXY_DIR_RE.test(normalized)
+  ) {
+    const encoded = normalized.split('/').map(encodeURIComponent).join('/');
+    return `/__wb_proxy__/${encoded}`;
+  }
+
   return staticFile(normalized);
 }

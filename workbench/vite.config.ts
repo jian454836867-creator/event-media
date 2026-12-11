@@ -7,6 +7,7 @@ import { filmLibraryPlugin, type ProjectRuntime } from "./film-library-plugin.ts
 import { exportLibraryPlugin } from "./export-library-plugin.ts";
 import { coverStudioPlugin } from "./cover-studio-plugin.ts";
 import { topicRadarPlugin } from "./topic-radar-plugin.ts";
+import { previewProxyPlugin } from "./preview-proxy-plugin.ts";
 
 // @proj = 外部成片工程源码（本机经 workbench/proj 符号链接接入，不进库；scripts/open.mjs 负责链接）。
 // 未链接时自动落到 proj-stub 降级实现：工程可构建可运行，素材 tab 显示接入提示。
@@ -23,7 +24,7 @@ const runtimes = (globalThis as typeof globalThis & {
 const runtime: ProjectRuntime = runtimes.get(root) ?? { switching: false, rendering: () => false };
 runtimes.set(root, runtime);
 export default defineConfig({
-  plugins: [react(), exportLibraryPlugin(root, runtime), filmLibraryPlugin(root, runtime), coverStudioPlugin(root), topicRadarPlugin(root)],
+  plugins: [react(), previewProxyPlugin(root), exportLibraryPlugin(root, runtime), filmLibraryPlugin(root, runtime), coverStudioPlugin(root), topicRadarPlugin(root)],
   // 5198：与 video-talkcraft 的工作台（5199）错开，两边可同时开
   server: {
     host: process.env.WORKBENCH_HOST || "127.0.0.1",
@@ -34,7 +35,11 @@ export default defineConfig({
   },
   resolve: {
     preserveSymlinks: true,
-    alias: { "@proj": path.join(root, proj), "@demos": path.join(root, "demosrc") },
+    alias: {
+      "@proj": path.join(root, proj),
+      "@demos": path.join(root, "demosrc"),
+      "@lib": path.join(root, "libsrc"),
+    },
   },
   build: {
     rollupOptions: {

@@ -1,6 +1,6 @@
 // origin: template/src/aifl/live/PageCam.tsx（模板片同源组件）
 import { useMemo } from 'react';
-import { AbsoluteFill, Img, interpolate, useCurrentFrame, Easing } from 'remotion';
+import { AbsoluteFill, Easing, Img, getRemotionEnvironment, interpolate, useCurrentFrame } from 'remotion';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 import { findKeyframeSegment } from './helpers/subshotMetrics';
 
@@ -93,6 +93,18 @@ export const PageCam: React.FC<{
   const rotZ = lerp(a.rotZ ?? 0, b.rotZ ?? 0, t);
   const persp = lerp(a.persp ?? 1400, b.persp ?? 1400, t);
 
+  let useGpuPreview = false;
+  try {
+    const isRendering = getRemotionEnvironment().isRendering;
+    const wbQuality =
+      typeof window !== 'undefined'
+        ? (window as Window & { __WB_PREVIEW_QUALITY__?: string }).__WB_PREVIEW_QUALITY__
+        : undefined;
+    useGpuPreview = !isRendering && typeof window !== 'undefined' && wbQuality !== 'full';
+  } catch {
+    useGpuPreview = false;
+  }
+
   return (
     <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#faf7f2' }}>
       <div
@@ -102,40 +114,39 @@ export const PageCam: React.FC<{
           perspectiveOrigin: '960px 540px',
         }}
       >
-        {/* LAYOUT-SCALE zoom: instead of scale(zoom) in the transform chain (which
-            makes Chromium rasterize the 3D-composited layer at 1920-wide LAYOUT
-            size and then GPU-upscale by zoom — everything inside gets downsampled
-            before magnification, hence blurry text), we apply the magnification as
-            the CSS `zoom` property. `zoom` enlarges the layout box itself, so the
-            page + card textures rasterize at the ENLARGED device size and sample
-            down from their hi-res sources → sharp glyph edges under perspective.
-
-            Coordinate math: `zoom` scales this element's local coordinate space by
-            `zoom`, so a page point (cx,cy) renders at (cx*zoom, cy*zoom) device px
-            from the box origin, and a `translate(Tx px)` renders as Tx*zoom device
-            px. To land the focal point (cx,cy) at viewport centre (960,540):
-              cx*zoom + Tx*zoom = 960  ⟹  Tx = 960/zoom - cx  (likewise Ty).
-            Rotations pivot about transform-origin (cx,cy) = the focal point, so
-            they leave its screen position unchanged. With rot=0 this reduces to
-            translate(960/zoom - cx, 540/zoom - cy) under zoom — identical framing
-            to the old scale-based transform, just rasterized at layout scale. */}
+        {/* 导出态与原画档保留 CSS zoom 布局级光栅化以保 4K 字缘锐度；
+            工作台「流畅/极速」实时预览态改用数学等价的纯 GPU translate3d + scale 合成层：
+            当 transformOrigin 为 (cx, cy) 时，焦点缩放后原地不动，平移量精确为 (960 - cx, 540 - cy)。 */}
         <div
-          style={{
-            position: 'absolute', width: 1920, height: pageH,
-            zoom,
-            transform: `translate(${960 / zoom - cx}px, ${540 / zoom - cy}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
-            transformOrigin: `${cx}px ${cy}px`,
-            transformStyle: 'preserve-3d',
-          }}
+          style={
+            useGpuPreview
+              ? {
+                  position: 'absolute',
+                  width: 1920,
+                  height: pageH,
+                  transform: `translate3d(${960 - cx}px, ${540 - cy}px, 0) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg) scale(${zoom})`,
+                  transformOrigin: `${cx}px ${cy}px`,
+                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                }
+              : {
+                  position: 'absolute',
+                  width: 1920,
+                  height: pageH,
+                  zoom,
+                  transform: `translate(${960 / zoom - cx}px, ${540 / zoom - cy}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`,
+                  transformOrigin: `${cx}px ${cy}px`,
+                  transformStyle: 'preserve-3d',
+                }
+          }
         >
           <Img src={resolvedSrc} style={{ position: 'absolute', width: 1920, height: pageH, filter: filterCss }} />
           {children}
         </div>
       </div>
 
-      {/* Depth-of-field approximation: a top-band gradient blur (far part of a
-          tilted page reads soft). Screen-space, over the page. */}
-      {dof ? (
+      {/* Depth-of-field approximation: 仅导出态/原画档启用，预览态跳过全屏 backdropFilter 省去二次高斯卷积 */}
+      {dof && !useGpuPreview ? (
         <div
           style={{
             position: 'absolute',

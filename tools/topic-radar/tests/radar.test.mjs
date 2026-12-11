@@ -40,7 +40,7 @@ import {
 import { checkOpeningBlacklist } from '../../shared/investigation-rules.mjs';
 import { syncAgyBridge } from '../sync-bridge.mjs';
 import { buildAgyCliArgs, getPublicBridgeStatus } from '../agy-bridge.mjs';
-import { buildDiscoverAgentPrompt, buildKeywordAgentPrompt, buildPromoteResumePrompt, shellQuote } from '../agent-prompts.mjs';
+import { buildDiscoverAgentPrompt, buildKeywordAgentPrompt, buildManualTopicAgentPrompt, buildPromoteResumePrompt, shellQuote } from '../agent-prompts.mjs';
 
 function makeValidCandidate(overrides = {}) {
   const nowIso = new Date().toISOString();
@@ -326,10 +326,21 @@ test('8. 一键立项落盘（选题.json / research-dossier / topic-brief / com
     assert.equal(brief.compliance.requiresBrandDisclaimer, true);
     assert.ok(brief.platformTitles.toutiao, 'topic-brief 应包含 toutiao 平台标题');
 
-    // 手动快速新建测试
+    // 手动快速新建测试（对齐 CLI 路线：不预设时长档位，先调查再由证据密度推荐并等用户拍板）
     const manual = createManualTopic({ title: '手动快速新建选题验证', wbRoot });
     assert.equal(manual.ok, true);
     assert.equal(manual.topic.title, '手动快速新建选题验证');
+    assert.equal(manual.meta.durationTier, undefined);
+    const manualMeta = JSON.parse(readFileSync(join(manual.topic.dir, '选题.json'), 'utf8'));
+    assert.equal(manualMeta.durationTier, undefined);
+    const manualPrompt = buildManualTopicAgentPrompt({
+      topicId: manual.topic.id,
+      title: manual.topic.title,
+      topicDir: manual.topic.dir,
+    });
+    assert.match(manualPrompt, /不预设时长档位/);
+    assert.match(manualPrompt, /必须暂停确认/);
+    assert.doesNotMatch(manualPrompt, /当前已锁定目标时长架构/);
 
     // API 配置保存与脱敏返回测试
     const saved = saveLocalApiConfig(

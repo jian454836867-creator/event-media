@@ -557,7 +557,6 @@ export const TopicRadarModal: React.FC = () => {
         state: RadarState;
       }>("manual-create", {
         title: clean,
-        durationTier,
       });
       setState(res.state);
       setManualTitle("");
@@ -1092,19 +1091,17 @@ export const TopicRadarModal: React.FC = () => {
                           >
                             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5, flexWrap: "wrap" }}>
                               <span style={{ fontSize: 11, fontFamily: "monospace", color: palette.muted }}>{tp.id}</span>
-                              {tp.durationTier && (
-                                <span
-                                  style={{
-                                    fontSize: 10,
-                                    padding: "1px 6px",
-                                    borderRadius: 999,
-                                    background: palette.chipBg,
-                                    color: palette.text,
-                                  }}
-                                >
-                                  {tp.durationTier}
-                                </span>
-                              )}
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  padding: "1px 6px",
+                                  borderRadius: 999,
+                                  background: palette.chipBg,
+                                  color: tp.durationTier ? palette.text : palette.muted,
+                                }}
+                              >
+                                {tp.durationTier || "待调研定档"}
+                              </span>
                               {statusMeta && (
                                 <span
                                   style={{
@@ -1184,11 +1181,17 @@ export const TopicRadarModal: React.FC = () => {
                               <span style={{ fontFamily: "monospace", fontSize: 12, color: palette.accent, fontWeight: 600 }}>
                                 {selectedHistoryTopic.id}
                               </span>
-                              {selectedHistoryTopic.durationTier && (
-                                <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: palette.chipBg }}>
-                                  {selectedHistoryTopic.durationTier}
-                                </span>
-                              )}
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  padding: "2px 8px",
+                                  borderRadius: 999,
+                                  background: palette.chipBg,
+                                  color: selectedHistoryTopic.durationTier ? palette.text : palette.muted,
+                                }}
+                              >
+                                {selectedHistoryTopic.durationTier || "待调研定档"}
+                              </span>
                               {selectedHistoryTopic.trackName && (
                                 <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: palette.chipBg }}>
                                   {selectedHistoryTopic.trackName}

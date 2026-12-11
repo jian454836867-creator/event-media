@@ -172,20 +172,18 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
   }
   if (route === '/manual-create') {
     const title = typeof body.title === 'string' ? body.title : '';
-    const durationTier = typeof body.durationTier === 'string' ? body.durationTier : 'T2';
-    const result = createManualTopic({ title, durationTier, wbRoot: root });
+    const result = createManualTopic({ title, wbRoot: root });
     let conversationId = '';
     try {
       const prompt = buildManualTopicAgentPrompt({
         topicId: result.topic.id,
         title: result.topic.title,
         topicDir: safeRealPath(result.topic.dir),
-        durationTier,
       });
       const conv = await createAgentConversation({
         title: `${result.topic.id} · ${result.topic.title}`,
         prompt,
-        tags: ['topic-radar', result.topic.id, durationTier],
+        tags: ['topic-radar', result.topic.id],
         model: 'pro',
       });
       conversationId = conv.conversationId || '';
@@ -223,15 +221,17 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
     const metaPath = join(topic.dir, '选题.json');
     const meta = readJson(metaPath) || {};
     const briefPath = join(topic.dir, '文案', 'topic-brief.json');
-    const durationTier = meta.durationTier || 'T2';
+    const hasBrief = existsSync(briefPath);
+    const briefDoc = hasBrief ? readJson(briefPath) : null;
+    const durationTier = meta.durationTier || briefDoc?.durationTier || '';
     const realTopicDir = safeRealPath(topic.dir);
     const realBriefPath = safeRealPath(briefPath);
-    const prompt = existsSync(briefPath)
+    const prompt = hasBrief
       ? buildPromoteResumePrompt({
           topicId: topic.id,
           title: topic.title,
           topicDir: realTopicDir,
-          durationTier,
+          durationTier: durationTier || 'T2',
           briefPath: realBriefPath,
         })
       : buildManualTopicAgentPrompt({
@@ -241,17 +241,18 @@ export async function dispatch({ route, root, body = {}, query = {} }) {
           durationTier,
         });
 
+    const tags = ['topic-radar', topic.id, ...(durationTier ? [durationTier] : [])];
     const created = await createAgentConversation({
       title: `${topic.id} · ${topic.title}`,
       prompt,
-      tags: ['topic-radar', topic.id, durationTier],
+      tags,
       model: 'pro',
     });
     const startedAt = new Date().toISOString();
     if (created.conversationId) {
       await renameAgentConversation(created.conversationId, {
         title: `${topic.id} · ${topic.title}`,
-        tags: ['topic-radar', topic.id, durationTier],
+        tags,
         pinned: true,
       });
       writeJson(metaPath, { ...meta, conversationId: created.conversationId, status: 'in_production', startedAt });

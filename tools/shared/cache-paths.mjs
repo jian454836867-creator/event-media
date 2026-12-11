@@ -6,7 +6,7 @@
  * - 本地临时/构建缓存（渲染临时目录、零依赖 TS 检查、科研/素材下载缓存）落在 ~/.cache/event-media-v3。
  * - 选题与成片输出固定位于 <repo>/项目输出。
  */
-import { accessSync, constants, mkdirSync } from "node:fs";
+import { accessSync, constants, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -53,4 +53,42 @@ export function ensureHotDir(...segments) {
 /** 解析选题输出根目录：唯一口径固定为内置盘 <repo>/项目输出 */
 export function resolveTopicsOutputRoot(wbRoot) {
   return resolve(wbRoot, "..", "项目输出");
+}
+
+/** 规范化 projectKey，避免路径穿越 */
+export function sanitizeProjectKey(rawKey) {
+  const cleaned = String(rawKey || "default")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || "default";
+}
+
+/** 返回并确保工作台实时预览代理缓存目录（~/.cache/event-media-v3/preview-proxy/<projectKey>） */
+export function getPreviewProxyDir(projectKey) {
+  return ensureHotDir("preview-proxy", sanitizeProjectKey(projectKey));
+}
+
+/** 清理超过 maxAgeDays 天未修改的旧预览代理目录，防止内置 SSD 膨胀 */
+export function pruneStaleProxyDirs(maxAgeDays = 14) {
+  const root = ensureHotDir("preview-proxy");
+  const cutoffMs = Date.now() - Math.max(1, maxAgeDays) * 86400_000;
+  let removed = 0;
+  try {
+    for (const ent of readdirSync(root, { withFileTypes: true })) {
+      if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
+      const full = join(root, ent.name);
+      try {
+        if (statSync(full).mtimeMs < cutoffMs) {
+          rmSync(full, { recursive: true, force: true });
+          removed += 1;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return removed;
 }

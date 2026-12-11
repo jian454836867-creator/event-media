@@ -99,6 +99,8 @@ function atomicWriteText(target, text) {
   }
 }
 
+export const DEFAULT_OUTRO_HOLD_SEC = 2.0;
+
 export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(episodeDir, 'cache'), options = {}) {
   if (!Number.isFinite(fps) || fps < 1 || fps > 120) throw new Error('fps 必须在 1 至 120 之间');
   const srcDir = path.join(filmDir, 'src');
@@ -203,6 +205,15 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
     );
   }
 
+  // 在校验完母分镜语音时长后，为末镜追加片尾呼吸留白（默认 2.0s），防止最后一个字刚落音就突然黑屏截断
+  const rawOutroHold = options.outroHoldSec !== undefined ? Number(options.outroHoldSec) : DEFAULT_OUTRO_HOLD_SEC;
+  const outroHoldSec = Number.isFinite(rawOutroHold) ? Math.max(0, Math.min(5.0, rawOutroHold)) : DEFAULT_OUTRO_HOLD_SEC;
+  const outroHoldFrames = Math.round(outroHoldSec * fps);
+  if (shots.length > 0 && outroHoldFrames > 0) {
+    shots[shots.length - 1].duration += outroHoldFrames;
+    cursor += outroHoldFrames;
+  }
+
   const assetDir = path.join(filmDir, 'public', 'narration');
   mkdirSync(assetDir, { recursive: true });
   const activeNames = new Set();
@@ -224,6 +235,7 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
   const plan = {
     fps,
     total: cursor,
+    outroHoldSec,
     ...(report.voiceId ? { voiceId: report.voiceId } : {}),
     ...(report.speedPct !== undefined ? { speedPct: report.speedPct } : {}),
     shots,
@@ -281,19 +293,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const argv = process.argv.slice(2);
     const allowEstimatedAlignment = argv.includes('--allow-estimated-alignment');
     const allowOver28s = argv.includes('--allow-over-28s');
-    const positional = argv.filter((a) => !a.startsWith('--'));
+    let outroHoldSec = DEFAULT_OUTRO_HOLD_SEC;
+    const positional = [];
+    for (let i = 0; i < argv.length; i += 1) {
+      if (argv[i] === '--outro-hold-sec' && argv[i + 1] !== undefined) {
+        outroHoldSec = Number(argv[++i]);
+      } else if (!argv[i].startsWith('--')) {
+        positional.push(argv[i]);
+      }
+    }
     const [episode, film, fps = '30', cache] = positional;
     if (!episode || !film) {
-      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [fps] [合成缓存] [--allow-estimated-alignment] [--allow-over-28s]');
+      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [fps] [合成缓存] [--allow-estimated-alignment] [--allow-over-28s] [--outro-hold-sec 2.0]');
     }
     const plan = prepareNarration(
       path.resolve(episode),
       path.resolve(film),
       Number(fps),
       cache && path.resolve(cache),
-      { allowEstimatedAlignment, allowOver28s },
+      { allowEstimatedAlignment, allowOver28s, outroHoldSec },
     );
-    console.log(JSON.stringify({ fps: plan.fps, total: plan.total, shots: plan.shots.length,
+    console.log(JSON.stringify({ fps: plan.fps, total: plan.total, outroHoldSec: plan.outroHoldSec, shots: plan.shots.length,
       captions: plan.captions.length, estimated: plan.estimated }));
   } catch (error) {
     console.error(error.message);

@@ -80,52 +80,54 @@ DEFAULT_BASE_URL = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech"
 DEFAULT_MODEL = "doubao-seed-tts-3.0"
 DEFAULT_VOICE_ID = "multi_male_youyoujunzi_v3_uranus_bigtts"
 DEFAULT_SPEED_PCT = 12  # V3 episode narration default speed (1.12x)
+DEFAULT_SEGMENT_GAP_S = 0.5  # 段间呼吸停顿统一 0.5s（非开场段）
 SEG_TARGET_LUFS = -16.0
 SEG_SAMPLE_CEILING_DBFS = -4.0  # Guards 24k->48k inter-sample overshoot to stay <= -1.3 dBTP
 FULL_TARGET_LUFS = -14.0
 FULL_TP_TARGET_DBTP = -1.6
+MAX_PER_SHOT_SPEED_DELTA = 4  # 单段语速相对全片基准最大允许微调 ±4%，杜绝忽快忽慢
 
 EXPRESSIVE_BASE_INSTRUCTIONS = [
-    "像一位面对镜头娓娓道来的深度调查与科普创作者，不端播音腔，保留自然真人呼吸气口、思考停顿与克制的叙事张力",
-    "关键数字、时间节点与转折连词自然落重音，英文缩写与学术专有名词发音自然准确，整体音色音量稳定统一",
+    "全片保持一贯平稳的语速、音高基线与音量能量，严禁段间忽快忽慢、忽高忽低或戏剧化大起大落",
+    "像一位面对镜头娓娓道来的深度调查与科普创作者，不端播音腔，自然吐字、克制沉稳，关键数字与转折词自然轻落重音，英文缩写与专有名词发音准确清晰",
 ]
 
 ROLE_PRESETS = {
     "hook": {
         "gap_before_s": 0.0,
-        "instructions": ["开场直接切入现场动作与反直觉悬念，略微贴近话筒，重音压在核心冲突与代价数字上"],
+        "instructions": ["开场直接切入核心事实与悬念，保持与全片一致的平稳语速和音高基线"],
     },
     "setup": {
-        "gap_before_s": 1.0,
-        "instructions": ["平静清晰地交代背景与赌注，语速稳健，带出山雨欲来的暗流"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["平静清晰地交代背景与事实，保持平稳语速与均匀音量"],
     },
     "turn": {
-        "gap_before_s": 1.0,
-        "instructions": ["转折处语气明显沉下来，在『但是』『直到』等反转点留出微顿挫，强化意外感"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["转折处语气克制沉稳，在反转关键词处轻微落重音，不刻意压低嗓音或拖慢语速"],
     },
     "tension": {
-        "gap_before_s": 1.0,
-        "instructions": ["语气收紧克制，层层递进施压，在数据对撞与困境恶化处加重叙事张力"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["条理清晰地推进事实与数据对撞，保持冷静克制的叙事力度，音量与语速维持稳态"],
     },
     "causal_step": {
-        "gap_before_s": 1.0,
-        "instructions": ["像拆解精密仪器一样条理分明、环环相扣，关键机制词稍放慢咬准"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["条理分明地拆解因果链条，关键机制词吐字清晰，保持与前后段一致的语速节奏"],
     },
     "explain": {
-        "gap_before_s": 1.0,
-        "instructions": ["自然流畅地拆解核心原理，比喻处语气松弛生动，术语和数字清晰笃定"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["自然流畅地拆解核心原理，比喻自然平实，术语与数字清晰笃定"],
     },
     "climax": {
-        "gap_before_s": 1.0,
-        "instructions": ["高潮揭晓处沉稳有力，语速略微放慢，情感饱满克制，句句砸实"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["核心结论揭晓处沉稳有力、句句清晰，保持平稳语速与一致的音量基线"],
     },
     "payoff": {
-        "gap_before_s": 1.0,
-        "instructions": ["收束升维金句，呼应开场意象，语调沉静笃定，句尾留出思考余韵"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["收束核心判断，语调沉静笃定、平稳收口，不突然拔高或急停"],
     },
     "bookend": {
-        "gap_before_s": 1.0,
-        "instructions": ["首尾呼应的终章定格，克制而有穿透力，句尾自然收束留白"],
+        "gap_before_s": DEFAULT_SEGMENT_GAP_S,
+        "instructions": ["终章平实收尾，克制而有余韵，句尾自然舒缓落音"],
     },
 }
 
@@ -1726,7 +1728,12 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
 
         spoken_text = prep["spoken_text"]
         voice_dir = str(seg.get("voice_direction") or "").strip()
-        speed_pct = int(seg["speed_pct"]) if seg.get("speed_pct") is not None else int(args.speed_pct)
+        raw_speed_pct = int(seg["speed_pct"]) if seg.get("speed_pct") is not None else int(args.speed_pct)
+        # 将单段语速夹紧在全片基准 ±4% 以内，防止个别段落脚本覆盖导致全片忽快忽慢
+        speed_pct = max(
+            int(args.speed_pct) - MAX_PER_SHOT_SPEED_DELTA,
+            min(int(args.speed_pct) + MAX_PER_SHOT_SPEED_DELTA, raw_speed_pct),
+        )
 
         instructions = list(EXPRESSIVE_BASE_INSTRUCTIONS) + list(preset["instructions"])
         if voice_dir:
@@ -1827,8 +1834,16 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
                 sample_rate=DEFAULT_SR,
             )
 
+        is_last_seg = spec["idx"] == len(prepared_specs) - 1
         norm_pcm, before_lufs, after_lufs, after_tp = normalize_segment_pcm(pcm_raw, target_lufs=SEG_TARGET_LUFS, sr=DEFAULT_SR)
-        norm_pcm = apply_natural_edge_envelope(norm_pcm, sr=DEFAULT_SR, fade_in_ms=15.0, fade_out_ms=55.0, tail_pad_ms=90.0)
+        # 末段使用更舒缓的尾音淡出与尾垫（90ms 淡出 + 220ms 自然余韵），防止结尾尾字被硬切
+        norm_pcm = apply_natural_edge_envelope(
+            norm_pcm,
+            sr=DEFAULT_SR,
+            fade_in_ms=15.0,
+            fade_out_ms=90.0 if is_last_seg else 55.0,
+            tail_pad_ms=220.0 if is_last_seg else 90.0,
+        )
         seg_dur_s = len(norm_pcm) / 2.0 / float(DEFAULT_SR)
         write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
 
@@ -1839,6 +1854,18 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             wav_48k_lufs = after_lufs
         if not math.isfinite(wav_48k_tp):
             wav_48k_tp = after_tp
+        # 二次静态响度精修：若 48kHz 交付响度偏离目标超过 0.35 LU，在不越过 -1.25 dBTP 前提下补齐，消灭段间忽响忽轻
+        if abs(wav_48k_lufs - SEG_TARGET_LUFS) > 0.35:
+            fine_db = max(-3.0, min(3.0, SEG_TARGET_LUFS - wav_48k_lufs))
+            headroom_db = -1.25 - wav_48k_tp
+            if fine_db > headroom_db:
+                fine_db = headroom_db
+            if abs(fine_db) > 0.1:
+                norm_pcm = static_gain_pcm_s16le(norm_pcm, fine_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
+                write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
+                wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
+                wav_48k_lufs = float(wav_48k_rep["input_i"]) if math.isfinite(float(wav_48k_rep["input_i"])) else (wav_48k_lufs + fine_db)
+                wav_48k_tp = float(wav_48k_rep["input_tp"]) if math.isfinite(float(wav_48k_rep["input_tp"])) else (wav_48k_tp + fine_db)
         if wav_48k_tp > -1.0:
             trim_db = -1.25 - wav_48k_tp
             norm_pcm = static_gain_pcm_s16le(norm_pcm, trim_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
@@ -2015,15 +2042,15 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         },
         {
             "name": "segment_target_lufs_window",
-            "expect": f"全部交付 48kHz 单段响度位于 {SEG_TARGET_LUFS:.1f} ± 1.2 LUFS",
+            "expect": f"全部交付 48kHz 单段响度位于 {SEG_TARGET_LUFS:.1f} ± 0.8 LUFS",
             "actual": f"最大偏差 {max_seg_lufs_dev:.2f} LU",
-            "pass": len(seg_lufs_vals) == len(segment_alignments) and max_seg_lufs_dev <= 1.2,
+            "pass": len(seg_lufs_vals) == len(segment_alignments) and max_seg_lufs_dev <= 0.8,
         },
         {
             "name": "segment_static_loudness_spread",
-            "expect": "逐段交付 48kHz 响度极差 <= 1.8 LU",
+            "expect": "逐段交付 48kHz 响度极差 <= 1.2 LU",
             "actual": f"{lufs_spread:.2f} LU",
-            "pass": lufs_spread <= 1.8,
+            "pass": lufs_spread <= 1.2,
         },
         {
             "name": "segment_delivered_true_peak",

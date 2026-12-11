@@ -15,6 +15,7 @@ type VoiceCue = { from: number; duration: number; src: string; volume: number; l
 export type NarrationPlan = {
   fps: number;
   total: number;
+  outroHoldSec?: number;
   voiceId?: string;
   speedPct?: number;
   shots: Window[];

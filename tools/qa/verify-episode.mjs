@@ -25,6 +25,11 @@ import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { isJunkFile, purgeJunkFiles, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
 import { resolveSegmentParentId } from '../shared/investigation-rules.mjs';
 import { getLatestPublicMtimeMs, getLatestSrcMtimeMs } from './archive-gate.mjs';
+import {
+  buildHfLayoutReport,
+  formatHfLayoutBlocker,
+  parseHfAuditBrowserLog,
+} from './hf-layout-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '../..');
@@ -303,13 +308,87 @@ function splitTopLevelArrayElements(arrayExpr) {
 }
 
 /**
- * 静态扫描 src/ 中所有 cue() / cueRange() / scopedCue() / splitShotByCues() 调用，核验查询词（含候选数组、{ nth } 与顺序游标）是否在 cueMap.ts 词轴中真实命中
+ * 若单集工程目录下存在仅由 webpack 自动生成的纯缓存 node_modules/.cache，自动清理以保持零依赖轻量结构；
+ * 若内部包含真实依赖包则绝不误删。
+ */
+export function cleanupProjectWebpackCacheOnly(projectDir) {
+  if (!projectDir || projectDir === WORKBENCH_ROOT || projectDir === REPO_ROOT) return false;
+  const nm = path.join(projectDir, 'node_modules');
+  if (!fs.existsSync(nm)) return false;
+  try {
+    const entries = fs.readdirSync(nm).filter((name) => !isJunkFile(name));
+    if (entries.length === 0 || (entries.length === 1 && entries[0] === '.cache')) {
+      fs.rmSync(nm, { recursive: true, force: true });
+      return true;
+    }
+  } catch {
+    // ignore cleanup error
+  }
+  return false;
+}
+
+function buildSubShotWindowMap(srcDir) {
+  const byId = new Map();
+  const byBaseNorm = new Map();
+  const narPath = path.join(srcDir, 'narration.generated.json');
+  const projectDir = path.dirname(srcDir);
+  const topicDir = path.dirname(projectDir);
+  const covPath = path.join(topicDir, '素材', 'asset-coverage.json');
+  if (!fs.existsSync(narPath) || !fs.existsSync(covPath)) {
+    return { byId, byBaseNorm, fps: 30 };
+  }
+  try {
+    const nar = JSON.parse(fs.readFileSync(narPath, 'utf8'));
+    const cov = JSON.parse(fs.readFileSync(covPath, 'utf8'));
+    const fps = Number(nar?.fps) > 0 ? Number(nar.fps) : 30;
+    const parentShots = Array.isArray(nar?.shots) ? nar.shots : [];
+    const covSegments = Array.isArray(cov?.segments) ? cov.segments : [];
+    const parentById = new Map(parentShots.map((p) => [String(p.id || '').toUpperCase(), p]));
+    const parentCursor = new Map();
+
+    covSegments.forEach((seg, idx) => {
+      const subId = String(seg?.id || '').trim().toUpperCase();
+      const pid = resolveSegmentParentId(seg).toUpperCase();
+      if (!subId || !pid || !parentById.has(pid)) return;
+      const p = parentById.get(pid);
+      const pFrom = Number(p.from) || 0;
+      const dur = Number.isFinite(Number(seg.durationInFrames))
+        ? Math.max(1, Math.round(Number(seg.durationInFrames)))
+        : Math.max(1, Math.round((Number(seg.durationSec) || 1) * fps));
+      const cur = parentCursor.has(pid) ? parentCursor.get(pid) : pFrom;
+      const subFrom = Number.isFinite(Number(seg.fromFrame)) ? Math.round(Number(seg.fromFrame)) : cur;
+      parentCursor.set(pid, subFrom + dur);
+
+      const entry = {
+        id: subId,
+        parentId: pid,
+        localOffset: Math.max(0, subFrom - pFrom),
+        duration: dur,
+        shotRole: String(seg.shotRole || ''),
+        isLast: idx === covSegments.length - 1,
+      };
+      byId.set(subId, entry);
+      const compact = subId.replace(/[-_]/g, '');
+      const stripped = compact.replace(/^S0*/, '');
+      for (const k of [compact, `SHOT${stripped}`, `SHOT0${stripped}`, `S${stripped}`, `S0${stripped}`]) {
+        byBaseNorm.set(k, entry);
+      }
+    });
+    return { byId, byBaseNorm, fps };
+  } catch {
+    return { byId, byBaseNorm, fps: 30 };
+  }
+}
+
+/**
+ * 静态扫描 src/ 中所有 cue() / cueRange() / scopedCue() / splitShotByCues() 调用，核验查询词（含候选数组、{ nth } 与顺序游标）是否在 cueMap.ts 词轴中真实命中，
+ * 并在存在 asset-coverage.json 时拦截 scopedCue 跨子分镜越界静默夹紧（0.03s 闪现）与尾卡/收尾读屏不足问题。
  */
 export function scanEpisodeCueTokens(srcDir) {
   const blockers = [];
   const warnings = [];
   if (!fs.existsSync(srcDir)) {
-    return { checkedQueries: 0, missedQueries: [], blockers, warnings };
+    return { checkedQueries: 0, missedQueries: [], outOfWindowQueries: [], blockers, warnings };
   }
 
   const cueMapPath = path.join(srcDir, 'cueMap.ts');
@@ -320,6 +399,7 @@ export function scanEpisodeCueTokens(srcDir) {
     shotsMap = parseCueMapJsonBlock(cueMapCode, 'CUE_WORDS');
     aliasesMap = parseCueMapJsonBlock(cueMapCode, 'CUE_ALIASES') || {};
   }
+  const subWindows = buildSubShotWindowMap(srcDir);
 
   const files = [];
   const walk = (dir) => {
@@ -334,6 +414,7 @@ export function scanEpisodeCueTokens(srcDir) {
 
   let checkedQueries = 0;
   const missedQueries = [];
+  const outOfWindowQueries = [];
 
   const verifyQueryHit = (rel, callLabel, shotId, parsedQ, opts = {}) => {
     if (!parsedQ) return null;
@@ -425,6 +506,15 @@ export function scanEpisodeCueTokens(srcDir) {
         }
       }
       const scopeSlice = clean.slice(bodyStart, scopeEnd);
+      const preDecl = clean.slice(Math.max(0, declStart - 320), declStart);
+      const subMapRef = preDecl.match(/SUBSHOT_MAP\s*\[\s*['"`]([^'"`]+)['"`]\s*\]/);
+      const baseNorm = path.basename(file, path.extname(file)).toUpperCase().replace(/[-_]/g, '');
+      const subInfo =
+        (subMapRef ? subWindows.byId.get(subMapRef[1].toUpperCase()) : null) ||
+        subWindows.byBaseNorm.get(baseNorm) ||
+        null;
+      const isEvidenceShotFile = /<EvidenceShot\b/.test(clean);
+
       const callRe = new RegExp(`\\b${fnVar}(\\.range)?\\s*\\(`, 'g');
       let cm;
       while ((cm = callRe.exec(scopeSlice)) !== null) {
@@ -435,13 +525,73 @@ export function scanEpisodeCueTokens(srcDir) {
         const startQ = parseQueryLiteralOrArray(parsed.args[0]);
         if (!startQ) continue;
         const startNth = isRange ? extractNthOption(parsed.args[2]) : extractNthOption(parsed.args[1]);
+        const callLabel = `${fnVar}${isRange ? '.range' : ''}(${startQ.label}${startNth ? `, { nth: ${startNth} }` : ''})`;
         const startHit = verifyQueryHit(
           rel,
-          `${fnVar}${isRange ? '.range' : ''}(${startQ.label}${startNth ? `, { nth: ${startNth} }` : ''})`,
+          callLabel,
           parentId,
           startQ,
           { nth: startNth || 1 },
         );
+        if (!isRange && startHit && subInfo && subInfo.parentId === parentId.toUpperCase()) {
+          const lineStart = Math.max(0, scopeSlice.lastIndexOf('\n', cm.index));
+          const lineEndIdx = scopeSlice.indexOf('\n', parsed.endIdx);
+          const stmtLine = scopeSlice.slice(lineStart, lineEndIdx < 0 ? scopeSlice.length : lineEndIdx);
+          const assignedVarM = stmtLine.match(/\b(?:const|let)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=/);
+          const assignedVar = assignedVarM ? assignedVarM[1] : null;
+          const downstreamCapped = assignedVar
+            ? new RegExp(`\\bMath\\.min\\s*\\([^;\\n]*\\b${assignedVar}\\b`).test(scopeSlice.slice(parsed.endIdx))
+            : false;
+          const hasExplicitCap = /\bMath\.min\s*\(/.test(stmtLine) || downstreamCapped;
+          const rawLocal = startHit.frame - subInfo.localOffset;
+          const queryVal = startQ.queries.length === 1 ? startQ.queries[0] : startQ.queries;
+          if (rawLocal >= subInfo.duration && !hasExplicitCap) {
+            blockers.push(
+              `${rel}: ${callLabel} 命中母分镜帧 ${startHit.frame} 已超出子分镜 ${subInfo.id} 有效区间 [${subInfo.localOffset}..${subInfo.localOffset + subInfo.duration})（将静默夹紧至末帧 0.03s 闪现），请改用本子镜内词元`,
+            );
+            outOfWindowQueries.push({
+              file: rel,
+              subShotId: subInfo.id,
+              parentId,
+              query: queryVal,
+              hitFrame: startHit.frame,
+              subEnd: subInfo.localOffset + subInfo.duration,
+              reason: 'cross_subshot_overflow',
+            });
+          } else if (rawLocal >= 0 && rawLocal < subInfo.duration && !hasExplicitCap && !isEvidenceShotFile) {
+            const rem = subInfo.duration - rawLocal;
+            const remSec = (rem / subWindows.fps).toFixed(2);
+            if (subInfo.isLast && rem < 120 && /signoff|outro|closing|金句|收尾/i.test(stmtLine)) {
+              blockers.push(
+                `${rel}: 收尾子镜 ${subInfo.id} 的 ${callLabel} 仅余 ${rem}f (${remSec}s < 4.0s)，不满足 short_sentence/收尾 >= 4.0s 底线，请用 Math.min(..., dur - 130) 提前落位`,
+              );
+              outOfWindowQueries.push({
+                file: rel,
+                subShotId: subInfo.id,
+                parentId,
+                query: queryVal,
+                remFrames: rem,
+                reason: 'closing_under_4s',
+              });
+            } else if (rem < 30) {
+              blockers.push(
+                `${rel}: ${callLabel} 在子分镜 ${subInfo.id} 仅余 ${rem}f (${remSec}s < 1.0s)，卡片将一闪而过，请前移锚点或用 Math.min(..., dur - 105) 夹紧`,
+              );
+              outOfWindowQueries.push({
+                file: rel,
+                subShotId: subInfo.id,
+                parentId,
+                query: queryVal,
+                remFrames: rem,
+                reason: 'tail_flash_under_1s',
+              });
+            } else if (rem < 75) {
+              warnings.push(
+                `${rel}: ${callLabel} 在子分镜 ${subInfo.id} 仅余 ${rem}f (${remSec}s < 2.5s)，建议前移锚点或用 Math.min(..., dur - 105) 保证 >=3.5s 读屏`,
+              );
+            }
+          }
+        }
         if (isRange && parsed.args.length >= 2) {
           const endQ = parseQueryLiteralOrArray(parsed.args[1]);
           if (endQ) {
@@ -493,7 +643,7 @@ export function scanEpisodeCueTokens(srcDir) {
     }
   }
 
-  return { checkedQueries, missedQueries, blockers, warnings };
+  return { checkedQueries, missedQueries, outOfWindowQueries, blockers, warnings };
 }
 
 /** 解析传入路径为 { topicDir, projectDir, srcDir } */
@@ -747,14 +897,22 @@ async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Mai
   }
 
   const wbModules = path.join(WORKBENCH_ROOT, 'node_modules');
+  const webpackCacheDir = path.join(ensureHotDir('verify'), 'webpack-cache');
+  const prevCwd = process.cwd();
   let serveUrl = null;
   let browser = null;
   try {
+    // 切换至 workbench 根目录确保 Remotion 直接复用 workbench/node_modules/.remotion 本地浏览器缓存，不重复联网下载
+    process.chdir(WORKBENCH_ROOT);
     serveUrl = await bundle({
       entryPoint,
       publicDir: tempPublic,
       webpackOverride: (config) => ({
         ...config,
+        cache: {
+          type: 'filesystem',
+          cacheDirectory: webpackCacheDir,
+        },
         resolve: {
           ...config.resolve,
           symlinks: false,
@@ -764,10 +922,11 @@ async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Mai
     });
 
     browser = typeof openBrowser === 'function' ? await openBrowser('chrome', { chromiumOptions: { gl: 'angle' } }) : null;
+    const auditInputProps = { __hfAudit: true };
     const composition = await selectComposition({
       serveUrl,
       id: compositionId,
-      inputProps: {},
+      inputProps: auditInputProps,
       ...(browser ? { puppeteerInstance: browser } : {}),
     });
 
@@ -809,20 +968,38 @@ async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Mai
       }));
     }
 
+    const frameAudits = [];
     const rendered = await mapWithConcurrency(sampleFrames, concurrency, async (item) => {
       const outFile = path.join(outQaDir, `${item.label}-f${item.frame}.png`);
+      let latestPayload = null;
       await renderStill({
         composition,
         serveUrl,
         output: outFile,
         frame: item.frame,
         imageFormat: 'png',
+        inputProps: auditInputProps,
+        onBrowserLog: (log) => {
+          const parsed = parseHfAuditBrowserLog(log);
+          if (parsed) latestPayload = parsed;
+        },
         ...(browser ? { puppeteerInstance: browser } : { chromiumOptions: { gl: 'angle' } }),
       });
-      return { label: item.label, frame: item.frame, file: outFile };
+      frameAudits.push({
+        label: item.label,
+        frame: item.frame,
+        payload: latestPayload,
+      });
+      return { label: item.label, frame: item.frame, file: outFile, audited: Boolean(latestPayload) };
     });
-    return { skipped: false, count: rendered.length, outQaDir, rendered };
+    const hfLayoutReport = buildHfLayoutReport({ srcDir, frameAudits });
+    return { skipped: false, count: rendered.length, outQaDir, rendered, hfLayoutReport };
   } finally {
+    try {
+      process.chdir(prevCwd);
+    } catch {
+      /* ignore */
+    }
     if (browser) {
       try { await browser.close({ silent: false }); } catch { /* ignore */ }
     }
@@ -830,6 +1007,7 @@ async function renderEpisodeKeyframes({ projectDir, srcDir, compositionId = 'Mai
       fs.rmSync(serveUrl, { recursive: true, force: true });
     }
     fs.rmSync(tempPublic, { recursive: true, force: true });
+    cleanupProjectWebpackCacheOnly(projectDir);
   }
 }
 
@@ -838,6 +1016,7 @@ export async function verifyEpisode(targetDir, options = {}) {
   const blockers = [];
   const warnings = [];
 
+  cleanupProjectWebpackCacheOnly(projectDir);
   if (fs.existsSync(path.join(projectDir, 'node_modules')) && projectDir !== WORKBENCH_ROOT && projectDir !== REPO_ROOT) {
     warnings.push(`单集工程目录存在冗余 node_modules（${path.join(projectDir, 'node_modules')}），建议删除以保持零依赖轻量结构`);
   }
@@ -860,6 +1039,8 @@ export async function verifyEpisode(targetDir, options = {}) {
 
   let bundleCheck = { skipped: true, reason: '未启用 --bundle' };
   let stills = { skipped: true, reason: '--no-stills 已跳过静帧渲染' };
+  let hfLayout = { skipped: true, reason: '--no-stills 已跳过渲染期 DOM 几何门禁' };
+  let hfLayoutFullReport = null;
 
   // 避免 --bundle 与静帧渲染重复执行两次 webpack bundle：
   // 1) 未传 --no-stills 时，renderEpisodeKeyframes 内部已执行完整 bundle()，直接复用其结果；
@@ -872,6 +1053,24 @@ export async function verifyEpisode(targetDir, options = {}) {
         compositionId: options.compositionId || 'Main',
         concurrency: options.concurrency ?? 3,
       });
+      if (stills.hfLayoutReport) {
+        hfLayoutFullReport = stills.hfLayoutReport;
+        for (const b of hfLayoutFullReport.blockers) {
+          blockers.push(`HyperFrames DOM 几何阻断：${formatHfLayoutBlocker(b)}`);
+        }
+        for (const w of hfLayoutFullReport.warnings) {
+          warnings.push(`HyperFrames DOM 几何提示：${formatHfLayoutBlocker(w)}`);
+        }
+        hfLayout = {
+          skipped: false,
+          ok: hfLayoutFullReport.ok,
+          auditedFrameCount: hfLayoutFullReport.auditedFrameCount,
+          totalFrameCount: hfLayoutFullReport.totalFrameCount,
+          blockerCount: hfLayoutFullReport.blockers.length,
+          warningCount: hfLayoutFullReport.warnings.length,
+          codeCounts: hfLayoutFullReport.codeCounts,
+        };
+      }
       if (options.bundleOnly) {
         bundleCheck = stills.skipped
           ? { skipped: true, reason: stills.reason }
@@ -881,6 +1080,7 @@ export async function verifyEpisode(targetDir, options = {}) {
       const msg = err instanceof Error ? err.message : String(err);
       blockers.push(`Remotion 打包或静帧渲染失败：${msg}`);
       stills = { skipped: false, ok: false, error: msg };
+      hfLayout = { skipped: false, ok: false, error: msg };
       if (options.bundleOnly) {
         bundleCheck = { skipped: false, ok: false, error: msg };
       }
@@ -893,12 +1093,19 @@ export async function verifyEpisode(targetDir, options = {}) {
       const req = createRequire(path.join(WORKBENCH_ROOT, 'package.json'));
       const { bundle } = req('@remotion/bundler');
       const wbModules = path.join(WORKBENCH_ROOT, 'node_modules');
+      const webpackCacheDir = path.join(ensureHotDir('verify'), 'webpack-cache');
+      const prevCwd = process.cwd();
       let serveUrl = null;
       try {
+        process.chdir(WORKBENCH_ROOT);
         serveUrl = await bundle({
           entryPoint,
           webpackOverride: (config) => ({
             ...config,
+            cache: {
+              type: 'filesystem',
+              cacheDirectory: webpackCacheDir,
+            },
             resolve: {
               ...config.resolve,
               symlinks: false,
@@ -912,7 +1119,13 @@ export async function verifyEpisode(targetDir, options = {}) {
         blockers.push(`Remotion 打包失败：${msg}`);
         bundleCheck = { skipped: false, ok: false, error: msg };
       } finally {
+        try {
+          process.chdir(prevCwd);
+        } catch {
+          /* ignore */
+        }
         if (serveUrl) fs.rmSync(serveUrl, { recursive: true, force: true });
+        cleanupProjectWebpackCacheOnly(projectDir);
       }
     }
   }
@@ -934,6 +1147,7 @@ export async function verifyEpisode(targetDir, options = {}) {
       cueScan,
       bundle: bundleCheck,
       stills,
+      hfLayout,
       junkCleaned: cleaned.removedCount,
     },
   };
@@ -941,6 +1155,11 @@ export async function verifyEpisode(targetDir, options = {}) {
   if (topicDir && fs.existsSync(path.join(topicDir, '文案'))) {
     const reviewDir = path.join(topicDir, '文案', 'review');
     fs.mkdirSync(reviewDir, { recursive: true });
+    if (hfLayoutFullReport) {
+      const hfReportPath = path.join(reviewDir, 'hf-layout-report.json');
+      writeFileAtomic(hfReportPath, JSON.stringify(hfLayoutFullReport, null, 2) + '\n', 'utf8');
+      result.checks.hfLayout.reportPath = hfReportPath;
+    }
     const officialPath = path.join(reviewDir, 'verify-episode.json');
     let reportPath = options.reportPath ? path.resolve(options.reportPath) : officialPath;
 

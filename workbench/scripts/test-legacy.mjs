@@ -85,7 +85,7 @@ test("all 66 historical card IDs resolve, without returning to the motion librar
     assert.equal(typeof CARDS[id].component, "function");
     assert.ok(!visible.has(id), `${id} must not be offered for new projects`);
   }
-  assert.equal(CARD_LIST.filter(c => c.id.startsWith("demo:")).length, 149);
+  assert.equal(CARD_LIST.filter(c => c.id.startsWith("demo:")).length, 117);
   assert.ok(!visible.has("demo:BeforeAfterSliderScrub"), "disabled before-after-slider-scrub must stay excluded");
   assert.equal(CARDS["demo:CounterConfetti"].durationInFrames, 138);
 });

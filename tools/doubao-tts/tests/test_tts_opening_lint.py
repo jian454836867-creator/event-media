@@ -7,6 +7,9 @@ if str(TTS_DIR) not in sys.path:
     sys.path.insert(0, str(TTS_DIR))
 
 from tts_doubao_engine import (  # noqa: E402
+    DEFAULT_SEGMENT_GAP_S,
+    EXPRESSIVE_BASE_INSTRUCTIONS,
+    ROLE_PRESETS,
     lint_script_before_tts,
     measure_caption_visual_chars,
 )
@@ -69,6 +72,17 @@ class TestTtsOpeningLint(unittest.TestCase):
         self.assertTrue(any("SP01_ZONG_ER_YAN_ZHI" in e for e in errors), f"Missing SP01 in {errors}")
         self.assertTrue(any("SP06_FU_NENG" in e for e in errors), f"Missing SP06 in {errors}")
         self.assertTrue(any("SP12_PAREN_ASIDE" in e for e in errors), f"Missing SP12 in {errors}")
+
+    def test_segment_gap_is_half_second_and_instructions_keep_steady_pacing(self) -> None:
+        self.assertEqual(DEFAULT_SEGMENT_GAP_S, 0.5)
+        self.assertEqual(ROLE_PRESETS["hook"]["gap_before_s"], 0.0)
+        for role, preset in ROLE_PRESETS.items():
+            if role != "hook":
+                self.assertEqual(preset["gap_before_s"], 0.5, f"{role} gap_before_s 应为 0.5s")
+            joined = " ".join(preset["instructions"])
+            for volatile_phrase in ("语速略微放慢", "明显沉下来", "略微贴近话筒"):
+                self.assertNotIn(volatile_phrase, joined, f"{role} 不应包含会导致忽快忽慢的指令: {volatile_phrase}")
+        self.assertTrue(any("平稳的语速" in line for line in EXPRESSIVE_BASE_INSTRUCTIONS))
 
 
 if __name__ == "__main__":

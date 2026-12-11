@@ -7,6 +7,7 @@ import { renderCueMapTs } from '../../cue-sync/build-cues.mjs';
 import { purgeJunkFiles } from '../../shared/fs-clean.mjs';
 import {
   ADAPTER_SSOT_PATH,
+  cleanupProjectWebpackCacheOnly,
   pickSmartKeyframeOffset,
   REPO_ROOT,
   runZeroDepTypecheck,
@@ -29,6 +30,8 @@ test('2. verifyEpisode 在无 node_modules 的独立临时单集工程上完成 
 
     // 拷贝底座组件（不含 three 组件，与 AGENTS.md 规范一致）
     for (const file of [
+      'HyperFramesLayoutProbe.tsx',
+      'ShotFrame.tsx',
       'ChannelBadge.tsx',
       'SourceCredit.tsx',
       'VerticalEmbed.tsx',
@@ -308,6 +311,139 @@ export const Shot03 = () => {
     assert.equal(res.missedQueries.length, 2);
     assert.ok(res.blockers.some((b) => b.includes('nth: 2')));
     assert.ok(res.blockers.some((b) => b.includes('[2].atQuery')));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('8. scanEpisodeCueTokens 阻断 scopedCue 跨子镜静默夹紧、尾卡不足 1s 与收尾不足 4s，且放行显式 Math.min 夹紧', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emv3-cue-subshot-window-'));
+  try {
+    const srcDir = path.join(tmp, '工程', 'src');
+    fs.mkdirSync(path.join(srcDir, 'shots'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, '素材'), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(srcDir, 'cueMap.ts'),
+      renderCueMapTs({
+        fps: 30,
+        shotsMap: {
+          S04: [
+            { w: '中试线', f: 40, e: 55 },
+            { w: '窗口卡在', f: 180, e: 195 },
+            { w: '2030', f: 350, e: 370 },
+          ],
+          S28: [
+            { w: '检测单', f: 60, e: 80 },
+            { w: '难而对', f: 210, e: 230 },
+          ],
+        },
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(srcDir, 'narration.generated.json'),
+      JSON.stringify({
+        fps: 30,
+        total: 660,
+        shots: [
+          { id: 'S04', from: 0, duration: 400 },
+          { id: 'S28', from: 400, duration: 260 },
+        ],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, '素材', 'asset-coverage.json'),
+      JSON.stringify({
+        segments: [
+          { id: 'S04-B', parentShotId: 'S04', fromFrame: 20, durationInFrames: 260, shotRole: 'mechanism_canvas' },
+          { id: 'S28-C', parentShotId: 'S28', fromFrame: 400, durationInFrames: 260, shotRole: 'bridge_data' },
+        ],
+      }),
+      'utf8',
+    );
+
+    // 1) S04-B 跨镜引用 2030（命中帧 347 >= 20+260）+ S28-C 收尾难而对仅余 53f (<4.0s)
+    fs.writeFileSync(
+      path.join(srcDir, 'shots', 'Shot04B.tsx'),
+      `import { scopedCue } from '../cueMap';
+const sub = SUBSHOT_MAP['S04-B'];
+export const Shot04B = () => {
+  const c = scopedCue('S04', sub.localOffset, sub.duration);
+  const tOk = c('中试线');
+  const tOverflow = c('2030');
+  return tOk + tOverflow;
+};
+`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(srcDir, 'shots', 'Shot28C.tsx'),
+      `import { scopedCue } from '../cueMap';
+const sub = SUBSHOT_MAP['S28-C'];
+export const Shot28C = () => {
+  const c = scopedCue('S28', sub.localOffset, sub.duration);
+  const tSignoff = c('难而对');
+  return tSignoff;
+};
+`,
+      'utf8',
+    );
+    const bad = scanEpisodeCueTokens(srcDir);
+    assert.equal(bad.missedQueries.length, 0);
+    assert.equal(bad.outOfWindowQueries.length, 2);
+    assert.ok(bad.outOfWindowQueries.some((x) => x.subShotId === 'S04-B' && x.reason === 'cross_subshot_overflow'));
+    assert.ok(bad.outOfWindowQueries.some((x) => x.subShotId === 'S28-C' && x.reason === 'closing_under_4s'));
+    assert.equal(bad.blockers.length, 2);
+
+    // 2) 修正为显式 Math.min(..., dur - N) 后全部放行
+    fs.writeFileSync(
+      path.join(srcDir, 'shots', 'Shot04B.tsx'),
+      `import { scopedCue } from '../cueMap';
+const sub = SUBSHOT_MAP['S04-B'];
+export const Shot04B = () => {
+  const c = scopedCue('S04', sub.localOffset, sub.duration);
+  const tOk = c('中试线');
+  const tSafe = Math.min(c('窗口卡在'), sub.duration - 110);
+  return tOk + tSafe;
+};
+`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(srcDir, 'shots', 'Shot28C.tsx'),
+      `import { scopedCue } from '../cueMap';
+const sub = SUBSHOT_MAP['S28-C'];
+export const Shot28C = () => {
+  const c = scopedCue('S28', sub.localOffset, sub.duration);
+  const tSignoff = Math.min(c('检测单'), sub.duration - 135);
+  return tSignoff;
+};
+`,
+      'utf8',
+    );
+    const good = scanEpisodeCueTokens(srcDir);
+    assert.equal(good.blockers.length, 0);
+    assert.equal(good.outOfWindowQueries.length, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('9. cleanupProjectWebpackCacheOnly 仅清理纯 .cache 残留，绝不误删真实 node_modules 依赖', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emv3-nm-clean-'));
+  try {
+    const cacheOnlyDir = path.join(tmp, 'ep1');
+    fs.mkdirSync(path.join(cacheOnlyDir, 'node_modules', '.cache', 'webpack'), { recursive: true });
+    assert.equal(cleanupProjectWebpackCacheOnly(cacheOnlyDir), true);
+    assert.equal(fs.existsSync(path.join(cacheOnlyDir, 'node_modules')), false);
+
+    const realDepsDir = path.join(tmp, 'ep2');
+    fs.mkdirSync(path.join(realDepsDir, 'node_modules', '.cache'), { recursive: true });
+    fs.mkdirSync(path.join(realDepsDir, 'node_modules', 'react'), { recursive: true });
+    assert.equal(cleanupProjectWebpackCacheOnly(realDepsDir), false);
+    assert.equal(fs.existsSync(path.join(realDepsDir, 'node_modules', 'react')), true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

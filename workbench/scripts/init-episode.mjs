@@ -39,11 +39,74 @@ function copyWhitelistedLib(srcDir, dstDir, copied) {
     const dstPath = path.join(dstDir, ent.name);
     if (ent.isDirectory()) {
       copyWhitelistedLib(srcPath, dstPath, copied);
-    } else if (ent.isFile() && /\.(ts|tsx)$/i.test(ent.name) && !/\.test\.tsx?$/i.test(ent.name)) {
+    } else if (
+      ent.isFile() &&
+      /\.(ts|tsx|css|ttf|woff2?|otf)$/i.test(ent.name) &&
+      !/\.test\.tsx?$/i.test(ent.name)
+    ) {
       fs.copyFileSync(srcPath, dstPath);
       copied.push(path.relative(dstDir, dstPath));
     }
   }
+}
+
+function findRogueLibCopiesInSrc(srcDir, assetsLibDir) {
+  if (!fs.existsSync(srcDir) || !fs.existsSync(assetsLibDir)) return [];
+  const canonical = new Set(
+    readdirClean(assetsLibDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && /\.(ts|tsx)$/i.test(e.name) && !/\.test\.tsx?$/i.test(e.name))
+      .map((e) => e.name),
+  );
+  const rogue = [];
+  const walk = (dir) => {
+    for (const ent of readdirClean(dir, { withFileTypes: true })) {
+      if (ent.name.startsWith('.') || ent.name === 'node_modules' || isJunkFile(ent.name)) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (dir === srcDir && (ent.name === 'lib' || ent.name === 'helpers')) continue;
+        walk(full);
+      } else if (ent.isFile() && canonical.has(ent.name)) {
+        rogue.push(path.relative(srcDir, full));
+      }
+    }
+  };
+  walk(srcDir);
+  return rogue;
+}
+
+/**
+ * 幂等刷新存量单集 工程/src/lib/ 白名单底座组件，并检测根目录野生副本
+ */
+export function syncEpisodeLib(topicDir, { assetsLibDir = ASSETS_LIB_DIR } = {}) {
+  const absTopic = path.resolve(topicDir);
+  if (!fs.existsSync(absTopic)) {
+    throw new Error(`选题目录不存在：${absTopic}`);
+  }
+  const projectDir = path.join(absTopic, '工程');
+  const srcDir = path.join(projectDir, 'src');
+  const libDstDir = path.join(srcDir, 'lib');
+  fs.mkdirSync(path.join(libDstDir, 'helpers'), { recursive: true });
+
+  const copiedLib = [];
+  copyWhitelistedLib(assetsLibDir, libDstDir, copiedLib);
+  for (const banned of [
+    path.join(libDstDir, 'FlatPanel.tsx'),
+    path.join(libDstDir, 'helpers', 'camera.tsx'),
+    path.join(libDstDir, 'helpers', '__tests__'),
+  ]) {
+    if (fs.existsSync(banned)) {
+      fs.rmSync(banned, { recursive: true, force: true });
+    }
+  }
+  const rogueLibCopies = findRogueLibCopiesInSrc(srcDir, assetsLibDir);
+  return {
+    ok: true,
+    mode: 'sync-lib',
+    topicDir: absTopic,
+    projectDir,
+    copiedLibCount: copiedLib.length,
+    rogueLibCopies,
+  };
 }
 
 export function initEpisodeProject(topicDir, { force = false, assetsLibDir = ASSETS_LIB_DIR } = {}) {
@@ -164,12 +227,14 @@ export function initEpisodeProject(topicDir, { force = false, assetsLibDir = ASS
     }
   }
 
+  const rogueLibCopies = findRogueLibCopiesInSrc(srcDir, assetsLibDir);
   return {
     ok: true,
     topicDir: absTopic,
     projectDir,
     createdFiles,
     copiedLibCount: copiedLib.length,
+    rogueLibCopies,
   };
 }
 
@@ -177,18 +242,19 @@ const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).h
 if (isMain) {
   const argv = process.argv.slice(2);
   const force = argv.includes('--force');
+  const syncLibOnly = argv.includes('--sync-lib');
   let target = '';
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--topic' && argv[i + 1]) target = argv[++i];
     else if (!argv[i].startsWith('--') && !target) target = argv[i];
   }
   if (!target) {
-    console.error('用法：node workbench/scripts/init-episode.mjs "项目输出/<编号>" [--force]');
+    console.error('用法：node workbench/scripts/init-episode.mjs "项目输出/<编号>" [--force] [--sync-lib]');
     process.exit(2);
   }
   const resolved = fs.existsSync(path.resolve(target))
     ? path.resolve(target)
     : path.join(REPO_ROOT, '项目输出', target);
-  const res = initEpisodeProject(resolved, { force });
+  const res = syncLibOnly ? syncEpisodeLib(resolved) : initEpisodeProject(resolved, { force });
   console.log(JSON.stringify(res, null, 2));
 }

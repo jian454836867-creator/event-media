@@ -82,6 +82,7 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
 
   return (
     <div
+      data-hf-overlay="source-credit"
       data-source-credit-width={layout.estimatedWidth}
       data-source-credit-overflow={layout.overflows ? 'true' : 'false'}
       style={{

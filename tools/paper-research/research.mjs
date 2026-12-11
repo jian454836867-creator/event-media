@@ -8,9 +8,11 @@
  *   Context track:  Wikipedia (zh/en + interlanguage links), Hacker News Algolia API
  *
  * Usage:
- *   node tools/paper-research/research.mjs search "<topic>" [--en "<en query>"] [--sources all|academic|openalex,arxiv,crossref,s2,wiki,hn] [--limit 12] [--topic-dir "项目输出/<编号>"]
+ *   node tools/paper-research/research.mjs search "<核心短词>" [--en "<en query>"] [--sources all|academic|openalex,arxiv,crossref,s2,wiki,hn] [--limit 12] [--topic-dir "项目输出/<编号>"] [--replace-unlocked]
  *   node tools/paper-research/research.mjs arxiv "<arxiv-id-or-url>" [--topic-dir "项目输出/<编号>"]
  *   node tools/paper-research/research.mjs doi "<doi-or-url>" [--topic-dir "项目输出/<编号>"]
+ *   node tools/paper-research/research.mjs add-fact --topic-dir "项目输出/<编号>" --url "<https://...>" --title "<标题>" --quote "<原文摘录>" [--publisher "<机构>"] [--year "<年>"] [--date "<YYYY-MM-DD>"] [--track context|academic] [--lock]
+ *   node tools/paper-research/research.mjs lock --topic-dir "项目输出/<编号>" [--ids F01,F02,...]
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -147,15 +149,54 @@ function tokenizeEnglishQuery(q) {
     .filter((t) => t.length >= 3 && !EN_STOPWORDS.has(t));
 }
 
-function extractChineseCoreTerms(topic) {
+export function extractChineseCoreTerms(topic) {
   const cleaned = String(topic || '')
-    .replace(/^(?:为什么|如何|怎么|请问|到底|究竟|什么是|聊聊|解析|深度解读)/g, '')
-    .replace(/(?:是什么|是怎么回事|真的吗|可能吗|为什么|呢|吗|？|\?|！|!|。|，|,)/g, ' ')
+    .replace(/^(?:为什么|为何|如何|怎么|请问|到底|究竟|什么是|聊聊|解析|深度解读)/g, '')
+    .replace(/(?:是什么|是怎么回事|真的吗|可能吗|为什么|为何|呢|吗|？|\?|！|!|。|，|,|；|;|：|:|“|”|"|「|」|《|》)/g, ' ')
     .trim();
-  return cleaned
+  const baseParts = cleaned
     .split(/\s+/)
     .map((t) => t.trim())
     .filter((t) => t.length >= 2);
+  const terms = new Set();
+  for (const part of baseParts) {
+    if (part.length <= 8) terms.add(part);
+    const subParts = part
+      .split(/(?:的|与|和|及|在|里|中|先|装进|对比|看清|背后|真相|原因|到底|为什么|为何|如何|怎么|等了\d+年|已经|正在|居然|竟然)/)
+      .map((s) => s.replace(/^[0-9]+(?:年|月|日|个|次|倍|%|万|亿)?/, '').trim())
+      .filter((s) => s.length >= 2 && s.length <= 10);
+    for (const s of subParts) terms.add(s);
+  }
+  return [...terms];
+}
+
+/**
+ * 检索词前置防呆校验：拦截直接将中文复合长问句裸发给英文学术库
+ * 规则：若含中文且（汉字数 > 12 或含标点或含疑问词）且未提供 --en 英文学术词，则直接拒发请求
+ */
+export function validateSearchQuery(rawQuery, enHint = '') {
+  const q = String(rawQuery || '').trim();
+  const en = String(enHint || '').trim();
+  if (!q) {
+    return { ok: false, reason: '检索词不能为空' };
+  }
+  if (en) {
+    return { ok: true };
+  }
+  const cjkChars = q.match(/[\u4e00-\u9fa5]/g) || [];
+  if (cjkChars.length === 0) {
+    return { ok: true };
+  }
+  const hasPunct = /[？?，,！!。；;：:]/.test(q);
+  const hasQuestionWord = /(?:为什么|为何|到底|究竟|怎么|如何|是不是|能不能|真的吗)/.test(q);
+  if (cjkChars.length > 12 || hasPunct || hasQuestionWord) {
+    const suggested = extractChineseCoreTerms(q).slice(0, 3).join(' ');
+    return {
+      ok: false,
+      reason: `禁止直接把中文长句/问句裸传给英文学术库（当前 ${cjkChars.length} 个汉字）：「${q}」。请拆为 2–4 个核心实体短词${suggested ? `（如 "${suggested}"）` : ''}并显式传入 --en "<English academic terms>" 后再检索（建议先不带 --topic-dir 预览切题后再落盘）。`,
+    };
+  }
+  return { ok: true };
 }
 
 export function isCandidateRelevant(title, quote, { englishQueries = [], rawTopic = '' } = {}) {
@@ -560,9 +601,11 @@ function normalizeFactDedupKeys(fact) {
 /**
  * 锁定优先 + 增量去重合并：
  * - 所有 locked: true（含 locked-evidence.json 快照）条目 100% 置顶保留，F01..F0k 编号永不漂移；
- * - 既有非锁定条目与本次新深挖条目按 URL / DOI / arXiv / 标题严格去重后顺延编号追加。
+ * - options.replaceUnlocked=true 时清空历史未锁定草稿（消除跑偏草稿粘滞），仅保留锁定证据 + 本次新检索条目；
+ * - 默认（replaceUnlocked=false）保留既有非锁定条目，与本次新深挖条目按 URL / DOI / arXiv / 标题严格去重后顺延编号追加。
  */
-export function mergeLockedAndFreshDossier(existingDossier, freshDossier, lockedSnapshot = null) {
+export function mergeLockedAndFreshDossier(existingDossier, freshDossier, lockedSnapshot = null, options = {}) {
+  const replaceUnlocked = Boolean(options?.replaceUnlocked);
   const lockedPool = [];
   const existingUnlockedPool = [];
   const snapFacts = Array.isArray(lockedSnapshot?.facts) ? lockedSnapshot.facts : [];
@@ -575,7 +618,7 @@ export function mergeLockedAndFreshDossier(existingDossier, freshDossier, locked
   for (const f of prevFacts) {
     if (f?.locked === true) {
       lockedPool.push({ ...f, locked: true, origin: f.origin || 'radar_verified' });
-    } else if (f) {
+    } else if (f && !replaceUnlocked) {
       existingUnlockedPool.push(f);
     }
   }
@@ -598,7 +641,7 @@ export function mergeLockedAndFreshDossier(existingDossier, freshDossier, locked
   for (const f of existingUnlockedPool) pushUnique(f, 'deep_research');
   let addedCount = 0;
   for (const f of freshFacts) {
-    if (pushUnique({ ...f, locked: false }, 'deep_research')) addedCount += 1;
+    if (pushUnique({ ...f, locked: Boolean(f.locked) }, f.origin || 'deep_research')) addedCount += 1;
   }
 
   const renumbered = merged.map((f, idx) => ({
@@ -608,7 +651,7 @@ export function mergeLockedAndFreshDossier(existingDossier, freshDossier, locked
 
   const queryTerms = [
     ...new Set([
-      ...(Array.isArray(existingDossier?.query_terms) ? existingDossier.query_terms : []),
+      ...(!replaceUnlocked && Array.isArray(existingDossier?.query_terms) ? existingDossier.query_terms : []),
       ...(Array.isArray(freshDossier?.query_terms) ? freshDossier.query_terms : []),
     ]),
   ];
@@ -620,6 +663,7 @@ export function mergeLockedAndFreshDossier(existingDossier, freshDossier, locked
     merge_meta: {
       locked_preserved: renumbered.filter((f) => f.locked === true).length,
       added_new_deduped: addedCount,
+      replaced_unlocked: replaceUnlocked,
     },
     source_stats: {
       total_facts: renumbered.length,
@@ -684,8 +728,23 @@ export function renderSourceLedgerMarkdown(dossier) {
   return lines.join('\n');
 }
 
-function writeToTopicDir(topicDir, dossier) {
-  const targetDir = path.basename(topicDir) === '文案' ? topicDir : path.join(topicDir, '文案');
+function resolveCopyDir(topicDir) {
+  return path.basename(topicDir) === '文案' ? topicDir : path.join(topicDir, '文案');
+}
+
+function readTopicMetaNearCopyDir(copyDir) {
+  const topicRoot = path.dirname(copyDir);
+  const metaPath = path.join(topicRoot, '选题.json');
+  if (!fs.existsSync(metaPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeToTopicDir(topicDir, dossier, options = {}) {
+  const targetDir = resolveCopyDir(topicDir);
   fs.mkdirSync(targetDir, { recursive: true });
   const jsonPath = path.join(targetDir, 'research-dossier.json');
   const mdPath = path.join(targetDir, 'research-dossier.md');
@@ -703,13 +762,153 @@ function writeToTopicDir(topicDir, dossier) {
 
   const finalDossier =
     existingDossier || lockedSnapshot
-      ? mergeLockedAndFreshDossier(existingDossier, dossier, lockedSnapshot)
+      ? mergeLockedAndFreshDossier(existingDossier, dossier, lockedSnapshot, options)
       : dossier;
 
   fs.writeFileSync(jsonPath, JSON.stringify(finalDossier, null, 2) + '\n', 'utf8');
   fs.writeFileSync(mdPath, renderDossierMarkdown(finalDossier), 'utf8');
   fs.writeFileSync(ledgerPath, renderSourceLedgerMarkdown(finalDossier), 'utf8');
   return { jsonPath, mdPath, ledgerPath, dossier: finalDossier };
+}
+
+/**
+ * 登记一条核实过的非学术一手信源（企业公告、行业研报、国标/法规等）至 research-dossier.json，
+ * 并同步刷新 research-dossier.md 与 source-ledger.md；可选直接锁定并冻结到 locked-evidence.json。
+ */
+export function addManualFactToTopicDir(
+  topicDir,
+  { url, title, quote, publisher = 'Primary Web Source', year = '', date = '', track = 'context', lock = false } = {},
+) {
+  const cleanUrl = String(url || '').trim();
+  const cleanTitle = String(title || '').trim();
+  const cleanQuote = String(quote || '').trim();
+  if (!topicDir) throw new Error('add-fact 必须提供 --topic-dir');
+  if (!/^https?:\/\//i.test(cleanUrl)) throw new Error('add-fact 的 --url 必须是 http(s) 直链');
+  if (!cleanTitle) throw new Error('add-fact 必须提供 --title');
+  if (!cleanQuote) throw new Error('add-fact 必须提供 --quote 原文摘录');
+
+  const copyDir = resolveCopyDir(topicDir);
+  const meta = readTopicMetaNearCopyDir(copyDir);
+  const topicLabel = meta?.title || cleanTitle;
+  const normalizedTrack = track === 'academic' ? 'academic' : 'context';
+  const lockedAt = lock ? new Date().toISOString() : '';
+
+  const singleDossier = buildDossier(
+    topicLabel,
+    [publisher || 'manual-fact'],
+    [
+      {
+        title: cleanTitle,
+        url: cleanUrl,
+        quote: cleanQuote,
+        publisher: String(publisher || 'Primary Web Source').trim(),
+        date: String(date || year || '').trim(),
+        track: normalizedTrack,
+        score: 950,
+        origin: 'manual_verified',
+        ...(lock ? { locked: true, lockedAt } : {}),
+      },
+    ],
+    1,
+  );
+
+  const written = writeToTopicDir(topicDir, singleDossier);
+  if (lock) {
+    const lockedRes = lockFactsInTopicDir(topicDir, []);
+    return { ...written, locked: lockedRes };
+  }
+  return written;
+}
+
+/**
+ * 将 research-dossier.json 中指定（或全部）已核实条目打标 locked: true 并冻结至 文案/locked-evidence.json，
+ * 补齐手动新建选题缺少种子快照的闭环。
+ */
+export function lockFactsInTopicDir(topicDir, ids = []) {
+  if (!topicDir) throw new Error('lock 必须提供 --topic-dir');
+  const copyDir = resolveCopyDir(topicDir);
+  const jsonPath = path.join(copyDir, 'research-dossier.json');
+  const mdPath = path.join(copyDir, 'research-dossier.md');
+  const ledgerPath = path.join(copyDir, 'source-ledger.md');
+  const lockedPath = path.join(copyDir, 'locked-evidence.json');
+
+  if (!fs.existsSync(jsonPath)) {
+    throw new Error(`未找到 ${jsonPath}，请先检索或登记一手信源后再执行 lock`);
+  }
+  const dossier = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+  const facts = Array.isArray(dossier.facts) ? dossier.facts : [];
+  if (facts.length === 0) {
+    throw new Error('research-dossier.json 中没有任何可锁定的事实条目');
+  }
+
+  const idSet = new Set(
+    (Array.isArray(ids) ? ids : [])
+      .map((x) => String(x || '').trim().toUpperCase())
+      .filter(Boolean),
+  );
+  const lockAll = idSet.size === 0;
+  const nowIso = new Date().toISOString();
+
+  const lockedList = [];
+  const unlockedList = [];
+  for (const f of facts) {
+    const fid = String(f.fact_id || '').toUpperCase();
+    const shouldLock = f.locked === true || lockAll || idSet.has(fid);
+    if (shouldLock) {
+      lockedList.push({
+        ...f,
+        locked: true,
+        lockedAt: f.lockedAt || nowIso,
+        origin: f.origin || 'manual_verified',
+      });
+    } else {
+      unlockedList.push(f);
+    }
+  }
+
+  if (lockedList.length === 0) {
+    throw new Error(`未匹配到指定的 fact_id：${[...idSet].join(', ')}`);
+  }
+
+  const ordered = [...lockedList, ...unlockedList].map((f, idx) => ({
+    ...f,
+    fact_id: `F${String(idx + 1).padStart(2, '0')}`,
+  }));
+  const lockedOnly = ordered.filter((f) => f.locked === true);
+
+  const updated = {
+    ...dossier,
+    generated_at: nowIso,
+    source_stats: {
+      total_facts: ordered.length,
+      academic_count: ordered.filter((f) => f.track === 'academic').length,
+      context_count: ordered.filter((f) => f.track === 'context').length,
+      locked_count: lockedOnly.length,
+      deep_research_count: ordered.filter((f) => f.origin === 'deep_research').length,
+    },
+    facts: ordered,
+    timeline: ordered
+      .filter((f) => f.year)
+      .sort((a, b) => Number(a.year) - Number(b.year))
+      .map((f) => ({ fact_id: f.fact_id, year: f.year, title: f.source_title, url: f.url })),
+  };
+
+  const meta = readTopicMetaNearCopyDir(copyDir);
+  const snapshot = {
+    topicId: meta?.id || path.basename(path.dirname(copyDir)),
+    topicTitle: meta?.title || dossier.topic || '',
+    lockedAt: nowIso,
+    note: '阶段 0 核验固化的种子证据只读快照；下游运行 research.mjs 仅增量去重追加，严禁删除或覆写此清单中的证据。',
+    lockedCount: lockedOnly.length,
+    facts: lockedOnly,
+  };
+
+  fs.writeFileSync(jsonPath, JSON.stringify(updated, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(mdPath, renderDossierMarkdown(updated), 'utf8');
+  fs.writeFileSync(ledgerPath, renderSourceLedgerMarkdown(updated), 'utf8');
+  fs.writeFileSync(lockedPath, JSON.stringify(snapshot, null, 2) + '\n', 'utf8');
+
+  return { jsonPath, mdPath, ledgerPath, lockedPath, lockedCount: lockedOnly.length, dossier: updated };
 }
 
 async function runCli(argv) {
@@ -721,19 +920,74 @@ async function runCli(argv) {
     const next = argv[i + 1];
     return next && !next.startsWith('--') ? next : def;
   };
+  const hasFlag = (k) => argv.includes(`--${k}`);
   const limit = Math.max(1, Math.min(30, Number(opt('limit', '12')) || 12));
   const topicDir = opt('topic-dir', '');
+  const replaceUnlocked = hasFlag('replace-unlocked');
 
-  if (!cmd || !arg1 || cmd === '--help' || cmd === '-h') {
+  const needsArg1 = cmd !== 'add-fact' && cmd !== 'lock';
+  if (!cmd || (needsArg1 && !arg1) || cmd === '--help' || cmd === '-h') {
     console.log(
       [
         '用法：',
-        '  node tools/paper-research/research.mjs search "<选题关键词>" [--en "<英文学术词>"] [--sources all|academic|openalex,arxiv,crossref,s2,wiki,hn] [--limit 12] [--topic-dir "项目输出/<编号>"]',
+        '  node tools/paper-research/research.mjs search "<核心短词>" [--en "<英文学术词>"] [--sources all|academic|openalex,arxiv,crossref,s2,wiki,hn] [--limit 12] [--topic-dir "项目输出/<编号>"] [--replace-unlocked]',
         '  node tools/paper-research/research.mjs arxiv "<arXiv ID 或链接>" [--topic-dir "项目输出/<编号>"]',
         '  node tools/paper-research/research.mjs doi "<DOI 或链接>" [--topic-dir "项目输出/<编号>"]',
+        '  node tools/paper-research/research.mjs add-fact --topic-dir "项目输出/<编号>" --url "<https://...>" --title "<标题>" --quote "<原文摘录>" [--publisher "<机构>"] [--year "<年>"] [--date "<YYYY-MM-DD>"] [--track context|academic] [--lock]',
+        '  node tools/paper-research/research.mjs lock --topic-dir "项目输出/<编号>" [--ids F01,F02,...]',
       ].join('\n'),
     );
     process.exit(cmd ? 0 : 1);
+  }
+
+  if (cmd === 'add-fact') {
+    const res = addManualFactToTopicDir(topicDir, {
+      url: opt('url', ''),
+      title: opt('title', ''),
+      quote: opt('quote', ''),
+      publisher: opt('publisher', 'Primary Web Source'),
+      year: opt('year', ''),
+      date: opt('date', ''),
+      track: opt('track', 'context'),
+      lock: hasFlag('lock'),
+    });
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          command: 'add-fact',
+          topicDir,
+          total_facts: res.dossier.facts.length,
+          locked_count: res.dossier.source_stats.locked_count,
+          jsonPath: res.jsonPath,
+          ...(res.locked ? { lockedPath: res.locked.lockedPath } : {}),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  if (cmd === 'lock') {
+    const idsRaw = opt('ids', '');
+    const ids = idsRaw ? idsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const res = lockFactsInTopicDir(topicDir, ids);
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          command: 'lock',
+          topicDir,
+          lockedCount: res.lockedCount,
+          lockedPath: res.lockedPath,
+          jsonPath: res.jsonPath,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
   }
 
   let dossier;
@@ -746,6 +1000,12 @@ async function runCli(argv) {
   } else if (cmd === 'search') {
     const sources = parseSources(opt('sources', 'all'));
     const enHint = opt('en', '').trim();
+    const qCheck = validateSearchQuery(arg1, enHint);
+    if (!qCheck.ok) {
+      console.error(`[paper-research] [QUERY_REJECTED] ${qCheck.reason}`);
+      process.exit(2);
+    }
+
     const rawCandidates = [];
     const englishQueries = [];
     if (enHint) englishQueries.push(enHint);
@@ -782,15 +1042,20 @@ async function runCli(argv) {
 
     const relevanceCtx = { englishQueries, rawTopic: arg1 };
     const filtered = rawCandidates.filter((c) => isCandidateRelevant(c.title, c.quote, relevanceCtx));
-    const finalPool = filtered.length > 0 ? filtered : rawCandidates;
-    dossier = buildDossier(arg1, [...new Set([arg1, ...englishQueries])], finalPool, limit);
+    if (rawCandidates.length > 0 && filtered.length === 0) {
+      console.error(
+        `[paper-research] [RELEVANCE_ZERO] 远端返回 ${rawCandidates.length} 条原始候选，但相关性门禁全部淘汰（0 命中），已拒绝写入磁盘以避免污染 research-dossier.json。请拆分为更精准的核心词并显式传入 --en "<English academic terms>" 后重试。`,
+      );
+      process.exit(3);
+    }
+    dossier = buildDossier(arg1, [...new Set([arg1, ...englishQueries])], filtered, limit);
   } else {
-    throw new Error(`未知子命令：${cmd}（支持 search / arxiv / doi）`);
+    throw new Error(`未知子命令：${cmd}（支持 search / arxiv / doi / add-fact / lock）`);
   }
 
   let written = null;
   if (topicDir) {
-    written = writeToTopicDir(topicDir, dossier);
+    written = writeToTopicDir(topicDir, dossier, { replaceUnlocked });
   }
 
   console.log(

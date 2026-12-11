@@ -95,18 +95,24 @@ const INVESTIGATION_EXECUTION_BRIEF = `
 - **联网白名单与零 \`npx\`**：调用 \`research.mjs\` / \`capture.mjs\` / \`fetch.mjs\` / \`tts_doubao_engine.py\` / \`sfx-source.py\`（仅 \`search\`/\`get\`）时首次即显式开网，无需单独 \`--test-connection\`；严禁裸跑 \`npx tsc\` / \`npx remotion\`。
 `;
 
-export function buildManualTopicAgentPrompt({ topicId, title, topicDir, durationTier = 'T2' } = {}) {
-  const tier = DURATION_TIER_MAP[durationTier] || DURATION_TIER_MAP.T2;
+export function buildManualTopicAgentPrompt({ topicId, title, topicDir, durationTier = '' } = {}) {
+  const tier = durationTier ? DURATION_TIER_MAP[durationTier] : null;
   return [
     `你正在执行新选题 **${topicId}「${title}」** 的全流程制作任务（本会话为该选题的唯一专属会话，后续所有工序都在本会话内完成，直到归档交付至成片库）。`,
     '',
-    '请按以下顺序推进：',
+    '请按以下顺序推进（严格对齐 CLI 先调研后定档路线）：',
     '1. 先执行 `node tools/topic-radar/sync-bridge.mjs` 自动刷新工作台桥接。',
-    `2. 选题目录已创建在 \`${topicDir}\`，目标时长架构：**${tier.name}（${tier.targetDuration}，${tier.wordBudget}，${tier.structureName}，证据深度：${tier.evidenceDepth}）**。`,
-    `3. 立刻启动阶段 0：联网查 72h 最新动态 + 运行 \`node tools/paper-research/research.mjs search ${shellQuote(title)} --topic-dir ${shellQuote(topicDir)}\` 落盘可溯源文献档案 + 运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取网页/论文/国标 2x 高清原件截图与 \`focusBox\` 坐标至 \`素材/evidence/\`。`,
-    '4. 同步补全 `文案/topic-brief.json`（含完整不截断的 8 平台标题 + cinema/surreal/macro 三套中英双语封面生图提示词 `coverPrompts`）与 `文案/cover-prompts.md`。',
+    tier
+      ? `2. 选题目录已创建在 \`${topicDir}\`，当前已锁定目标时长架构：**${tier.name}（${tier.targetDuration}，${tier.wordBudget}，${tier.structureName}，证据深度：${tier.evidenceDepth}）**。`
+      : `2. 选题目录已创建在 \`${topicDir}\`，**当前不预设时长档位**——严禁拍脑袋先定 T1–T4，必须先完成阶段 0 实证调查，再给出推荐并等用户拍板定档。`,
+    `3. 立刻启动阶段 0 双轨取证（**严禁直接把完整中文长标题/问句裸传给 \`research.mjs search\`**）：先从标题拆出 2–4 个核心实体短词与对应英文学术词，① 学术轨先不带 \`--topic-dir\` 执行 \`node tools/paper-research/research.mjs search "<核心短词>" --en "<English academic terms>"\` 预览 \`facts_preview\`，确认 100% 切题后再带 \`--topic-dir ${shellQuote(topicDir)}\`（或单篇 \`arxiv\` / \`doi\`）落盘（如草稿需重洗可加 \`--replace-unlocked\`）；② 产业/国标/公告轨联网查 72h 最新动态与企业公告/研报/国标直链，并用 \`node tools/paper-research/research.mjs add-fact --topic-dir ${shellQuote(topicDir)} --url "<直链>" --title "<标题>" --publisher "<机构>" --year "<年>" --quote "<原文摘录>"\` 规范入账；③ 核验无误后运行 \`node tools/paper-research/research.mjs lock --topic-dir ${shellQuote(topicDir)}\` 冻结 \`文案/locked-evidence.json\`，再运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 抓取 2x 高清原件截图与 \`focusBox\` 坐标至 \`素材/evidence/\`。`,
+    tier
+      ? '4. 同步补全 `文案/topic-brief.json`（含完整不截断的 8 平台标题 + cinema/surreal/macro 三套中英双语封面生图提示词 `coverPrompts`）与 `文案/cover-prompts.md`。'
+      : '4. 阶段 0 调查完成后，严格依据实际核实的一手信源数量、学术纵深、时效属性与视觉证据完备度，对照 `references/narrative-architectures.md`（及 `tools/topic-radar/tracks.mjs` 的 `recommendDurationTier` 4 维打分 + 3 条硬天花板），向用户汇报 **阶段 0 取证简报** 与 **T1–T4 2.0 推荐时长档位及量化理由**（若触发封顶如 T1，同时说明升档至 T2/T3 还需补充哪些一手信源）。',
     INVESTIGATION_EXECUTION_BRIEF.trim(),
-    '5. 完成后给出简短立项简报，并直接连续推进口播写稿、豆包配音、三级子分镜实现、声音设计、前置 QA、关键静帧独立终审，直至归档交付至成片库。',
+    tier
+      ? '5. 完成后给出简短立项简报，并直接连续推进口播写稿、豆包配音、三级子分镜实现、声音设计、前置 QA、关键静帧独立终审，直至归档交付至成片库。'
+      : '5. **【必须暂停确认】在用户明确拍板确认最终时长档位前，严禁擅自回填 `durationTier`、严禁进入口播写稿或豆包配音。** 请向用户提供清晰选择：① 按推荐档位开做；② 手动指定其他档位（T1/T2/T3/T4，若当前证据不足以支撑所选档位则先定向补挖一手材料）；③ 调整切角或暂缓。待用户确认档位后，再将最终 `durationTier` 回填至 `选题.json`、`文案/topic-brief.json`（含 8 平台标题与三套 `coverPrompts`）及 `文案/cover-prompts.md`，并一路全自动推进口播写稿、豆包配音、三级子分镜实现、声音设计、前置 QA、关键静帧独立终审，直至归档交付至成片库。',
   ].join('\n');
 }
 
@@ -123,7 +129,7 @@ export function buildPromoteResumePrompt({ topicId, title, topicDir, durationTie
     '',
     '请立刻执行：',
     '1. 运行 `node tools/topic-radar/sync-bridge.mjs` 保持桥接最新；',
-    `2. 读取 \`${briefPath}\`（内含独有观点、72h 热点、学术底座、8 平台标题、${tier.id} 2.0 叙事骨架、\`tierRecommendation\` 证据增补目标与封面生图提示词 \`coverPrompts\`）以及 \`文案/research-dossier.md\` 与 \`文案/locked-evidence.json\`（**立项已固化锁定的种子证据，严禁覆盖丢失**）；请先按 \`tierRecommendation.minAdditionalSources\` 增量运行 \`node tools/paper-research/research.mjs search ... --topic-dir ${shellQuote(topicDir)}\` 补足去重一手材料（脚本会自动置顶保留全部锁定证据并去重追加），再运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取原件高清证据截图与 \`focusBox\` 坐标至 \`素材/evidence/\`；`,
+    `2. 读取 \`${briefPath}\`（内含独有观点、72h 热点、学术底座、8 平台标题、${tier.id} 2.0 叙事骨架、\`tierRecommendation\` 证据增补目标与封面生图提示词 \`coverPrompts\`）以及 \`文案/research-dossier.md\` 与 \`文案/locked-evidence.json\`（**立项已固化锁定的种子证据，严禁覆盖丢失**）；请先按 \`tierRecommendation.minAdditionalSources\` 增量补足去重一手材料：**严禁裸传长问句给 \`research.mjs\`**，学术轨先以核心短词 + \`--en "<English terms>"\` 不带 \`--topic-dir\` 试搜预览，确认切题后再带 \`--topic-dir ${shellQuote(topicDir)}\`（或精准 \`arxiv\` / \`doi\`）增量落盘，非学术一手网页（公告/研报/国标）用 \`add-fact --topic-dir ${shellQuote(topicDir)}\` 入账（脚本自动置顶保留全部锁定证据并去重追加），再运行 \`node tools/evidence-capture/capture.mjs ${shellQuote(topicDir)}\` 自动抓取原件高清证据截图与 \`focusBox\` 坐标至 \`素材/evidence/\`；`,
     '3. 遵循仓库 `AGENTS.md`、`SKILL.md`、`references/narrative-architectures.md` 与 `references/scriptwriter-persona.md`，连续推进口播定稿与豆包配音 → 三级子分镜实现 → 声音设计 → 8 平台交付包与前置 QA → 关键静帧独立终审 → `--deliver --no-open` 归档入成片库（若需要确认大纲或风格，先简明列出关键确认项再继续）。',
     INVESTIGATION_EXECUTION_BRIEF.trim(),
   ].join('\n');

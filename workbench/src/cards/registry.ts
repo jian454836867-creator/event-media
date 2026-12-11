@@ -6,11 +6,13 @@ import { flashCutCard } from "./inkpress/flash-cut";
 import { audioClipCard, imageClipCard, videoClipCard } from "./media-cards";
 import { BG_CARDS } from "./background-cards";
 import { DEMO_CARDS } from "./demoCards";
+import { ARCHETYPE_CARDS } from "./archetypeCards";
 import { PROJECT_CARDS } from "./projectCards";
 import { LEGACY_CARDS } from "./legacyCards";
 import { buildCardRegistry } from "./buildRegistry";
 
 /** 注册表（同 id 先到先得）：
+ *  - 编辑部母版：22 大全新原生 Remotion 受控叙事母版（默认 light-ui + 事件/SHIJIAN 字墙）
  *  - 工作台原生卡：通用文字 / Ink Press 字卡 / 解说条 / 闪白转场（全部 schema 参数化）
  *  - 媒体卡：音频 / 视频 / 图片（成片工程 public/ 与仓库音效库都走它们）
  *  - 背景卡
@@ -18,6 +20,7 @@ import { buildCardRegistry } from "./buildRegistry";
  *  - 动效库：demos/ 150 个 demo 组件（gen-index 静态索引）
  *  - 旧工程兼容卡：只进入 CARDS，不进入素材库 / Studio 使用的 CARD_LIST */
 const ALL: CardDef[] = [
+  ...ARCHETYPE_CARDS,
   textBasicCard,
   titleCardCard,
   captionStripCard,

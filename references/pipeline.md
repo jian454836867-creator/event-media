@@ -23,7 +23,7 @@
 
 1. **立项**：在工作台「新建选题」一键立项（系统通过 `recommendDurationTier(cand)` 按取证密度自动推荐并预选 T1–T4 2.0 档位，用户拍板或手动改档后立项），或运行 `node workbench/scripts/new-topic.mjs "选题名称"`。所有资料严格收口于 `项目输出/<编号>/`（`文案/`、`素材/`、`工程/`、`成片/`、`交付包/`）。
 2. **档位与叙事骨架**：按 `references/narrative-architectures.md` 锁定 T1–T4 2.0 时长档位（`T1 30–75s / T2 75s–4m / T3 4–10m / T4 10m+`）及 6 大叙事模型第 2/3 幕动态变阵策略。
-3. **增量深挖一手档案**：按 `tools/paper-research/README.md` 显式开网执行 `node tools/paper-research/research.mjs search "<选题>" --topic-dir "项目输出/<编号>"`（或 `arxiv` / `doi` 子命令），按 `topic-brief.json` 的 `tierRecommendation.minAdditionalSources` 补足去重一手材料（脚本自动置顶保留 `locked-evidence.json` 中的 `F01..F0k`，仅去重追加新材料至 `文案/research-dossier.json/.md` 与 `source-ledger.md`）。
+3. **双轨增量深挖一手档案**：按 `tools/paper-research/README.md` 显式开网执行双轨取证（**严禁把中文长标题/问句裸传给 `research.mjs search`**）：① 学术轨先拆 2–4 个核心实体短词 + `--en "<English academic terms>"` 不带 `--topic-dir` 试搜预览，确认切题后再带 `--topic-dir "项目输出/<编号>"`（或单篇 `arxiv` / `doi`）落盘，重洗未锁定草稿可加 `--replace-unlocked`；② 产业公告/研报/国标等非学术一手网页通过 `add-fact --topic-dir "项目输出/<编号>"` 规范入账；③ 手动立项核验无误后执行 `lock --topic-dir "项目输出/<编号>"` 冻结 `文案/locked-evidence.json`（雷达立项已自动冻结；脚本始终置顶保留锁定证据并去重追加至 `文案/research-dossier.json/.md` 与 `source-ledger.md`）。
 4. **原件取证截图**：显式开网运行 `node tools/evidence-capture/capture.mjs "项目输出/<编号>"`，抓取 2x 高清原件截图及词/行级精确坐标 `anchorBoxes` / `bgLuminance` 至 `素材/evidence/{F01.png..., manifest.json}`。
 
 **产出**：`文案/topic-brief.json`、`文案/locked-evidence.json`、`文案/research-dossier.json/.md`、`文案/source-ledger.md`、`素材/evidence/manifest.json`。
@@ -44,7 +44,7 @@
 
 1. **视觉与动效 tokens**：根据选题调性与主理人纪实/深拆质感锁定色板、字体、明暗节奏与动效性格 tokens（能量轴 + 调性轴，写入 `design-spec.md`；如需定调可先用纯 HTML/CSS 静态 styleframe 验证，不预渲染视频）。
 2. **三步选卡映射**：按 `references/narrative-architectures.md` 执行「故事段落 → 视觉表现形式 → 124 张镜头配方卡（150 条动态样片）」映射。一种动画手法全片只当一次主角，避免同质化。
-3. **解析索引与源码定位**：用 `gallery/api/library.json` 校验卡名与 `style-key`，完整读取选中卡片全文并按“参考实现”定位对应 `demos/` TSX 源码与参考样片路径。
+3. **解析索引与时间配方解耦**：用 `gallery/api/library.json` 校验卡名与 `style-key`，查阅 `demos/` 时**只提取时间曲线、弹簧阻尼、配色与图形隐喻（优先复用 `assets/lib/helpers/motionRecipes.ts`），严禁拷贝 `demos/` 的绝对像素坐标、全屏无避让区结构与固定 `180f` 帧号表**。
 
 **产出**：`design-spec.md`（色板/字体/动效 tokens + 镜头卡映射表）。
 
@@ -55,9 +55,9 @@
 1. **帧级时间轴与三级嵌套**：依据阶段 1 锁定的母分镜配音时长，规划「幕/章 → 母分镜（`S01..Sxx`）→ 视觉子分镜（`Sxx-A/B/C`）」方案：`<9s` 不拆（`S01` 开场快切除外）、`9s–17s` 拆 `1–2` 子镜、`18s–28s` 拆 `2–3` 子镜。
 2. **四类子分镜职责与时长护栏**：
    - `evidence_video`（`3.5s–7.0s`，`S01` 特例 `1.5s–2.5s`）：纯净证据原片，使用 `PureEvidenceVideo.tsx` 物理禁叠数据卡；
-   - `bridge_data`（`5.5s–14.0s`）：使用 `LoopingBgVideo.tsx` 低干扰过桥衬底 + `ShotFrame` 前景数据卡；
+   - `bridge_data`（`5.5s–14.0s`）：使用 `LoopingBgVideo.tsx` 低干扰过桥衬底 + `assets/lib/archetypes/` 受控叙事母版（或 `ShotFrame` 2.0 前景数据卡）；
    - `evidence_doc`（`>= 8.0s`，相邻间隔 `>= 25s`）：使用 `EvidenceShot.tsx` 荧光黄双模笔触 + `anchorBoxes` 精确坐标；
-   - `mechanism_canvas`（`6.0s–14.0s`）：连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
+   - `mechanism_canvas`（`6.0s–14.0s`）：**默认使用** `assets/lib/archetypes/` 41 大编辑部浅色 UI 受控母版（选型、Props 规范与禁忌详参 `references/editorial-archetypes.md`；默认 `light-ui` 皮肤配 `事件 / SHIJIAN` 品牌字墙，可切 `cut-desk` / `renzhi` / `xuge` / `zhangfei`）；仅在编辑部母版无法满足需求时才使用定制机制镜或其他动效，且全片动效类镜头中**编辑部母版与非编辑部动效比例必须 >= 8:2（非编辑部占比 <= 20%，由 `pre-deliver-qa.mjs` 硬门禁拦截）**；连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
 3. **落盘逐段素材台账**：生成 `素材/asset-coverage.json`（按子分镜粒度登记 `parentShotId`、`shotRole`、`visualType`、`durationSec`、`publicPath` 与来源留痕），确保去重真实动态影像占比 `>= 50%`、无连续 3 模板。
 4. **若用户指定强节奏 BGM**：按 `references/music-beat-sync.md` 先出音乐结构表，镜头边界锚到 `beatF(n)`。
 

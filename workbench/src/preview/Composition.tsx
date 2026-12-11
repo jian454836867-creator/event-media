@@ -72,7 +72,12 @@ export const MainComposition: React.FC<{ project: ProjectData }> = ({ project })
               );
             }
             return (
-              <Sequence key={clip.id} from={clip.start} durationInFrames={duration}>
+              <Sequence
+                key={clip.id}
+                from={clip.start}
+                durationInFrames={duration}
+                premountFor={Math.min(Math.max(0, clip.start), Math.round(project.fps * 1.0))}
+              >
                 <AbsoluteFill
                   style={{
                     opacity: clip.opacity,

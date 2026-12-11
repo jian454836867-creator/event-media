@@ -1,5 +1,6 @@
 import React from 'react';
 import { interpolate, useCurrentFrame } from 'remotion';
+import { useHyperFramesAuditProbe } from './HyperFramesLayoutProbe';
 
 export interface NarrationCaptionProps {
   /** 单行字幕文案（AGENTS.md 口径：每条 <= 22 字） */
@@ -28,6 +29,7 @@ export const NarrationCaption: React.FC<NarrationCaptionProps> = ({
   color = '#F8FAFC',
   bottom = 24,
 }) => {
+  useHyperFramesAuditProbe();
   const frame = useCurrentFrame();
   if (!text.trim()) return null;
 
@@ -41,6 +43,7 @@ export const NarrationCaption: React.FC<NarrationCaptionProps> = ({
 
   return (
     <div
+      data-hf-overlay="narration-caption"
       style={{
         position: 'absolute',
         left: 0,

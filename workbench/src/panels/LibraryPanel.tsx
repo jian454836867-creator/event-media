@@ -30,11 +30,13 @@ const NON_MOTION_CATS = new Set(["成片单元", "音频", "素材", "背景"]);
 
 
 
-/** 进入视口才加载并循环播放的预览视频 */
+/** 按需悬停激活的素材缩略视频：平时仅加载静态首帧，悬停满 120ms 且主预览暂停时才播放，杜绝后台抢占硬件解码器 */
 const LazyLoopVideo: React.FC<{ src: string }> = ({ src }) => {
   const ref = useRef<HTMLVideoElement>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const [visible, setVisible] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [hovered, setHovered] = useState(false);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -44,25 +46,53 @@ const LazyLoopVideo: React.FC<{ src: string }> = ({ src }) => {
     io.observe(el);
     return () => io.disconnect();
   }, []);
+
+  // 主预览器一点播放立即冻结左侧素材缩略视频
   useEffect(() => {
-    if (visible) setLoaded(true);
-  }, [visible]);
+    return useStore.subscribe((state, prev) => {
+      if (state.playing && !prev.playing) {
+        ref.current?.pause();
+      }
+    });
+  }, []);
+
   useEffect(() => {
     const el = ref.current;
-    if (!el || !loaded) return;
-    if (visible) el.play().catch(() => {});
-    else el.pause();
-  }, [visible, loaded]);
+    if (!el) return;
+    if (visible && hovered && !useStore.getState().playing) {
+      el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [visible, hovered]);
+
+  useEffect(
+    () => () => {
+      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    },
+    [],
+  );
+
   return (
     <video
       ref={ref}
       className="lib-thumb"
-      src={loaded ? src : undefined}
+      src={visible ? src : undefined}
       muted
       loop
       playsInline
-      autoPlay
-      preload="none"
+      preload="metadata"
+      onPointerEnter={() => {
+        if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = window.setTimeout(() => setHovered(true), 120);
+      }}
+      onPointerLeave={() => {
+        if (hoverTimerRef.current !== null) {
+          window.clearTimeout(hoverTimerRef.current);
+          hoverTimerRef.current = null;
+        }
+        setHovered(false);
+      }}
     />
   );
 };
@@ -367,8 +397,8 @@ export const LibraryPanel: React.FC = () => {
       !m.file.startsWith("legacy-textures/"),
   );
 
-  // 动效库：工作台原生卡靳前，然后按画廊分类
-  const motionGroups = ["工作台", ...DEMO_CATEGORIES]
+  // 动效库：编辑部母版与工作台原生卡靠前，然后按画廊分类
+  const motionGroups = ["编辑部母版", "工作台", ...DEMO_CATEGORIES]
     .map((cat) => ({ cat, cards: motionCards.filter((c) => c.category === cat) }))
     .filter((g) => g.cards.length > 0);
 
@@ -464,7 +494,7 @@ export const LibraryPanel: React.FC = () => {
                 id={`media:${dir}`}
                 label={dir === "imported" ? "本地导入素材" : dir}
                 count={items.length}
-                defaultOpen={dir === "imported" || items.length <= 12}
+                defaultOpen={dir === "imported"}
               >
                 <div className="lib-grid">
                   {items.map((m) => (
@@ -495,7 +525,13 @@ export const LibraryPanel: React.FC = () => {
 
         {tab === "cards" &&
           motionGroups.map((g) => (
-            <Group key={g.cat} id={`cat:${g.cat}`} label={tx(g.cat)} count={g.cards.length} defaultOpen={g.cat === "工作台"}>
+            <Group
+              key={g.cat}
+              id={`cat:${g.cat}`}
+              label={tx(g.cat)}
+              count={g.cards.length}
+              defaultOpen={g.cat === "编辑部母版" || g.cat === "工作台"}
+            >
               <div className="lib-grid">
                 {g.cards.map((card) => (
                   <CardCell key={card.id} card={card} />

@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { computeSourceCreditLayout } from '../../assets/lib/helpers/subshotMetrics.ts';
 import { PLATFORMS, validatePublishPackage } from '../../workbench/scripts/cover-package.mjs';
 import { mediaToolEnv } from '../narration/audio-assets.mjs';
@@ -34,6 +34,10 @@ import {
   validateReadingBudgets,
 } from '../shared/investigation-rules.mjs';
 import { resolveMediaBin } from '../shared/media-bin.mjs';
+import { computeSrcFingerprint, formatHfLayoutBlocker } from './hf-layout-gate.mjs';
+
+const QA_HERE = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ASSETS_LIB_DIR = path.resolve(QA_HERE, '../../assets/lib');
 
 const [NODE_MAJOR, NODE_MINOR] = String(process.versions.node || '0.0')
   .split('.')
@@ -550,18 +554,112 @@ export function findEvidenceVideoViolationsInCode(cleanCode) {
   );
 }
 
+const CONTROLLED_ARCHETYPE_COMPONENTS = [
+  'DropCurveShot',
+  'DivergeCurveShot',
+  'MatrixGridShot',
+  'FlipBoardShot',
+  'DepthLayersShot',
+  'CognitionFlipShot',
+  'QuoteCiteShot',
+  'HotRankShot',
+  'ChecklistPaperShot',
+  'MarkerStatementShot',
+  'HeroRevealShot',
+  'TallyNumberShot',
+  'FocusCalloutShot',
+  'EditorialListShot',
+  'IsoLayersShot',
+  'FlowNodesShot',
+  'ChipsBurstShot',
+  'RouteMapShot',
+  'NotifyStackShot',
+  'PostFeedShot',
+  'LogoEquationShot',
+  'ShuffleCardsShot',
+  'ShowcaseWallShot',
+  'SlideWallShot',
+  'ChatWallShot',
+  'GlyphCutShot',
+  'GlitchTitleShot',
+  'FilmLeakShot',
+  'EvidenceMetricShot',
+  'LoupeZoomShot',
+  'PhoneCastShot',
+  'GrowZoomShot',
+  'PromptTypeShot',
+  'InspectorPanelShot',
+  'RulerChapterShot',
+  'CardGlitchDemoShot',
+  'TextSwapShot',
+  'BoardingPassShot',
+  'LuggageTagShot',
+  'DynamicIslandShot',
+  'BrandSignOutroShot',
+];
+
+const CONTROLLED_ARCHETYPE_RE = new RegExp(
+  `<\\s*(?:${CONTROLLED_ARCHETYPE_COMPONENTS.join('|')})\\b`,
+);
+
 /**
- * 门禁 ④：扫描 TSX 中的 <EvidenceShot> / <SourceCredit> 是否漏传 duration（默认 240f/150f 极易提前退场或滞留）
+ * 门禁 ⑨：编辑部母版 8:2 配比铁律
+ * - 全片 bridge_data / mechanism_canvas 动效类镜头默认使用 22 大编辑部母版
+ * - 仅在母版无法满足需求时使用定制/其他动效，且非编辑部母版占比严格 <= 20%（编辑部母版 >= 80%）
+ */
+export function checkEditorialArchetypeRatio(motionEntries, blockers) {
+  const total = motionEntries.length;
+  const editorial = [];
+  const custom = [];
+  for (const entry of motionEntries) {
+    const clean = stripJsComments(entry.code || '');
+    if (CONTROLLED_ARCHETYPE_RE.test(clean)) {
+      editorial.push(entry);
+    } else {
+      custom.push(entry);
+    }
+  }
+  const editorialRatio = total > 0 ? editorial.length / total : 1;
+  const customRatio = total > 0 ? custom.length / total : 0;
+  // 样本 >= 5 个动效类镜头时强制执行 8:2 硬阻断（<= 20% 定制上限）
+  if (total >= 5 && customRatio > 0.2 + 1e-6) {
+    const customList = custom.map((c) => `${c.id}(${c.rel})`).join(', ');
+    blockers.push(
+      `编辑部母版配比不达标（8:2 红线）：当前动效/数据/机制镜头共 ${total} 个，编辑部母版 ${editorial.length} 个（${Math.round(editorialRatio * 100)}%）、非编辑部定制/其他动效 ${custom.length} 个（${Math.round(customRatio * 100)}% > 20% 上限）。请将可替代镜头改用 assets/lib/archetypes/ 22 大编辑部母版（超标镜头：${customList}）`,
+    );
+  }
+  return {
+    total,
+    editorialCount: editorial.length,
+    customCount: custom.length,
+    editorialRatio,
+    customRatio,
+    customIds: custom.map((c) => c.id),
+  };
+}
+
+/**
+ * 门禁 ④：扫描 TSX 中的 <EvidenceShot> / <SourceCredit> 及受控叙事母版是否漏传 duration（或母版漏传 shotId）
  */
 export function scanMissingDurationProps(code, relPath, blockers) {
   const clean = stripJsComments(code);
   const hits = [];
-  for (const { tagName: compName, attrs, line } of scanJsxOpeningTags(clean, ['EvidenceShot', 'SourceCredit'])) {
-    if (/\bduration\s*=/.test(attrs) || /\{\s*\.\.\./.test(attrs)) continue;
-    hits.push({ file: relPath, line, component: compName });
-    blockers.push(
-      `<${compName}> 缺少必填属性 duration（命中：${relPath}:${line}；组件默认 240f/150f，必须显式传入子分镜实际帧数）`,
-    );
+  const allTargets = ['EvidenceShot', 'SourceCredit', ...CONTROLLED_ARCHETYPE_COMPONENTS];
+  const archetypeSet = new Set(CONTROLLED_ARCHETYPE_COMPONENTS);
+  for (const { tagName: compName, attrs, line } of scanJsxOpeningTags(clean, allTargets)) {
+    if (/\{\s*\.\.\./.test(attrs)) continue;
+    if (!/\bduration\s*=/.test(attrs)) {
+      hits.push({ file: relPath, line, component: compName });
+      blockers.push(
+        `<${compName}> 缺少必填属性 duration（命中：${relPath}:${line}；必须显式传入子分镜实际帧数）`,
+      );
+    }
+    if (archetypeSet.has(compName) && !/\bshotId\s*=/.test(attrs)) {
+      hits.push({ file: relPath, line, component: compName, missing: 'shotId' });
+      blockers.push(
+        `<${compName}> 缺少必填属性 shotId（命中：${relPath}:${line}；用于 DOM 几何门禁精准定位镜头）`,
+      );
+    }
   }
   return hits;
 }
@@ -830,6 +928,130 @@ export function scanPaperIdCrossCheck(textsWithOrigin, dossierData, blockers) {
   return hits;
 }
 
+/**
+ * 门禁 ⑦：封堵单集 工程/src/ 根目录或 shots/ 下平铺与 assets/lib/ 同名的野生底座副本
+ */
+export function scanRogueLibCopies(srcDir, topicDir, blockers, assetsLibDir = DEFAULT_ASSETS_LIB_DIR) {
+  if (!srcDir || !fs.existsSync(srcDir) || !assetsLibDir || !fs.existsSync(assetsLibDir)) return [];
+  const canonicalLibFiles = new Set();
+  for (const ent of readdirClean(assetsLibDir, { withFileTypes: true })) {
+    if (!ent.isFile()) continue;
+    if (/\.(ts|tsx)$/i.test(ent.name) && !/\.test\.tsx?$/i.test(ent.name)) {
+      canonicalLibFiles.add(ent.name);
+    }
+  }
+  const hits = [];
+  const walk = (dir) => {
+    for (const ent of readdirClean(dir, { withFileTypes: true })) {
+      if (ent.name.startsWith('.') || ent.name === 'node_modules' || isJunkFile(ent.name)) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (dir === srcDir && (ent.name === 'lib' || ent.name === 'helpers')) continue;
+        walk(full);
+      } else if (ent.isFile() && canonicalLibFiles.has(ent.name)) {
+        const rel = path.relative(topicDir, full);
+        hits.push({ file: rel, canonicalName: ent.name });
+        blockers.push(
+          `[HF_STATIC_ROGUE_LIB_COPY] 检测到单集目录存在野生底座副本：${rel}（与 assets/lib/${ent.name} 同名，极易绕过底座修复并引发 preserve-3d/安全区回归；请删除该副本并统一从 src/lib/ 导入，运行 node workbench/scripts/init-episode.mjs --sync-lib 刷新底座）`,
+        );
+      }
+    }
+  };
+  walk(srcDir);
+  return hits;
+}
+
+/**
+ * 门禁 ⑧：主内容区禁止手写裸 position: 'absolute' + top/left 卡片堆叠（bridge_data / mechanism_canvas）
+ */
+export function scanRawAbsoluteLayoutStacking(code, relPath, blockers, { shotRole = '' } = {}) {
+  const clean = stripJsComments(code);
+  if (/data-hf-custom-canvas\s*=\s*['"]approved['"]/.test(clean)) return [];
+
+  const isTargetRole = shotRole === 'bridge_data' || shotRole === 'mechanism_canvas';
+  if (!isTargetRole) return [];
+
+  const usesManagedLayout = /\bShotFrame\b/.test(clean) || /['"][^'"]*archetypes[^'"]*['"]/.test(clean);
+  const absCoordHits = [];
+  const styleBlockRe = /style\s*=\s*\{\s*\{([\s\S]*?)\}\s*\}/g;
+  let m;
+  while ((m = styleBlockRe.exec(clean)) !== null) {
+    const body = m[1];
+    if (!/\bposition\s*:\s*['"]absolute['"]/.test(body)) continue;
+    // 排除全屏背景/遮罩 inset: 0
+    if (/\binset\s*:\s*0\b/.test(body)) continue;
+    const topMatch = body.match(/\btop\s*:\s*(\d{2,4})\b/);
+    const leftMatch = body.match(/\bleft\s*:\s*(\d{2,4})\b/);
+    if (topMatch || leftMatch) {
+      const topVal = topMatch ? Number(topMatch[1]) : 0;
+      const leftVal = leftMatch ? Number(leftMatch[1]) : 0;
+      // 仅统计主内容区坐标堆叠（排除顶栏 <= 64px 的微标与 0 贴边）
+      if (topVal >= 120 || (topVal >= 70 && leftVal >= 120)) {
+        const line = clean.slice(0, m.index).split('\n').length;
+        absCoordHits.push({ line, top: topVal, left: leftVal });
+      }
+    }
+  }
+
+  const hits = [];
+  if (!usesManagedLayout && absCoordHits.length >= 2) {
+    hits.push({ file: relPath, reason: 'missing_shotframe_and_raw_absolute', count: absCoordHits.length });
+    blockers.push(
+      `[HF_STATIC_RAW_ABSOLUTE_LAYOUT] ${shotRole} 镜头未接入 ShotFrame 且手写 ${absCoordHits.length} 处裸 position:'absolute' 坐标堆叠（命中：${relPath}:${absCoordHits[0].line}；请改用 ShotFrame Flex/Grid 骨架或受控母版）`,
+    );
+  } else if (usesManagedLayout && absCoordHits.length >= 3) {
+    hits.push({ file: relPath, reason: 'excessive_raw_absolute_inside_shotframe', count: absCoordHits.length });
+    blockers.push(
+      `[HF_STATIC_RAW_ABSOLUTE_LAYOUT] ${shotRole} 镜头在主内容区手写 ${absCoordHits.length} 处硬编码 position:'absolute' top/left 堆叠（命中：${relPath}:${absCoordHits[0].line}；请改用 Flex/Grid 槽位与 VoiceReveal 相对归零动效）`,
+    );
+  }
+  return hits;
+}
+
+/**
+ * 核验 文案/review/hf-layout-report.json（若存在则强校验通过且源码指纹未过期）
+ */
+export function checkHfLayoutReport(topicDir, blockers, warnings) {
+  const reportPath = path.join(topicDir, '文案', 'review', 'hf-layout-report.json');
+  if (!fs.existsSync(reportPath)) {
+    return { present: false, ok: true };
+  }
+  let report;
+  try {
+    report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+  } catch (err) {
+    blockers.push(`文案/review/hf-layout-report.json JSON 损坏：${err.message}（请重跑 verify-episode.mjs）`);
+    return { present: true, ok: false };
+  }
+  const srcDir = path.join(topicDir, '工程', 'src');
+  const currentFp = computeSrcFingerprint(srcDir);
+  const stale = Boolean(report?.srcFingerprint && currentFp && report.srcFingerprint !== currentFp);
+  if (stale) {
+    blockers.push(
+      `文案/review/hf-layout-report.json 源码指纹已过期（报告=${report.srcFingerprint}，当前=${currentFp}），请重跑 node tools/qa/verify-episode.mjs 刷新渲染期 DOM 几何门禁`,
+    );
+  }
+  const reportBlockers = Array.isArray(report?.blockers) ? report.blockers : [];
+  if (report?.ok !== true || reportBlockers.length > 0) {
+    for (const b of reportBlockers.slice(0, 10)) {
+      blockers.push(`渲染期 DOM 几何阻断：${formatHfLayoutBlocker(b)}`);
+    }
+    if (reportBlockers.length === 0) {
+      blockers.push('文案/review/hf-layout-report.json 标记未通过（ok !== true），请修复后重跑 verify-episode.mjs');
+    }
+  }
+  if (Array.isArray(report?.warnings) && report.warnings.length > 0) {
+    warnings.push(`渲染期 DOM 几何存在 ${report.warnings.length} 条字高/布局提示（详见 文案/review/hf-layout-report.json）`);
+  }
+  return {
+    present: true,
+    ok: !stale && report?.ok === true && reportBlockers.length === 0,
+    stale,
+    blockerCount: reportBlockers.length,
+    auditedFrameCount: Number(report?.auditedFrameCount || 0),
+  };
+}
+
 function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings, { evidenceManifest = null, dossierData = null } = {}) {
   const srcDir = path.join(topicDir, '工程', 'src');
   const publicDir = path.join(topicDir, '工程', 'public');
@@ -848,6 +1070,8 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
   const missingDurationHits = [];
   const nonDeterministicHits = [];
   const manifestCrossCheckHits = [];
+  const rogueLibCopies = scanRogueLibCopies(srcDir, topicDir, blockers);
+  const rawAbsoluteLayoutHits = [];
   const paperIdCrossCheckTexts = [];
 
   const allReferencedAssets = new Map(); // assetRelPath -> fileRel
@@ -913,26 +1137,40 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     }
   }
 
-  // 门禁 ①（基于 asset-coverage.json shotRole === 'evidence_video' 映射独立分镜文件）
+  // 门禁 ①、门禁 ⑧ 与门禁 ⑨（基于 asset-coverage.json shotRole 映射独立分镜文件）
   const covSegments = Array.isArray(coverage?.segments) ? coverage.segments : [];
+  const checkedRawAbsFiles = new Set();
+  const motionShotEntries = [];
   for (const seg of covSegments) {
-    if (seg?.shotRole !== 'evidence_video') continue;
-    const explicitFile = seg.componentFile ? path.join(srcDir, seg.componentFile) : null;
+    const explicitFile = seg?.componentFile ? path.join(srcDir, seg.componentFile) : null;
     const targetFile =
       explicitFile && fs.existsSync(explicitFile)
         ? explicitFile
-        : matchShotFileForSegmentId(seg.id, userFiles);
+        : matchShotFileForSegmentId(seg?.id, userFiles);
     if (!targetFile) continue;
-    const clean = stripJsComments(fs.readFileSync(targetFile, 'utf8'));
+    const rawCode = fs.readFileSync(targetFile, 'utf8');
     const rel = path.relative(topicDir, targetFile);
-    const illegal = findEvidenceVideoViolationsInCode(clean);
-    if (illegal.length > 0 && !evidenceVideoViolations.some((v) => v.file === rel)) {
-      evidenceVideoViolations.push({ file: rel, components: illegal });
-      blockers.push(
-        `evidence_video 子分镜 ${seg.id}（${rel}）严禁引入或叠加数据卡片/数字动效组件（命中：${illegal.join(', ')}）`,
+    if (seg?.shotRole === 'evidence_video') {
+      const clean = stripJsComments(rawCode);
+      const illegal = findEvidenceVideoViolationsInCode(clean);
+      if (illegal.length > 0 && !evidenceVideoViolations.some((v) => v.file === rel)) {
+        evidenceVideoViolations.push({ file: rel, components: illegal });
+        blockers.push(
+          `evidence_video 子分镜 ${seg.id}（${rel}）严禁引入或叠加数据卡片/数字动效组件（命中：${illegal.join(', ')}）`,
+        );
+      }
+    } else if (
+      (seg?.shotRole === 'bridge_data' || seg?.shotRole === 'mechanism_canvas') &&
+      !checkedRawAbsFiles.has(targetFile)
+    ) {
+      checkedRawAbsFiles.add(targetFile);
+      motionShotEntries.push({ id: seg.id || path.basename(targetFile), rel, code: rawCode });
+      rawAbsoluteLayoutHits.push(
+        ...scanRawAbsoluteLayoutStacking(rawCode, rel, blockers, { shotRole: seg.shotRole }),
       );
     }
   }
+  checkEditorialArchetypeRatio(motionShotEntries, blockers);
 
   // 门禁 ③：Shot*.tsx 实际媒体引用与 工程/public/、asset-coverage.json、workbench.ts 双向对账防漂移
   if (fs.existsSync(publicDir) && allReferencedAssets.size > 0) {
@@ -1012,6 +1250,8 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     missingDurationProps: missingDurationHits.length,
     nonDeterministicApis: nonDeterministicHits.length,
     manifestCrossCheckIssues: manifestCrossCheckHits.length,
+    rogueLibCopies: rogueLibCopies.length,
+    rawAbsoluteLayoutHits: rawAbsoluteLayoutHits.length,
     paperIdViolations: paperIdViolations.length,
     evidenceVideoViolations: evidenceVideoViolations.length,
     assetDriftHits,
@@ -1258,7 +1498,14 @@ export function runPreDeliverQa(topicDir, options = {}) {
     const narShots = Array.isArray(nar.shots) ? nar.shots : [];
     const outOfBounds = captions.filter((c) => Number(c.from || 0) + Number(c.duration || 0) > Number(nar.total || 0));
     const longCaps = captions.filter((c) => measureCaptionVisualChars(c.text) > 22);
-    const over28sShots = narShots.filter((s) => Number(s.duration || 0) / fps > 28.05);
+    const outroHoldSec = Number.isFinite(Number(narRes.data.outroHoldSec))
+      ? Math.max(0, Number(narRes.data.outroHoldSec))
+      : 0;
+    const over28sShots = narShots.filter((s, idx) => {
+      const rawSec = Number(s.duration || 0) / fps;
+      const effectiveVoiceSec = idx === narShots.length - 1 ? Math.max(0, rawSec - outroHoldSec) : rawSec;
+      return effectiveVoiceSec > 28.05;
+    });
     if (estimated.length > 0) blockers.push(`旁白存在估算词轴镜头：${estimated.join(', ')}`);
     if (outOfBounds.length > 0) blockers.push(`存在 ${outOfBounds.length} 条字幕超出全片总帧数 ${nar.total}`);
     if (longCaps.length > 0) {
@@ -1509,6 +1756,7 @@ export function runPreDeliverQa(topicDir, options = {}) {
     checks.staticCode.paperIdViolations += scriptPaperHits.length;
   }
   checks.audioQa = checkAudioQaReport(topicDir, blockers, warnings, { requireReport: hasNarration });
+  checks.hfLayout = checkHfLayoutReport(topicDir, blockers, warnings);
 
   // 8.5) 选题根目录白名单结构检查 & 立项固化证据防丢失检查
   checks.topicRootStructure = checkTopicRootStructure(topicDir, warnings);

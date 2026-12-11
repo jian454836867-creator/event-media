@@ -241,8 +241,7 @@ for (const d of demos) filesPerSlug.set(d.slug, (filesPerSlug.get(d.slug) ?? 0) 
 // 固化后缀变体 Demo 到画廊 style.key 的映射（原本仅存于 shot-polish/final-notes/*.json）
 const STEM_TO_STYLE_KEY = {
   AxisRescaleShockV2: "axis-rescale-shock",
-  CrashImpactReal: "crash-zoom-punch",
-  CrashZoomReal: "crash-zoom-punch",
+  // 同一目录多 demo 时显式指定 styleKey 映射
   CursorCastEnsemble: "cast-ensemble",
   DiagramCascadeBuild: "diagram-cascade",
   FreezeAnnotateReal: "freeze-annotate",

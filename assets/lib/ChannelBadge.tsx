@@ -1,4 +1,5 @@
 import React from 'react';
+import { useHyperFramesAuditProbe } from './HyperFramesLayoutProbe';
 
 export interface ChannelBadgeProps {
   /** 频道名（默认「事件」） */
@@ -18,6 +19,7 @@ export const ChannelBadge: React.FC<ChannelBadgeProps> = ({
   theme = 'dark',
   style,
 }) => {
+  useHyperFramesAuditProbe();
   const label = name.trim();
   if (!label) return null;
 
@@ -25,6 +27,7 @@ export const ChannelBadge: React.FC<ChannelBadgeProps> = ({
 
   return (
     <div
+      data-hf-overlay="channel-badge"
       style={{
         position: 'absolute',
         top: 48,

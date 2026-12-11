@@ -196,6 +196,7 @@ export const PreviewPanel: React.FC = () => {
   const lockedFilmId = useStore((s) => s.lockedFilmId);
   const previewItem = useStore((s) => s.previewItem);
   const setPreview = useStore((s) => s.setPreview);
+  const playing = useStore((s) => s.playing);
   const [loop, setLoop] = useState(false);
   const [quality, setQualityState] = useState<PreviewQuality>(() => {
     try {
@@ -208,6 +209,30 @@ export const PreviewPanel: React.FC = () => {
     setQualityState(q);
     try { localStorage.setItem(PREVIEW_QUALITY_KEY, q); } catch { /* ignore */ }
   };
+
+  // 实时同步预览画质与播放态至全局标志：供 resolveAssetSrc / PageCam / ShotFrame 零侵入读取
+  useEffect(() => {
+    const win = window as Window & {
+      __WB_PREVIEW_QUALITY__?: PreviewQuality;
+      __WB_PREVIEW_PLAYING__?: boolean;
+    };
+    win.__WB_PREVIEW_QUALITY__ = quality;
+  }, [quality]);
+
+  useEffect(() => {
+    const win = window as Window & { __WB_PREVIEW_PLAYING__?: boolean };
+    win.__WB_PREVIEW_PLAYING__ = playing;
+  }, [playing]);
+
+  // 首帧挂载前先写入当前画质，避免首个渲染周期漏走代理
+  if (typeof window !== "undefined") {
+    const win = window as Window & {
+      __WB_PREVIEW_QUALITY__?: PreviewQuality;
+      __WB_PREVIEW_PLAYING__?: boolean;
+    };
+    win.__WB_PREVIEW_QUALITY__ = quality;
+    win.__WB_PREVIEW_PLAYING__ = playing;
+  }
 
   const contentEnd = projectEndFrame(project);
   const duration = projectDuration(project);
@@ -238,18 +263,9 @@ export const PreviewPanel: React.FC = () => {
     );
   }
 
-  const proxyScale = quality === "fast" ? 0.5 : quality === "smooth" ? 0.67 : 1;
+  // 移除外层缩小再 CSS 放大的假代理模糊壳：保持 100% 锐利矢量文字 + 底层代理流与 GPU 合成减负
   const stageClass = `preview-stage preview-q-${quality}`;
-  const playerBoxStyle: React.CSSProperties =
-    proxyScale < 1
-      ? {
-          width: `${Math.round(proxyScale * 100)}%`,
-          height: `${Math.round(proxyScale * 100)}%`,
-          transform: `scale(${(1 / proxyScale).toFixed(4)})`,
-          transformOrigin: "center center",
-          willChange: "transform",
-        }
-      : { width: "100%", height: "100%" };
+  const playerBoxStyle: React.CSSProperties = { width: "100%", height: "100%" };
 
   return (
     <div className="preview-panel">
@@ -266,7 +282,7 @@ export const PreviewPanel: React.FC = () => {
           loop={loop}
           controls={false}
           clickToPlay
-          numberOfSharedAudioTags={0}
+          numberOfSharedAudioTags={12}
           style={playerBoxStyle}
           acknowledgeRemotionLicense
         />

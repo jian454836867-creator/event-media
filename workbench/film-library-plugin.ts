@@ -4,6 +4,7 @@ import { createWriteStream, existsSync, lstatSync, mkdirSync, realpathSync, rena
 import { basename, extname, join } from "node:path";
 import type { Plugin } from "vite";
 import { isAllowedOrigin } from "./export-library-plugin.ts";
+import { resolveActiveProxyRoots, triggerPreviewProxiesBackground } from "./preview-proxy-plugin.ts";
 import { activeFilmId, deleteFilm, getFilm, linkFilmProject, listFilms, resolveProjectPublicDir } from "./scripts/film-delivery.mjs";
 import { linkDir } from "./scripts/link.mjs";
 
@@ -251,6 +252,8 @@ export function filmLibraryPlugin(root: string, runtime: ProjectRuntime): Plugin
         try {
           linkFilmProject(root, film.srcDir);
           writeIndex();
+          const proxyRoots = resolveActiveProxyRoots(root);
+          triggerPreviewProxiesBackground(proxyRoots.publicDir, proxyRoots.projectKey);
         } catch (error) {
           if (previousSrc) {
             try { linkFilmProject(root, previousSrc); writeIndex(); }

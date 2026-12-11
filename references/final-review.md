@@ -10,7 +10,7 @@
 - 选题简报（`文案/topic-brief.json`）、一手调研档案（`文案/research-dossier.json`）与立项固化证据快照（`文案/locked-evidence.json`）；
 - 设计规范与分镜表（`design-spec.md`、视觉方向/tokens、功能/论点到镜头卡映射与素材覆盖表 `素材/asset-coverage.json`）；
 - 选用的 Gallery 卡名与具体变体、`gallery/api/library.json` 对应记录及定位到的准确 demo TSX 源码；
-- 最终口播脚本（`文案/script.json`）、字幕与配音质检报告（`文案/review/audio_qa_report.json`）、前置 QA 报告（`文案/review/pre-deliver-qa.json`）与音效清单（`audio-manifest.json`）；
+- 最终口播脚本（`文案/script.json`）、字幕与配音质检报告（`文案/review/audio_qa_report.json`）、渲染期 DOM 几何门禁报告（`文案/review/hf-layout-report.json`，机器已硬拦截文字截断/压底栏/小字/3D 坍塌，终审聚焦叙事张力、视觉隐喻准确度与音画情绪契合度）、前置 QA 报告（`文案/review/pre-deliver-qa.json`）与音效清单（`audio-manifest.json`）；
 - 选中的 `references/shots/*.md` 与 `references/aesthetic-rules.md`；
 - 8 平台交付包（`交付包/package.json`）与数据合规口径。
 

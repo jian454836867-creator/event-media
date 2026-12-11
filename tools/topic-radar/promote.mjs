@@ -464,10 +464,9 @@ export function promoteCandidate({
   };
 }
 
-/** 手动快速新建选题（支持绑定唯一 Antigravity conversationId 与目标时长档位） */
+/** 手动快速新建选题（对齐 CLI 路线：不预设时长档位，先做阶段 0 调查再推荐并回填 T1–T4） */
 export function createManualTopic({
   title,
-  durationTier = 'T2',
   conversationId = '',
   wbRoot = DEFAULT_WB_ROOT,
   now = new Date(),
@@ -475,10 +474,8 @@ export function createManualTopic({
   const topic = createTopic(wbRoot, title, now);
   const metaPath = join(topic.dir, '选题.json');
   const baseMeta = readJson(metaPath) || { id: topic.id, title: topic.title, createdAt: now.toISOString() };
-  const tierSpec = DURATION_TIER_MAP[durationTier] || DURATION_TIER_MAP.T2;
   const extended = {
     ...baseMeta,
-    durationTier: tierSpec.id,
     ...(conversationId ? { conversationId } : {}),
     outcome: 'pending',
   };
