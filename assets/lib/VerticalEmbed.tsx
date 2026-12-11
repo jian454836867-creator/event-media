@@ -1,5 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, OffthreadVideo, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { mediaPremountFrames } from './helpers/mediaPremount';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type VerticalEmbedProps = {
@@ -80,7 +81,8 @@ export const VerticalEmbed: React.FC<VerticalEmbedProps> = ({
   durationInFrames,
   backdropMode = 'gradient',
 }) => {
-  const { durationInFrames: compDuration } = useVideoConfig();
+  const { durationInFrames: compDuration, fps } = useVideoConfig();
+  const premountFor = mediaPremountFrames(fps);
   const resolvedSrc = resolveAssetSrc(src);
   if (!resolvedSrc) return null;
 
@@ -137,7 +139,7 @@ export const VerticalEmbed: React.FC<VerticalEmbedProps> = ({
         >
           {canLoop ? (
             Array.from({ length: passCount }, (_, i) => (
-              <Sequence key={`bg-${i}`} from={i * step} durationInFrames={Math.max(1, playable)} layout="none">
+              <Sequence key={`bg-${i}`} from={i * step} durationInFrames={Math.max(1, playable)} premountFor={premountFor}>
                 <VerticalLoopVideo
                   src={resolvedSrc}
                   muted
@@ -184,7 +186,7 @@ export const VerticalEmbed: React.FC<VerticalEmbedProps> = ({
         >
           {canLoop ? (
             Array.from({ length: passCount }, (_, i) => (
-              <Sequence key={i} from={i * step} durationInFrames={Math.max(1, playable)} layout="none">
+              <Sequence key={i} from={i * step} durationInFrames={Math.max(1, playable)} premountFor={premountFor}>
                 <VerticalLoopVideo
                   src={resolvedSrc}
                   muted={muted}

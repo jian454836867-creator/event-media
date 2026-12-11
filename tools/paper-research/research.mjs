@@ -19,20 +19,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
+import { extractArxivId, extractDoi, normalizeCanonicalUrl } from '../shared/canonical-url.mjs';
 import { writeFileAtomic } from '../shared/fs-clean.mjs';
+import { isSandboxNetworkError, SANDBOX_NETWORK_BLOCKED_EXIT_CODE } from '../shared/network-errors.mjs';
+
+export { extractArxivId, extractDoi, isSandboxNetworkError, normalizeCanonicalUrl, SANDBOX_NETWORK_BLOCKED_EXIT_CODE };
 
 const RESEARCH_UA = 'EventMediaV3/3.0 (Verifiable Paper Research CLI; mailto:research@local.studio)';
 const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-export const SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78;
-
-export function isSandboxNetworkError(err) {
-  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'ECONNREFUSED') {
-    return true;
-  }
-  const msg = String(err?.message || err || '');
-  return /\b(?:ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ENETUNREACH)\b/i.test(msg);
-}
 
 function readHotCache(namespace, key, ttlMs) {
   try {
@@ -99,39 +93,6 @@ export function extractExactNumbersFromText(text) {
     out.push(clean);
   }
   return out;
-}
-
-export function extractArxivId(input) {
-  const s = String(input || '').trim();
-  const urlMatch = s.match(
-    /arxiv\.org\/(?:abs|pdf|html|e-print)\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+\/[0-9]{7}(?:v\d+)?)/i,
-  );
-  if (urlMatch) return urlMatch[1].replace(/\.pdf$/i, '');
-  const prefixMatch = s.match(/\barxiv\s*:\s*([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)/i);
-  if (prefixMatch) return prefixMatch[1];
-  const bareMatch = s.match(/^([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)$/);
-  return bareMatch ? bareMatch[1] : '';
-}
-
-export function extractDoi(input) {
-  const s = String(input || '').trim();
-  const m = s.match(/(10\.\d{4,9}\/[-._;()/:<>A-Z0-9]+)/i);
-  if (!m) return '';
-  let doi = m[1];
-  while (doi.length > 0) {
-    const last = doi[doi.length - 1];
-    if (last === '.' || last === ',' || last === ';') {
-      doi = doi.slice(0, -1);
-    } else if (last === ')') {
-      const opens = (doi.match(/\(/g) || []).length;
-      const closes = (doi.match(/\)/g) || []).length;
-      if (closes > opens) doi = doi.slice(0, -1);
-      else break;
-    } else {
-      break;
-    }
-  }
-  return doi;
 }
 
 function extractPrimaryYear(dateStr, textStr) {
@@ -536,7 +497,7 @@ export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
   const deduped = [];
   for (const c of sorted) {
     const titleKey = String(c.title || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
-    const urlKey = String(c.url || '').toLowerCase().replace(/\/+$/, '');
+    const urlKey = normalizeCanonicalUrl(c.url);
     if (!titleKey || seen.has(titleKey) || (urlKey && seen.has(urlKey))) continue;
     seen.add(titleKey);
     if (urlKey) seen.add(urlKey);
@@ -553,13 +514,16 @@ export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
       fact_id: factId,
       source_title: src.title,
       publisher: src.publisher,
+      ...(src.epistemicGrade ? { epistemicGrade: src.epistemicGrade } : {}),
       year,
       date: src.date || '',
+      ...(src.capturedAt ? { capturedAt: src.capturedAt } : {}),
       cited_by_count: src.cited_by_count ?? null,
       url: src.url,
       track: src.track,
       numbers: numbers.slice(0, 20),
       quote: src.quote,
+      ...(src.perUnitAccount ? { perUnitAccount: src.perUnitAccount } : {}),
       ...(src.locked ? { locked: true } : {}),
       ...(src.origin ? { origin: src.origin } : {}),
       ...(src.lockedAt ? { lockedAt: src.lockedAt } : {}),
@@ -587,11 +551,11 @@ export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
 
 function normalizeFactDedupKeys(fact) {
   const keys = [];
-  const url = String(fact?.url || '').trim().toLowerCase().replace(/\/+$/, '');
-  if (url) keys.push(`url:${url}`);
-  const doi = extractDoi(url || fact?.source_title || '');
+  const canonUrl = normalizeCanonicalUrl(fact?.url || '');
+  if (canonUrl) keys.push(`url:${canonUrl}`);
+  const doi = extractDoi(fact?.url || fact?.source_title || '');
   if (doi) keys.push(`doi:${doi.toLowerCase()}`);
-  const arxiv = extractArxivId(url || fact?.source_title || '');
+  const arxiv = extractArxivId(fact?.url || fact?.source_title || '');
   if (arxiv) keys.push(`arxiv:${arxiv.toLowerCase()}`);
   const titleKey = String(fact?.source_title || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
   if (titleKey && titleKey.length >= 6) keys.push(`title:${titleKey}`);

@@ -66,16 +66,16 @@ export const FlipBoardShot: React.FC<FlipBoardShotProps> = (props) => {
   const cardP = interpolate(frame, [0, 14], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="FlipBoardShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
             width: '100%',
             height: '100%',
             borderRadius: 24,
-            background: '#111319',
-            border: `1.5px solid rgba(255,255,255,0.14)`,
-            boxShadow: '0 28px 72px rgba(0,0,0,0.58)',
+            background: tokens.darkPanelBg,
+            border: `1.5px solid ${tokens.darkPanelBorder}`,
+            boxShadow: tokens.shadowLg,
             padding: '28px 38px',
             display: 'flex',
             flexDirection: 'column',
@@ -106,7 +106,7 @@ export const FlipBoardShot: React.FC<FlipBoardShotProps> = (props) => {
             >
               ✈
             </div>
-            <div style={{ fontSize: 34, fontWeight: 900, color: '#F8FAFC', letterSpacing: '0.02em' }}>
+            <div style={{ fontSize: 34, fontWeight: 900, color: tokens.darkPanelText, letterSpacing: '0.02em' }}>
               {boardTitle}
             </div>
           </div>
@@ -118,12 +118,12 @@ export const FlipBoardShot: React.FC<FlipBoardShotProps> = (props) => {
               gridTemplateColumns: '1.35fr 0.95fr 1.25fr 0.85fr',
               gap: 18,
               paddingBottom: 10,
-              borderBottom: '1px solid rgba(255,255,255,0.12)',
+              borderBottom: `1px solid ${tokens.darkPanelBorder}`,
               flexShrink: 0,
             }}
           >
             {columnLabels.map((lbl, idx) => (
-              <div key={`h-${idx}`} style={{ fontSize: 26, fontWeight: 700, color: '#94A3B8' }}>
+              <div key={`h-${idx}`} style={{ fontSize: 26, fontWeight: 700, color: tokens.darkPanelMuted }}>
                 {lbl}
               </div>
             ))}
@@ -162,14 +162,14 @@ export const FlipBoardShot: React.FC<FlipBoardShotProps> = (props) => {
                   {/* 翻牌格：主体 */}
                   <div
                     style={{
-                      background: 'linear-gradient(180deg, #1E222D 0%, #171A23 49%, #101219 51%, #181B24 100%)',
-                      border: '1px solid rgba(255,255,255,0.12)',
+                      background: `linear-gradient(180deg, ${tokens.darkPanelAltBg} 0%, ${tokens.darkPanelBg} 49%, ${tokens.canvasBg} 51%, ${tokens.darkPanelAltBg} 100%)`,
+                      border: `1px solid ${tokens.darkPanelBorder}`,
                       borderRadius: 10,
                       padding: '14px 18px',
                       fontSize: 30,
                       fontWeight: 900,
                       letterSpacing: '0.06em',
-                      color: '#FFFFFF',
+                      color: tokens.darkPanelText,
                       fontFamily: tokens.monoFamily,
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
@@ -182,13 +182,13 @@ export const FlipBoardShot: React.FC<FlipBoardShotProps> = (props) => {
                   {/* 领域 */}
                   <div
                     style={{
-                      background: '#171A22',
-                      border: '1px solid rgba(255,255,255,0.08)',
+                      background: tokens.darkPanelAltBg,
+                      border: `1px solid ${tokens.darkPanelBorder}`,
                       borderRadius: 10,
                       padding: '14px 16px',
                       fontSize: 28,
                       fontWeight: 700,
-                      color: '#CBD5E1',
+                      color: tokens.darkPanelMuted,
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -200,8 +200,8 @@ export const FlipBoardShot: React.FC<FlipBoardShotProps> = (props) => {
                   {/* 翻牌格：关键信号 */}
                   <div
                     style={{
-                      background: 'linear-gradient(180deg, #1E222D 0%, #171A23 49%, #101219 51%, #181B24 100%)',
-                      border: '1px solid rgba(255,255,255,0.12)',
+                      background: `linear-gradient(180deg, ${tokens.darkPanelAltBg} 0%, ${tokens.darkPanelBg} 49%, ${tokens.canvasBg} 51%, ${tokens.darkPanelAltBg} 100%)`,
+                      border: `1px solid ${tokens.darkPanelBorder}`,
                       borderRadius: 10,
                       padding: '14px 18px',
                       fontSize: 30,

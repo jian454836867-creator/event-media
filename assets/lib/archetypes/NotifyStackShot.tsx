@@ -36,7 +36,7 @@ export const NotifyStackShot: React.FC<NotifyStackShotProps> = (props) => {
   const isLightCard = tokens.preferLightSurface;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="NotifyStackShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={150}>
         <div
           style={{
@@ -55,11 +55,11 @@ export const NotifyStackShot: React.FC<NotifyStackShotProps> = (props) => {
                 key={`nt-${idx}`}
                 style={{
                   borderRadius: 22,
-                  background: isLightCard ? tokens.surfaceBg : 'rgba(28, 30, 36, 0.94)',
+                  background: isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
                   border: item.highlight
                     ? `3.5px solid ${tokens.accent}`
                     : `1.5px solid ${tokens.surfaceBorder}`,
-                  boxShadow: '0 18px 46px rgba(0,0,0,0.42)',
+                  boxShadow: tokens.shadowMd,
                   padding: '24px 34px',
                   display: 'flex',
                   alignItems: 'center',
@@ -76,7 +76,7 @@ export const NotifyStackShot: React.FC<NotifyStackShotProps> = (props) => {
                     height: 64,
                     borderRadius: 16,
                     background: item.highlight ? tokens.accent : tokens.info,
-                    color: item.highlight ? tokens.accentInk : '#FFFFFF',
+                    color: item.highlight ? tokens.accentInk : tokens.maskWhite,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',

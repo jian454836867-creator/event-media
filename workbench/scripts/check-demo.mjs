@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { openBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
-import { mediaToolEnv, resolveMediaBinary } from "../../tools/narration/audio-assets.mjs";
+import { mediaToolEnv } from "../../tools/narration/audio-assets.mjs";
+import { resolveMediaBin } from "../../tools/shared/media-bin.mjs";
 import { mapWithConcurrency } from "../../tools/shared/async-pool.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -92,7 +93,7 @@ try {
       resolve: {
         ...c.resolve,
         symlinks: false,
-        alias: { ...(c.resolve?.alias ?? {}), "@demos": path.join(ROOT, "demosrc") },
+        alias: { ...(c.resolve?.alias ?? {}), "@demos": path.join(ROOT, "demosrc"), "@lib": path.join(ROOT, "libsrc") },
       },
     }),
   });
@@ -140,7 +141,7 @@ try {
       // 联系表：均匀取 sheetN 帧，4 列
       const picks = Array.from({ length: sheetN }, (_, k) => Math.round(((k + 0.5) * n) / sheetN));
       const sel = picks.map((p) => `eq(n\\,${p})`).join("+");
-      execFileSync(resolveMediaBinary("ffmpeg"), [
+      execFileSync(resolveMediaBin("ffmpeg"), [
         "-v", "error", "-y", "-i", mp4,
         "-vf", `select='${sel}',scale=480:-1,tile=4x${Math.ceil(sheetN / 4)}`,
         "-frames:v", "1", "-fps_mode", "passthrough", path.join(out, `${d.stem}.sheet.jpg`),

@@ -3,8 +3,8 @@ import { Player } from "@remotion/player";
 import type { CardDef } from "../cards/types";
 import { cardFps, cardSize } from "../cards/types";
 import { themedProps } from '../theme';
+import { CATALOG_GROUPS } from "@lib/catalog/types.ts";
 import { CARD_LIST } from "../cards/registry";
-import { DEMO_CATEGORIES } from "../cards/demoCards";
 import { MANIFEST } from "../cards/projectCards";
 import { useStore } from "../store";
 import { sfxUsage } from "../projectImport";
@@ -102,6 +102,7 @@ const LazyLoopVideo: React.FC<{ src: string }> = ({ src }) => {
 const LazyCardLoop: React.FC<{ card: CardDef }> = ({ card }) => {
   const themeId = useStore(s => s.project.themeId);
   const themeColors = useStore(s => s.project.themeColors);
+  const archetypeTheme = useStore(s => s.project.archetypeTheme);
   const ref = useRef<HTMLDivElement>(null);
   const { width, height } = cardSize(card);
   const [active, setActive] = useState(false);
@@ -132,7 +133,7 @@ const LazyCardLoop: React.FC<{ card: CardDef }> = ({ card }) => {
       {active ? (
         <Player
           component={card.component}
-          inputProps={themedProps(MANIFEST, card, themeId, {}, themeColors)}
+          inputProps={themedProps(MANIFEST, card, themeId, {}, themeColors, archetypeTheme)}
           durationInFrames={total}
           compositionWidth={width}
           compositionHeight={height}
@@ -397,8 +398,8 @@ export const LibraryPanel: React.FC = () => {
       !m.file.startsWith("legacy-textures/"),
   );
 
-  // 动效库：编辑部母版与工作台原生卡靠前，然后按画廊分类
-  const motionGroups = ["编辑部母版", "工作台", ...DEMO_CATEGORIES]
+  // 动效库：严格按目录 SSOT 分组顺序展示，末尾为「工作台基础」
+  const motionGroups = [...CATALOG_GROUPS.map((g) => g.labelZh), "工作台基础"]
     .map((cat) => ({ cat, cards: motionCards.filter((c) => c.category === cat) }))
     .filter((g) => g.cards.length > 0);
 
@@ -421,7 +422,6 @@ export const LibraryPanel: React.FC = () => {
             aria-pressed={tab === tb.id}
             onClick={() => {
               setTab(tb.id);
-              if (tb.id === 'themes') setPreview(null);
             }}
           >
             {t(tb.key)}
@@ -530,7 +530,7 @@ export const LibraryPanel: React.FC = () => {
               id={`cat:${g.cat}`}
               label={tx(g.cat)}
               count={g.cards.length}
-              defaultOpen={g.cat === "编辑部母版" || g.cat === "工作台"}
+              defaultOpen={g.cat === "编辑部母版" || g.cat === "工作台基础"}
             >
               <div className="lib-grid">
                 {g.cards.map((card) => (

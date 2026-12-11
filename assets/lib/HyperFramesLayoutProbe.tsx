@@ -15,7 +15,8 @@ export type HfLayoutViolationCode =
   | 'HF_FONT_TOO_SMALL'
   | 'HF_TEXT_OVERSCALE'
   | 'HF_SVG_CLIPPED'
-  | 'HF_BLANK_OR_3D_COLLAPSE';
+  | 'HF_BLANK_OR_3D_COLLAPSE'
+  | 'HF_PROPS_CONTRACT';
 
 export interface HfLayoutViolation {
   code: HfLayoutViolationCode;
@@ -503,6 +504,29 @@ export function runHyperFramesDomAudit(
           message: `检测到 3D 翻转死点或合成坍塌（卡片渲染尺寸 ${l.width.toFixed(1)}×${l.height.toFixed(1)}px < 8px，文本："${txt.slice(0, 24)}"）`,
         });
       }
+    }
+  }
+
+  // 6) 组件 Props 契约门禁 (HF_PROPS_CONTRACT)
+  for (const el of Array.from(document.querySelectorAll('[data-hf-contract-violations]'))) {
+    const raw = el.getAttribute('data-hf-contract-violations');
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as Array<{ shotId?: string; detail?: string; component?: string }>;
+      if (!Array.isArray(parsed)) continue;
+      for (const item of parsed) {
+        const msg = item.detail || `${item.component || 'Archetype'} Props 契约校验失败`;
+        pushViolation({
+          code: 'HF_PROPS_CONTRACT',
+          severity: 'blocker',
+          shotId: item.shotId || resolvedShotId,
+          frame,
+          snippet: msg.slice(0, 32),
+          message: `Props 契约违例：${msg}`,
+        });
+      }
+    } catch {
+      /* ignore malformed JSON */
     }
   }
 

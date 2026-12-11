@@ -40,7 +40,7 @@ export const EvidenceMetricShot: React.FC<EvidenceMetricShotProps> = (props) => 
   const shown = decimals > 0 ? (value * numP).toFixed(decimals) : Math.round(value * numP).toLocaleString('en-US');
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="EvidenceMetricShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="split-2col" columns="1.15fr 0.85fr" top={168} bottom={180} padX={76} gap={32}>
         {/* 左栏：证据预览卡 */}
         <div
@@ -48,7 +48,7 @@ export const EvidenceMetricShot: React.FC<EvidenceMetricShotProps> = (props) => 
             borderRadius: 22,
             background: tokens.paperBg,
             border: `2px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.44)',
+            boxShadow: tokens.shadowLg,
             overflow: 'hidden',
             position: 'relative',
             opacity: p,
@@ -58,10 +58,10 @@ export const EvidenceMetricShot: React.FC<EvidenceMetricShotProps> = (props) => 
             <Img src={resolveAssetSrc(imageSrc)} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           ) : (
             <div aria-hidden="true" style={{ padding: 36, display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div style={{ height: 34, width: '52%', borderRadius: 8, background: '#D1D5DB' }} />
-              <div style={{ height: 22, width: '88%', borderRadius: 6, background: '#E5E7EB' }} />
-              <div style={{ height: 150, width: '100%', borderRadius: 14, background: '#FEF9C3', border: `4px solid ${tokens.accent}` }} />
-              <div style={{ height: 22, width: '76%', borderRadius: 6, background: '#E5E7EB' }} />
+              <div style={{ height: 34, width: '52%', borderRadius: 8, background: tokens.skeletonLine }} />
+              <div style={{ height: 22, width: '88%', borderRadius: 6, background: tokens.skeletonSoft }} />
+              <div style={{ height: 150, width: '100%', borderRadius: 14, background: tokens.skeletonHighlight, border: `4px solid ${tokens.accent}` }} />
+              <div style={{ height: 22, width: '76%', borderRadius: 6, background: tokens.skeletonSoft }} />
             </div>
           )}
         </div>
@@ -72,7 +72,7 @@ export const EvidenceMetricShot: React.FC<EvidenceMetricShotProps> = (props) => 
             borderRadius: 22,
             background: tokens.preferLightSurface ? tokens.paperBg : tokens.surfaceAltBg,
             border: `2px solid ${tokens.accent}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.44)',
+            boxShadow: tokens.shadowLg,
             padding: '38px 40px',
             display: 'flex',
             flexDirection: 'column',
@@ -128,7 +128,7 @@ export const EvidenceMetricShot: React.FC<EvidenceMetricShotProps> = (props) => 
           <div
             style={{
               paddingTop: 16,
-              borderTop: '1.5px solid rgba(0,0,0,0.08)',
+              borderTop: `1.5px solid ${tokens.surfaceBorder}`,
               fontSize: 26,
               fontWeight: 700,
               color: tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textMuted,

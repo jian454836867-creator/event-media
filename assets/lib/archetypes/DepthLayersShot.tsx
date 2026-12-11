@@ -42,7 +42,7 @@ export const DepthLayersShot: React.FC<DepthLayersShotProps> = (props) => {
   const pointerRatio = (activeIdx + 0.5) / n;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="DepthLayersShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
         <div
           style={{
@@ -72,7 +72,7 @@ export const DepthLayersShot: React.FC<DepthLayersShotProps> = (props) => {
                 top: 12,
                 bottom: 12,
                 width: 3,
-                background: 'rgba(255,255,255,0.16)',
+                background: `color-mix(in srgb, ${tokens.textPrimary} 16%, transparent)`,
                 borderRadius: 2,
               }}
             />
@@ -119,8 +119,8 @@ export const DepthLayersShot: React.FC<DepthLayersShotProps> = (props) => {
               const isPaperCard = tokens.preferLightSurface;
               const bg = isPaperCard
                 ? isActive
-                  ? '#FFFFFF'
-                  : 'rgba(255,255,255,0.82)'
+                  ? tokens.paperBg
+                  : `color-mix(in srgb, ${tokens.paperBg} 82%, transparent)`
                 : isActive
                   ? tokens.surfaceAltBg
                   : tokens.surfaceBg;
@@ -140,7 +140,7 @@ export const DepthLayersShot: React.FC<DepthLayersShotProps> = (props) => {
                     borderRadius: 18,
                     background: bg,
                     border: isActive ? `2.5px solid ${tokens.accent}` : `1.5px solid ${tokens.surfaceBorder}`,
-                    boxShadow: isActive ? `0 16px 40px rgba(0,0,0,0.45)` : 'none',
+                    boxShadow: isActive ? tokens.shadowMd : 'none',
                     padding: '18px 34px',
                     display: 'flex',
                     alignItems: 'center',

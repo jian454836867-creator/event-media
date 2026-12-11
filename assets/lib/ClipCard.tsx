@@ -6,6 +6,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
+import { mediaPremountFrames } from './helpers/mediaPremount';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 // ClipCard — wraps an external video clip (mp4) into a "card hero" that shot
@@ -108,7 +109,8 @@ export const ClipCard: React.FC<{
   loopCrossfadeInFrames = 8,
   durationInFrames,
 }) => {
-  const { durationInFrames: compDuration } = useVideoConfig();
+  const { durationInFrames: compDuration, fps } = useVideoConfig();
+  const premountFor = mediaPremountFrames(fps);
   const capH = caption ? Math.round(captionSize * 2.6) : 0;
 
   let video: React.ReactNode;
@@ -131,7 +133,7 @@ export const ClipCard: React.FC<{
             key={i}
             from={i * step}
             durationInFrames={Math.max(1, playable)}
-            layout="none"
+            premountFor={premountFor}
           >
             <LoopLayer
               src={src}

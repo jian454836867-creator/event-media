@@ -1446,19 +1446,19 @@
 
   async function commitAllStagedPlatforms() {
     if (!activeTopicId) { toast('请先选择选题', 'err'); return; }
-    const total = platforms.length;
-    const missing = platforms.filter((spec) => !stagedPlatforms[spec.id]);
-    if (missing.length > 0) {
-      toast(`还有 ${missing.length} 个平台未点击「保存」：${missing.map((m) => m.name).join('、')}`, 'err');
+    const stagedList = platforms.filter((spec) => Boolean(stagedPlatforms[spec.id]));
+    if (stagedList.length === 0) {
+      toast('请先至少保存 1 个平台后再写入交付包', 'err');
       return;
     }
+    const total = stagedList.length;
 
     const btn = $('btnSavePlatform');
     committingAll = true;
     btn.disabled = true;
     try {
       let done = 0;
-      for (const spec of platforms) {
+      for (const spec of stagedList) {
         const entry = stagedPlatforms[spec.id];
         btn.textContent = `写入中 (${done + 1}/${total})…`;
         const res = await fetch('/api/cover-studio/save-platform', {

@@ -1,5 +1,8 @@
 import React from 'react';
 import { Easing, interpolate, useCurrentFrame } from 'remotion';
+import { ARCHETYPE_THEME_PRESETS } from '../themeTokens';
+
+const DEFAULT_TOKENS = ARCHETYPE_THEME_PRESETS['light-ui'];
 
 const CLAMP_OUT = {
   extrapolateLeft: 'clamp',
@@ -26,8 +29,8 @@ export const MarkerStroke: React.FC<MarkerStrokeProps> = ({
   kind,
   startFrame,
   durationFrames = 14,
-  color = '#FACC15',
-  textColorWhenHighlighted = '#111214',
+  color = DEFAULT_TOKENS.accent,
+  textColorWhenHighlighted = DEFAULT_TOKENS.accentInk,
 }) => {
   const frame = useCurrentFrame();
   const p = interpolate(frame, [startFrame, startFrame + Math.max(4, durationFrames)], [0, 1], CLAMP_OUT);
@@ -199,7 +202,7 @@ export const InkStamp: React.FC<InkStampProps> = ({
   text,
   subtext = 'VERIFIED',
   startFrame,
-  color = '#DC2626',
+  color = DEFAULT_TOKENS.stampColor,
   size = 188,
   rotateDeg = -11,
 }) => {
@@ -289,5 +292,213 @@ export const InkStamp: React.FC<InkStampProps> = ({
         ★ ★ ★
       </text>
     </svg>
+  );
+};
+
+export interface SheenSweepProps {
+  readonly startFrame: number;
+  readonly durationFrames?: number;
+  readonly color?: string;
+  readonly angleDeg?: number;
+  readonly opacity?: number;
+  readonly borderRadius?: number;
+}
+
+/**
+ * 卡片表面单次斜向扫光原语（绝对定位叠加层，严格裁切于圆角内，窗口外返回 null 零残留）
+ */
+export const SheenSweep: React.FC<SheenSweepProps> = ({
+  startFrame,
+  durationFrames = 22,
+  color = DEFAULT_TOKENS.maskWhite,
+  angleDeg = 38,
+  opacity = 0.35,
+  borderRadius = 20,
+}) => {
+  const frame = useCurrentFrame();
+  const safeDuration = Math.max(4, durationFrames);
+
+  if (frame < startFrame || frame > startFrame + safeDuration) {
+    return null;
+  }
+
+  const p = interpolate(frame, [startFrame, startFrame + safeDuration], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: Easing.inOut(Easing.cubic),
+  });
+
+  // 首尾 8% 平滑淡入淡出，避免大角度斜切在边界处突变
+  const edgeFade = interpolate(p, [0, 0.08, 0.92, 1], [0, 1, 1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const clampedOpacity = Math.max(0, Math.min(1, opacity)) * edgeFade;
+  const leftPct = interpolate(p, [0, 1], [-70, 135]);
+
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        position: 'absolute',
+        inset: 0,
+        borderRadius,
+        overflow: 'hidden',
+        pointerEvents: 'none',
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          top: '-40%',
+          bottom: '-40%',
+          left: `${leftPct.toFixed(2)}%`,
+          width: '36%',
+          transform: `skewX(${(-angleDeg).toFixed(2)}deg)`,
+          opacity: clampedOpacity,
+          pointerEvents: 'none',
+        }}
+      >
+        {/* 宽柔光晕层 */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: `linear-gradient(90deg, transparent 0%, ${color} 50%, transparent 100%)`,
+            opacity: 0.45,
+          }}
+        />
+        {/* 窄亮芯高光带 */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: `linear-gradient(90deg, transparent 36%, ${color} 50%, transparent 64%)`,
+            opacity: 1,
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+export interface TextRevealProps {
+  readonly text: string;
+  readonly startFrame: number;
+  readonly staggerFrames?: number;
+  readonly itemDurationFrames?: number;
+  readonly splitBy?: 'word' | 'char';
+  readonly style?: React.CSSProperties;
+}
+
+type RevealSegment =
+  | { readonly kind: 'break' }
+  | { readonly kind: 'space'; readonly value: string }
+  | { readonly kind: 'token'; readonly value: string; readonly index: number };
+
+function tokenizeRevealText(text: string, splitBy: 'word' | 'char'): readonly RevealSegment[] {
+  const segments: RevealSegment[] = [];
+  let tokenIndex = 0;
+
+  if (splitBy === 'char') {
+    for (const ch of Array.from(text)) {
+      if (ch === '\n') {
+        segments.push({ kind: 'break' });
+      } else if (/\s/.test(ch)) {
+        segments.push({ kind: 'space', value: ch });
+      } else {
+        segments.push({ kind: 'token', value: ch, index: tokenIndex++ });
+      }
+    }
+    return segments;
+  }
+
+  // word 模式：若存在空白分隔则按词切分；无空格（如中文整句）则回退为紧凑字符块
+  const lines = text.split('\n');
+  lines.forEach((line, lineIdx) => {
+    if (lineIdx > 0) {
+      segments.push({ kind: 'break' });
+    }
+    if (!line) return;
+
+    if (/\s/.test(line.trim())) {
+      const parts = line.split(/(\s+)/);
+      for (const part of parts) {
+        if (!part) continue;
+        if (/^\s+$/.test(part)) {
+          segments.push({ kind: 'space', value: part });
+        } else {
+          segments.push({ kind: 'token', value: part, index: tokenIndex++ });
+        }
+      }
+    } else {
+      const chars = Array.from(line);
+      const chunkSize = chars.length > 8 ? 2 : 1;
+      for (let i = 0; i < chars.length; i += chunkSize) {
+        segments.push({
+          kind: 'token',
+          value: chars.slice(i, i + chunkSize).join(''),
+          index: tokenIndex++,
+        });
+      }
+    }
+  });
+
+  return segments;
+}
+
+/**
+ * 逐词/逐块虚焦上浮入场原语（translateY + opacity + blur 同进度收敛，落定后精确归零无残留）
+ */
+export const TextReveal: React.FC<TextRevealProps> = ({
+  text,
+  startFrame,
+  staggerFrames = 4,
+  itemDurationFrames = 12,
+  splitBy = 'word',
+  style,
+}) => {
+  const frame = useCurrentFrame();
+  const safeStagger = Math.max(0, staggerFrames);
+  const safeItemDuration = Math.max(4, itemDurationFrames);
+  const segments = tokenizeRevealText(text, splitBy);
+
+  return (
+    <span style={style}>
+      {segments.map((seg, idx) => {
+        if (seg.kind === 'break') {
+          return <br key={`br-${idx}`} />;
+        }
+        if (seg.kind === 'space') {
+          return <React.Fragment key={`sp-${idx}`}>{seg.value}</React.Fragment>;
+        }
+
+        const itemStart = startFrame + seg.index * safeStagger;
+        const p = interpolate(
+          frame,
+          [itemStart, itemStart + safeItemDuration],
+          [0, 1],
+          CLAMP_OUT,
+        );
+        const settled = p >= 0.999;
+        const opacity = settled ? 1 : p;
+        const translateY = settled ? 0 : (1 - p) * 16;
+        const blurPx = settled ? 0 : (1 - p) * 8;
+
+        return (
+          <span
+            key={`tk-${idx}`}
+            style={{
+              display: 'inline-block',
+              opacity,
+              transform: settled ? 'translateY(0)' : `translateY(${translateY.toFixed(2)}px)`,
+              filter: settled ? 'none' : `blur(${blurPx.toFixed(2)}px)`,
+            }}
+          >
+            {seg.value}
+          </span>
+        );
+      })}
+    </span>
   );
 };

@@ -157,6 +157,7 @@ PRE_TTS_MAX_CLAUSE_CHARS = int(_SCRIPT_LINT_SSOT.get("maxClauseVisualChars", 22)
 PRE_TTS_ASCII_WEIGHT = float(_SCRIPT_LINT_SSOT.get("asciiVisualWeight", 0.55))
 PRE_TTS_MAX_SHOT_NET_CHARS = int(_SCRIPT_LINT_SSOT.get("parentShotMaxNetChars", 148))
 PRE_TTS_OPENING_NET_CHARS = int(_SCRIPT_LINT_SSOT.get("openingCheckNetChars", 195))
+PRE_TTS_LISTENABILITY = dict(_SCRIPT_LINT_SSOT.get("listenability") or {})
 PARENT_SHOT_MAX_DURATION_SEC = float(_SCRIPT_LINT_SSOT.get("parentShotMaxDurationSec", 28.0))
 PARENT_SHOT_DURATION_TOLERANCE_SEC = float(_SCRIPT_LINT_SSOT.get("parentShotDurationToleranceSec", 0.05))
 _UNGROUPED_4DIGIT_RE = re.compile(r"(?<![0-9.,A-Za-z\-/:])\d{4,}(?![0-9.,])")
@@ -225,6 +226,7 @@ def lint_script_before_tts(
     max_clause_chars: int = PRE_TTS_MAX_CLAUSE_CHARS,
     max_shot_net_chars: int = PRE_TTS_MAX_SHOT_NET_CHARS,
     profile: str = "investigation",
+    schema_version: int | None = None,
 ) -> list[str]:
     """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、超 28s 母分镜字数、未加逗号的 >=4 位数字、口播人设禁用词与前 30 秒黑名单。"""
     errors: list[str] = []
@@ -289,7 +291,422 @@ def lint_script_before_tts(
             if m:
                 errors.append(f"[开场 30s 黑名单 {code}] {label}（命中：「{m.group(0)}」）")
 
+        # 5) 听感门禁（LS01–LS12）：防止电报结巴体、劈断句、百分比轰炸、模板复读、论文报幕腔、开场裸日期及篇章模具化
+        listen_res = lint_script_listenability(prepared_specs, schema_version=schema_version)
+        errors.extend(listen_res["errors"])
+
     return errors
+
+
+def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int | None = None) -> dict:
+    """
+    0 费用口播听感门禁（LS01–LS12，单一事实源 tools/shared/script-lint-rules.json）。
+    注意：本函数保留缺失 schema_version 默认按 1 的兜底，但所有入口调用方（CLI / 合成引擎）
+    必须先经过 resolve_script_schema_via_node（对应 Node resolveScriptSchema）校验版本号与历史白名单。
+    - schema_version >= 2 (v2)：LS08–LS12 硬阻断；
+    - 无版本号或 < 2 (v1)：LS08–LS11 降级为告警，LS12 跳过并输出 legacy_schema_v1 警告。
+    返回 {"errors": [...], "warnings": [...], "metrics": {...}}。
+    """
+    cfg = PRE_TTS_LISTENABILITY
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    resolved_schema = schema_version
+    if resolved_schema is None:
+        for spec in prepared_specs:
+            if isinstance(spec, dict) and spec.get("_schema_version") is not None:
+                resolved_schema = int(spec["_schema_version"])
+                break
+    if resolved_schema is None:
+        resolved_schema = 1
+    is_v2 = resolved_schema >= 2
+
+    entries: list[dict] = []
+    texts: list[tuple[str, str]] = []
+    opening_acc = ""
+    opening_net_chars = 0
+    for i, spec in enumerate(prepared_specs):
+        shot_id = str(spec.get("shot_id") or f"S{i + 1:02d}")
+        display_text = str(spec.get("display_text") or spec.get("text") or "").strip()
+        if not display_text:
+            continue
+        seg_raw = spec.get("seg") if isinstance(spec.get("seg"), dict) else spec
+        fact_ids = seg_raw.get("fact_ids") if isinstance(seg_raw, dict) else None
+        fact_exempt = seg_raw.get("fact_exempt") if isinstance(seg_raw, dict) else None
+        entries.append({
+            "shot_id": shot_id,
+            "text": display_text,
+            "fact_ids": fact_ids if isinstance(fact_ids, list) else None,
+            "fact_exempt": str(fact_exempt).strip() if fact_exempt not in (None, "") else "",
+        })
+        texts.append((shot_id, display_text))
+        if opening_net_chars < PRE_TTS_OPENING_NET_CHARS:
+            opening_acc += (" " if opening_acc else "") + display_text
+            opening_net_chars += len(_PUNCT_STRIP_RE.sub("", display_text))
+
+    full_text = "\n".join(t for _, t in texts)
+    total_net_chars = len(_PUNCT_STRIP_RE.sub("", full_text))
+
+    # LS01: 逗号占比（口播呼吸感）
+    comma_count = full_text.count("，")
+    period_like_count = len(re.findall(r"[。！？]", full_text))
+    denom = comma_count + period_like_count
+    comma_ratio = round(comma_count / denom, 3) if denom > 0 else 1.0
+    min_net = int(cfg.get("minNetCharsForCommaRatio", 200))
+    min_block = float(cfg.get("minCommaRatioBlock", 0.40))
+    min_warn = float(cfg.get("minCommaRatioWarn", 0.55))
+    if total_net_chars >= min_net and denom > 0:
+        if comma_ratio < min_block:
+            errors.append(
+                f"[听感红线 LS01_COMMA_RATIO] 全片逗号占比 {comma_ratio:.2f}（，={comma_count} / 句末={period_like_count}）< {min_block:.2f} 阻断线，存在严重电报结巴腔（豆包遇句号会降调停顿，请恢复自然逗号气口）"
+            )
+        elif comma_ratio < min_warn:
+            warnings.append(
+                f"[听感提示 LS01_COMMA_RATIO] 全片逗号占比 {comma_ratio:.2f}（，={comma_count} / 句末={period_like_count}）< {min_warn:.2f} 建议线，可适当把连贯短句改回逗号"
+            )
+
+    # LS02: 句号劈在半句中间（动宾/介词/主谓硬砍）
+    mid_patterns = [re.compile(p) for p in cfg.get("midClausePeriodPatterns", [])]
+    mid_hits: list[str] = []
+    for shot_id, txt in texts:
+        for pat in mid_patterns:
+            for m in pat.finditer(txt):
+                ctx_start = max(0, m.start() - 6)
+                ctx_end = min(len(txt), m.end() + 8)
+                mid_hits.append(f"{shot_id}:「{txt[ctx_start:ctx_end]}」")
+    mid_block_n = int(cfg.get("midClausePeriodBlockCount", 3))
+    if len(mid_hits) >= mid_block_n:
+        errors.append(
+            f"[听感红线 LS02_MIDCLAUSE_PERIOD] 检测到 {len(mid_hits)} 处句号劈断半句（阻断线 ≥ {mid_block_n}）：{' / '.join(mid_hits[:5])}"
+        )
+    elif mid_hits:
+        warnings.append(
+            f"[听感提示 LS02_MIDCLAUSE_PERIOD] 检测到 {len(mid_hits)} 处疑似句号劈断半句：{' / '.join(mid_hits)}"
+        )
+
+    # LS03: 单个母分镜百分比密度上限（防研报报菜名）
+    max_pct_block = int(cfg.get("maxPctPerSegmentBlock", 4))
+    max_pct_warn = int(cfg.get("maxPctPerSegmentWarn", 3))
+    max_pct_seen = 0
+    for shot_id, txt in texts:
+        pcts = re.findall(r"\d+(?:\.\d+)?%", txt)
+        if len(pcts) > max_pct_seen:
+            max_pct_seen = len(pcts)
+        if len(pcts) > max_pct_block:
+            errors.append(
+                f"[{shot_id}][听感红线 LS03_PCT_PER_SEGMENT] 单段塞入 {len(pcts)} 个百分比（上限 {max_pct_block}）：{', '.join(pcts)} → 请优先改算单台/单人人民币或时间实账"
+            )
+        elif len(pcts) > max_pct_warn:
+            warnings.append(
+                f"[{shot_id}][听感提示 LS03_PCT_PER_SEGMENT] 单段含 {len(pcts)} 个百分比（建议 ≤ {max_pct_warn}）：{', '.join(pcts)}"
+            )
+
+    # LS04: 人设口头禅原句复读检测
+    persona_phrases = list(cfg.get("personaTemplatePhrases", []))
+    max_same_block = int(cfg.get("maxSamePersonaPhraseBlock", 1))
+    max_total_block = int(cfg.get("maxTotalPersonaPhraseBlock", 3))
+    max_total_warn = int(cfg.get("maxTotalPersonaPhraseWarn", 2))
+    phrase_counts: dict[str, int] = {}
+    total_persona_hits = 0
+    for ph in persona_phrases:
+        cnt = full_text.count(ph)
+        if cnt > 0:
+            phrase_counts[ph] = cnt
+            total_persona_hits += cnt
+    dup_phrases = [f"「{ph}」×{cnt}" for ph, cnt in phrase_counts.items() if cnt > max_same_block]
+    if dup_phrases:
+        errors.append(
+            f"[听感红线 LS04_PERSONA_TEMPLATE] 人设模板口头禅重复照搬（单句上限 {max_same_block} 次）：{'、'.join(dup_phrases)}"
+        )
+    if total_persona_hits > max_total_block:
+        errors.append(
+            f"[听感红线 LS04_PERSONA_TEMPLATE] 全片人设模板句累计命中 {total_persona_hits} 次（上限 {max_total_block} 次）：{phrase_counts}"
+        )
+    elif total_persona_hits >= max_total_warn:
+        warnings.append(
+            f"[听感提示 LS04_PERSONA_TEMPLATE] 全片人设模板句累计命中 {total_persona_hits} 次（建议自然改写）：{phrase_counts}"
+        )
+
+    # LS05: 学术论文报幕腔 / 预印本平台当机构念
+    cit_patterns = [re.compile(p, re.I) for p in cfg.get("citationPreamblePatterns", [])]
+    cit_hits: list[str] = []
+    for shot_id, txt in texts:
+        for pat in cit_patterns:
+            for m in pat.finditer(txt):
+                cit_hits.append(f"{shot_id}:「{m.group(0)}」")
+    cit_block_n = int(cfg.get("citationPreambleBlockCount", 2))
+    if len(cit_hits) >= cit_block_n:
+        errors.append(
+            f"[听感红线 LS05_CITATION_PREAMBLE] 检测到 {len(cit_hits)} 处学术论文报幕腔/平台误当机构（阻断线 ≥ {cit_block_n}）：{' / '.join(cit_hits[:5])}"
+        )
+    elif cit_hits:
+        warnings.append(
+            f"[听感提示 LS05_CITATION_PREAMBLE] 检测到 {len(cit_hits)} 处学术论文报幕腔：{' / '.join(cit_hits)}"
+        )
+
+    # LS06: 口播英文缩写警告（BOM / ASP / YoY 等）
+    acronyms = list(cfg.get("spokenAcronymWarnList", []))
+    acronym_hits: list[str] = []
+    if acronyms:
+        acr_re = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(a) for a in acronyms) + r")(?![A-Za-z])")
+        for shot_id, txt in texts:
+            for m in acr_re.finditer(txt):
+                acronym_hits.append(f"{shot_id}:{m.group(1)}")
+    if acronym_hits:
+        warnings.append(
+            f"[听感提示 LS06_SPOKEN_ACRONYM] 口播出现难懂英文缩写（建议译为中文大白话）：{'、'.join(acronym_hits[:8])}"
+        )
+
+    # LS07: 开场 30 秒裸念绝对日期（缺少相对时间锚点）
+    bare_date_pat_str = str(cfg.get("bareDateOpeningPattern", "")).strip()
+    rel_anchors = list(cfg.get("relativeTimeAnchors", []))
+    bare_date_hits: list[str] = []
+    if bare_date_pat_str and opening_acc:
+        bare_date_re = re.compile(bare_date_pat_str)
+        op_clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(opening_acc) if c.strip()]
+        for idx, cl in enumerate(op_clauses):
+            m = bare_date_re.search(cl)
+            if not m:
+                continue
+            window = (op_clauses[idx - 1] if idx > 0 else "") + " " + cl
+            if not any(anchor in window for anchor in rel_anchors):
+                bare_date_hits.append(f"「{cl}」")
+    if bare_date_hits:
+        errors.append(
+            f"[听感红线 LS07_BARE_DATE_OPENING] 开场 30 秒裸念绝对日期、缺少相对时间方位词（如“就在下周/上周/昨天”）：{' / '.join(bare_date_hits[:3])}"
+        )
+
+    def _push_v2_block_or_warn(msg: str) -> None:
+        if is_v2:
+            errors.append(msg)
+        else:
+            warnings.append(msg.replace("[听感红线 ", "[听感提示(v1降级) "))
+
+    # LS08: 设问密度与段首前 4 字窗口复读
+    total_segs = len(entries)
+    q_min_segs = int(cfg.get("questionSegRatioMinSegments", 6))
+    q_warn = float(cfg.get("questionSegRatioWarn", 0.25))
+    q_block = float(cfg.get("questionSegRatioBlock", 0.34))
+    question_seg_count = sum(1 for e in entries if re.search(r"[？?]", e["text"]))
+    question_seg_ratio = round(question_seg_count / total_segs, 3) if total_segs > 0 else 0.0
+    if total_segs >= q_min_segs:
+        if question_seg_ratio > q_block:
+            _push_v2_block_or_warn(
+                f"[听感红线 LS08_QUESTION_RATIO] 全片含问号段占比 {question_seg_ratio:.2f}（{question_seg_count}/{total_segs}）> {q_block:.2f} 阻断线，设问过多易显套路化"
+            )
+        elif question_seg_ratio > q_warn:
+            warnings.append(
+                f"[听感提示 LS08_QUESTION_RATIO] 全片含问号段占比 {question_seg_ratio:.2f}（{question_seg_count}/{total_segs}）> {q_warn:.2f} 告警线"
+            )
+
+    opener_len = int(cfg.get("openerPrefixLen", 4))
+    opener_win = int(cfg.get("openerRepeatWindow", 4))
+    opener_warn = int(cfg.get("openerRepeatWarn", 2))
+    opener_block = int(cfg.get("openerRepeatBlock", 3))
+    prefixes = [_PUNCT_STRIP_RE.sub("", e["text"])[:opener_len] for e in entries]
+    opener_repeats: list[str] = []
+    for i in range(len(prefixes)):
+        if len(prefixes[i]) < opener_len:
+            continue
+        for j in range(i + 1, min(len(prefixes), i + opener_win + 1)):
+            if prefixes[i] == prefixes[j]:
+                opener_repeats.append(f"{entries[i]['shot_id']}/{entries[j]['shot_id']}:「{prefixes[i]}」")
+    if len(opener_repeats) >= opener_block:
+        _push_v2_block_or_warn(
+            f"[听感红线 LS08_OPENER_REPEAT] 相邻 {opener_win} 段内段首前 {opener_len} 字重复 {len(opener_repeats)} 次（阻断线 ≥ {opener_block}）：{' / '.join(opener_repeats[:5])}"
+        )
+    elif len(opener_repeats) >= opener_warn:
+        warnings.append(
+            f"[听感提示 LS08_OPENER_REPEAT] 相邻 {opener_win} 段内段首前 {opener_len} 字重复 {len(opener_repeats)} 次：{' / '.join(opener_repeats)}"
+        )
+
+    # LS09: 段长变速（打破匀速模具）
+    pacing_min_segs = int(cfg.get("pacingMinSegments", 8))
+    pacing_cv_block = float(cfg.get("pacingCvBlock", 0.12))
+    pacing_min_short_block = int(cfg.get("pacingMinShortCharsBlock", 95))
+    pacing_cv_warn = float(cfg.get("pacingCvWarn", 0.16))
+    seg_net_lengths = [len(_PUNCT_STRIP_RE.sub("", e["text"])) for e in entries]
+    mean_seg_len = (sum(seg_net_lengths) / total_segs) if total_segs > 0 else 0.0
+    var_seg_len = (sum((v - mean_seg_len) ** 2 for v in seg_net_lengths) / total_segs) if total_segs > 0 else 0.0
+    pacing_cv = round((math.sqrt(var_seg_len) / mean_seg_len), 3) if mean_seg_len > 0 else 0.0
+    min_seg_net_chars = min(seg_net_lengths) if seg_net_lengths else 0
+    if total_segs >= pacing_min_segs:
+        if pacing_cv < pacing_cv_block and min_seg_net_chars > pacing_min_short_block:
+            _push_v2_block_or_warn(
+                f"[听感红线 LS09_PACING_VARIANCE] 段长变异系数 cv={pacing_cv:.3f} < {pacing_cv_block} 且最短段 {min_seg_net_chars} 净字 > {pacing_min_short_block}，存在明显匀速模具感（请安排 2–4 段 56–75 字短段）"
+            )
+        elif pacing_cv < pacing_cv_warn:
+            warnings.append(
+                f"[听感提示 LS09_PACING_VARIANCE] 段长变异系数 cv={pacing_cv:.3f} < {pacing_cv_warn}（最短段 {min_seg_net_chars} 净字），建议拉开长短段变速"
+            )
+
+    # LS10: 同一机构冠名复读（静态词表 + 后缀正则）与直译词
+    inst_list = [str(x) for x in cfg.get("institutions", []) if x]
+    inst_suffix_str = str(cfg.get("institutionSuffixPattern", "")).strip()
+    inst_suffix_re = re.compile(inst_suffix_str) if inst_suffix_str else None
+    inst_counts: dict[str, int] = {}
+    sorted_insts = sorted(inst_list, key=len, reverse=True)
+    for e in entries:
+        masked = e["text"]
+        if inst_suffix_re is not None:
+            def _repl_suffix(m: re.Match) -> str:
+                txt = m.group(0)
+                canonical = next((nm for nm in sorted_insts if nm in txt), txt)
+                inst_counts[canonical] = inst_counts.get(canonical, 0) + 1
+                return " " * len(txt)
+            masked = inst_suffix_re.sub(_repl_suffix, masked)
+        for nm in sorted_insts:
+            esc = re.escape(nm)
+            is_ascii = bool(re.fullmatch(r"[A-Za-z0-9&.\s]+", nm))
+            pat = re.compile(rf"(?<![A-Za-z0-9]){esc}(?![A-Za-z0-9])") if is_ascii else re.compile(esc)
+            def _repl_name(m: re.Match, _nm: str = nm) -> str:
+                inst_counts[_nm] = inst_counts.get(_nm, 0) + 1
+                return " " * len(m.group(0))
+            masked = pat.sub(_repl_name, masked)
+
+    inst_warn = int(cfg.get("institutionRepeatWarn", 4))
+    inst_block = int(cfg.get("institutionRepeatBlock", 5))
+    max_inst_count = 0
+    max_inst_name = ""
+    for nm, cnt in inst_counts.items():
+        if cnt > max_inst_count:
+            max_inst_count = cnt
+            max_inst_name = nm
+        if cnt >= inst_block:
+            _push_v2_block_or_warn(
+                f"[听感红线 LS10_INSTITUTION_REPEAT] 机构「{nm}」全片冠名复读 {cnt} 次（阻断线 ≥ {inst_block}），二次提及请改用代称"
+            )
+        elif cnt >= inst_warn:
+            warnings.append(
+                f"[听感提示 LS10_INSTITUTION_REPEAT] 机构「{nm}」全片出现 {cnt} 次（告警线 ≥ {inst_warn}），建议二次指代降重"
+            )
+
+    trans_patterns = [re.compile(p) for p in cfg.get("translationesePatterns", [])]
+    trans_hits: list[str] = []
+    for e in entries:
+        for pat in trans_patterns:
+            for m in pat.finditer(e["text"]):
+                trans_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
+    if trans_hits:
+        _push_v2_block_or_warn(
+            f"[听感红线 LS10_TRANSLATIONESE] 检测到 {len(trans_hits)} 处直译/公文腔表达：{' / '.join(trans_hits[:5])}"
+        )
+
+    # LS11: 外币失锚
+    weak_curr_str = str(cfg.get("foreignCurrencyWeakPattern", "")).strip()
+    strong_curr_str = str(cfg.get("foreignCurrencyStrongPattern", "")).strip()
+    weak_curr_re = re.compile(weak_curr_str) if weak_curr_str else None
+    strong_curr_re = re.compile(strong_curr_str) if strong_curr_str else None
+    rmb_anchor_res = [re.compile(p) for p in cfg.get("rmbAnchorTerms", [])]
+    weak_curr_hits: list[str] = []
+    strong_curr_hits: list[str] = []
+    for i, e in enumerate(entries):
+        win_text = e["text"] + ("\n" + entries[i + 1]["text"] if i + 1 < len(entries) else "")
+        if any(r.search(win_text) for r in rmb_anchor_res):
+            continue
+        if weak_curr_re is not None:
+            for m in weak_curr_re.finditer(e["text"]):
+                weak_curr_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
+        if strong_curr_re is not None:
+            for m in strong_curr_re.finditer(e["text"]):
+                strong_curr_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
+    if weak_curr_hits:
+        _push_v2_block_or_warn(
+            f"[听感红线 LS11_FOREIGN_CURRENCY_UNANCHORED] 弱体感外币缺少人民币折算锚点：{' / '.join(weak_curr_hits[:5])}"
+        )
+    if strong_curr_hits:
+        warnings.append(
+            f"[听感提示 LS11_FOREIGN_CURRENCY_UNANCHORED] 美元/欧元/英镑金额未在本段或下段折算人民币：{' / '.join(strong_curr_hits[:5])}"
+        )
+
+    # LS12: 事实增益（仅 v2）
+    ls12_violations = 0
+    if not is_v2:
+        warnings.append(
+            "[听感提示 legacy_schema_v1] script.json 未声明 schema_version: 2，LS08–LS11 已降级为告警且跳过 LS12 事实增益校验"
+        )
+    else:
+        allowed_exempt = set(cfg.get("factExemptAllowed", ["hook", "bookend", "beat"]))
+        beat_max_count = int(cfg.get("beatMaxCount", 1))
+        beat_max_net_chars = int(cfg.get("beatMaxNetChars", 55))
+        beat_count = 0
+        def _extract_nums(txt: str) -> set[str]:
+            return {n.replace(",", "") for n in re.findall(r"\d+(?:[.,]\d+)?", txt)}
+        for i, e in enumerate(entries):
+            fids = e["fact_ids"]
+            exempt = e["fact_exempt"]
+            net_len = seg_net_lengths[i]
+            if not isinstance(fids, list):
+                errors.append(f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] v2 分镜缺少必填数组 fact_ids")
+                ls12_violations += 1
+                continue
+            if exempt and exempt not in allowed_exempt:
+                errors.append(f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] 非法 fact_exempt={exempt!r}（仅允许 hook/bookend/beat）")
+                ls12_violations += 1
+            if exempt == "hook" and i != 0:
+                errors.append(f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] fact_exempt='hook' 仅允许用于首段")
+                ls12_violations += 1
+            if exempt == "bookend" and i != len(entries) - 1:
+                errors.append(f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] fact_exempt='bookend' 仅允许用于末段")
+                ls12_violations += 1
+            if len(fids) == 0:
+                if exempt not in allowed_exempt:
+                    errors.append(
+                        f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] fact_ids 为空且无合法 fact_exempt（需 hook/bookend/beat）"
+                    )
+                    ls12_violations += 1
+                elif exempt == "beat":
+                    beat_count += 1
+                    if beat_count > beat_max_count:
+                        errors.append(
+                            f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] fact_exempt='beat' 全片超过上限 {beat_max_count} 段"
+                        )
+                        ls12_violations += 1
+                    if net_len > beat_max_net_chars:
+                        errors.append(
+                            f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] fact_exempt='beat' 净字数 {net_len} > {beat_max_net_chars} 上限"
+                        )
+                        ls12_violations += 1
+            elif i > 0 and isinstance(entries[i - 1]["fact_ids"], list) and len(entries[i - 1]["fact_ids"]) > 0:
+                prev_key = "|".join(sorted(set(entries[i - 1]["fact_ids"])))
+                cur_key = "|".join(sorted(set(fids)))
+                if prev_key == cur_key:
+                    prev_nums = _extract_nums(entries[i - 1]["text"])
+                    cur_nums = _extract_nums(e["text"])
+                    if not any(n not in prev_nums for n in cur_nums):
+                        errors.append(
+                            f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] 与上一段 {entries[i - 1]['shot_id']} 的 fact_ids 完全相同（{cur_key}）且无新增阿拉伯数字，存在水词复述"
+                        )
+                        ls12_violations += 1
+
+    return {
+        "errors": errors,
+        "warnings": warnings,
+        "metrics": {
+            "schemaVersion": resolved_schema,
+            "totalNetChars": total_net_chars,
+            "commaCount": comma_count,
+            "periodLikeCount": period_like_count,
+            "commaRatio": comma_ratio,
+            "midClausePeriodCount": len(mid_hits),
+            "maxPctPerSegment": max_pct_seen,
+            "personaTemplateHits": total_persona_hits,
+            "citationPreambleCount": len(cit_hits),
+            "spokenAcronymCount": len(acronym_hits),
+            "bareDateOpeningCount": len(bare_date_hits),
+            "questionSegCount": question_seg_count,
+            "questionSegRatio": question_seg_ratio,
+            "openerRepeatCount": len(opener_repeats),
+            "pacingCv": pacing_cv,
+            "minSegNetChars": min_seg_net_chars,
+            "maxInstitutionCount": max_inst_count,
+            "maxInstitutionName": max_inst_name,
+            "translationeseCount": len(trans_hits),
+            "weakCurrencyUnanchoredCount": len(weak_curr_hits),
+            "strongCurrencyUnanchoredCount": len(strong_curr_hits),
+            "ls12Violations": ls12_violations,
+        },
+    }
 
 
 def apply_natural_edge_envelope(
@@ -1531,6 +1948,27 @@ def extract_segments_from_script(script_data: object) -> list[dict]:
     if isinstance(script_data, dict):
         arr = script_data.get("segments")
         if isinstance(arr, list) and arr:
+            schema_ver = script_data.get("schema_version")
+            if isinstance(schema_ver, (int, float)) and schema_ver >= 2:
+                allowed_exempt = {"hook", "bookend", "beat"}
+                total = len(arr)
+                for idx, seg in enumerate(arr):
+                    if not isinstance(seg, dict):
+                        raise RuntimeError(f"script.json (v2) 第 {idx + 1} 段不是合法对象")
+                    sid = str(seg.get("id") or seg.get("shot_id") or f"S{idx + 1:02d}")
+                    fact_ids = seg.get("fact_ids")
+                    if not isinstance(fact_ids, list) or any(not isinstance(x, str) or not x.strip() for x in fact_ids):
+                        raise RuntimeError(f"script.json (v2) 分镜 {sid} 缺少有效的 fact_ids 字符串数组")
+                    exempt = seg.get("fact_exempt")
+                    if exempt not in (None, ""):
+                        if str(exempt) not in allowed_exempt:
+                            raise RuntimeError(f"script.json (v2) 分镜 {sid} 的 fact_exempt={exempt!r} 非法（仅允许 hook/bookend/beat）")
+                        if exempt == "hook" and idx != 0:
+                            raise RuntimeError(f"script.json (v2) 分镜 {sid} 的 fact_exempt='hook' 仅允许用于首段")
+                        if exempt == "bookend" and idx != total - 1:
+                            raise RuntimeError(f"script.json (v2) 分镜 {sid} 的 fact_exempt='bookend' 仅允许用于末段")
+                    if len(fact_ids) == 0 and str(exempt or "") not in allowed_exempt:
+                        raise RuntimeError(f"script.json (v2) 分镜 {sid} 的 fact_ids 为空时必须显式提供合法 fact_exempt (hook|bookend|beat)")
             return arr
     raise RuntimeError("script.json 必须包含非空的 segments 数组")
 
@@ -1593,6 +2031,94 @@ def run_connection_test(creds: dict) -> int:
         return 1
 
 
+def compute_spoken_text_hash_via_node(script_path: Path) -> str:
+    """Delegate spoken_text_hash calculation to Node hotwords.mjs (D3=B, single source of truth)."""
+    node_env = _node_subprocess_env()
+    node_bin = _resolve_node_bin(node_env)
+    proc = subprocess.run(
+        [node_bin, str(PROJECT_ROOT / "hotwords.mjs"), "spoken-hash", str(script_path)],
+        capture_output=True, encoding="utf-8", timeout=30, env=node_env,
+    )
+    try:
+        result = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"无法读取 spoken-hash 计算结果: {proc.stderr.strip()}") from exc
+    if proc.returncode != 0 or not result.get("ok") or not result.get("spoken_text_hash"):
+        raise RuntimeError("计算 spoken_text_hash 失败：" + str(result.get("error") or proc.stderr.strip()))
+    return str(result["spoken_text_hash"])
+
+
+def resolve_script_schema_via_node(episode_dir: Path, script_path: Path | None = None) -> int:
+    """Delegate schema_version + legacy_v1_topic_ids resolution to Node hotwords.mjs (D5=A+whitelist)."""
+    node_env = _node_subprocess_env()
+    node_bin = _resolve_node_bin(node_env)
+    cmd = [node_bin, str(PROJECT_ROOT / "hotwords.mjs"), "schema-check", str(episode_dir)]
+    if script_path is not None:
+        cmd.append(str(script_path))
+    proc = subprocess.run(
+        cmd,
+        capture_output=True, encoding="utf-8", timeout=30, env=node_env,
+    )
+    try:
+        result = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"无法读取 schema-check 校验结果: {proc.stderr.strip()}") from exc
+    if proc.returncode != 0 or not result.get("ok") or result.get("schema_version") is None:
+        raise RuntimeError(str(result.get("error") or proc.stderr.strip() or "script.json 版本号校验失败"))
+    return int(result["schema_version"])
+
+
+def validate_ear_check_gate(
+    episode_dir: Path,
+    script_path: Path,
+    script_raw: dict,
+    *,
+    schema_version: int | None = None,
+) -> dict:
+    """
+    阶段 1.5 配音前盲听签章硬锁（仅 v2 硬阻断；v1 仅限 legacy_v1_topic_ids 白名单内单集降级）。
+    严禁提供跳过参数（R7）。
+    """
+    schema_ver = (
+        int(schema_version)
+        if schema_version is not None
+        else resolve_script_schema_via_node(episode_dir, script_path)
+    )
+    if schema_ver < 2:
+        print("[警告 legacy_schema_v1] script.json 为 v1 存量格式，跳过盲听签章硬锁", file=sys.stderr)
+        return {"ok": True, "legacy": True, "warning": "legacy_schema_v1"}
+
+    ear_path = episode_dir / "review" / "script-ear-check.json"
+    if not ear_path.is_file():
+        raise RuntimeError(
+            f"配音前盲听签章缺失（未发起任何豆包 API 调用，0 扣费）：缺少 {ear_path}。"
+            "请先派独立盲听子代理按 references/script-ear-check.md 审查并签章。"
+        )
+    try:
+        ear_doc = json.loads(ear_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise RuntimeError(f"盲听签章 JSON 损坏（{ear_path}）：{exc}") from exc
+
+    verdict = str(ear_doc.get("verdict") or "").strip().upper()
+    p0_count = ear_doc.get("p0_count")
+    reviewer_id = str(ear_doc.get("reviewer_conversation_id") or "").strip()
+    recorded_hash = str(ear_doc.get("spoken_text_hash") or "").strip()
+
+    if verdict != "PASS":
+        raise RuntimeError(f"配音前盲听未通过（verdict={verdict or 'missing'}），禁止发起豆包 TTS 合成")
+    if not isinstance(p0_count, int) or p0_count != 0:
+        raise RuntimeError(f"配音前盲听仍有未清零 P0（p0_count={p0_count!r}），禁止发起豆包 TTS 合成")
+    if not reviewer_id:
+        raise RuntimeError("盲听签章缺少 reviewer_conversation_id（无法审计独立子代理签章），禁止合成")
+
+    current_hash = compute_spoken_text_hash_via_node(script_path)
+    if recorded_hash != current_hash:
+        raise RuntimeError(
+            f"盲听签章已过期：script.json 口播文本已修改（当前 spoken_text_hash={current_hash} ≠ 签章={recorded_hash or 'missing'}），请重新盲听签章！"
+        )
+    return {"ok": True, "spoken_text_hash": current_hash, "reviewer_conversation_id": reviewer_id}
+
+
 def load_reviewed_episode(episode_dir: Path, script_path: Path, pron_path: Path) -> dict:
     """Get the exact script and applied lexicon validated by the v2 audit gate."""
     node_env = _node_subprocess_env()
@@ -1630,8 +2156,51 @@ def main() -> int:
     ap.add_argument("--allow-estimated-alignment", action="store_true", help="Allow proportional char fallback when service word alignment is unavailable")
     ap.add_argument("--cache-only", action="store_true", help="Use cached PCM only; fail if missing")
     ap.add_argument("--profile", choices=["investigation"], default="investigation", help="Project profile for pre-TTS lint (investigation only)")
+    ap.add_argument("--lint-only", action="store_true", help="Run zero-cost pre-TTS script & listenability lint only (no Doubao API calls)")
     ap.add_argument("--test-connection", action="store_true", help="Run minimal live TTS connectivity test")
     args = ap.parse_args()
+
+    if args.lint_only:
+        if not args.episode_dir and not args.script:
+            raise SystemExit("必须提供 --episode-dir 或 --script")
+        script_path = Path(args.script).resolve() if args.script else (Path(args.episode_dir).resolve() / "script.json")
+        episode_dir = Path(args.episode_dir).resolve() if args.episode_dir else script_path.parent
+        if not script_path.is_file():
+            raise SystemExit(f"找不到剧本文件: {script_path}")
+        script_raw = json.loads(script_path.read_text(encoding="utf-8"))
+        try:
+            schema_ver = resolve_script_schema_via_node(episode_dir, script_path)
+        except RuntimeError as exc:
+            print(json.dumps({
+                "ok": False,
+                "script": str(script_path),
+                "errors": [str(exc)],
+                "warnings": [],
+            }, ensure_ascii=False, indent=2))
+            return 2
+        segments = extract_segments_from_script(script_raw)
+        prepared_specs = [
+            {
+                "shot_id": str(seg.get("shot_id") or seg.get("id") or f"S{i + 1:02d}"),
+                "display_text": str(seg.get("display_text") or seg.get("text") or "").strip(),
+                "cleaned_tts": str(seg.get("tts_text") or seg.get("display_text") or seg.get("text") or "").strip(),
+                "seg": seg,
+                "_schema_version": schema_ver,
+            }
+            for i, seg in enumerate(segments)
+        ]
+        resolved_profile = _resolve_episode_profile(episode_dir, getattr(args, "profile", None))
+        lint_errors = lint_script_before_tts(prepared_specs, profile=resolved_profile, schema_version=schema_ver)
+        listen_res = lint_script_listenability(prepared_specs, schema_version=schema_ver)
+        print(json.dumps({
+            "ok": len(lint_errors) == 0,
+            "script": str(script_path),
+            "segmentCount": len(prepared_specs),
+            "metrics": listen_res["metrics"],
+            "errors": lint_errors,
+            "warnings": listen_res["warnings"],
+        }, ensure_ascii=False, indent=2))
+        return 0 if not lint_errors else 2
 
     env = load_env()
     settings = load_studio_settings()
@@ -1650,11 +2219,13 @@ def main() -> int:
     if not script_path.is_file():
         raise SystemExit(f"找不到剧本文件: {script_path}")
 
+    script_schema_ver = resolve_script_schema_via_node(episode_dir, script_path)
     pron_path = Path(args.pron_file).resolve() if args.pron_file else episode_dir / "pronunciation.json"
     reviewed = load_reviewed_episode(episode_dir, script_path, pron_path)
     lexicon = reviewed["lexicon"]
     script_raw = reviewed["script"]
     segments = extract_segments_from_script(script_raw)
+    validate_ear_check_gate(episode_dir, script_path, script_raw, schema_version=script_schema_ver)
 
     ready_path = out_dir / "narration-ready.json"
     audio_dir = out_dir / "audio"
@@ -1693,12 +2264,12 @@ def main() -> int:
         raise SystemExit(f"同一分期正在执行 TTS 合成，请稍后重试（锁文件：{lock_path}）")
 
     try:
-        return _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments)
+        return _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments, script_schema_ver)
     finally:
         lock_path.unlink(missing_ok=True)
 
 
-def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments) -> int:
+def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments, script_schema_ver: int) -> int:
     ready_path.unlink(missing_ok=True)
 
     studio_lufs = float(
@@ -1766,15 +2337,14 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "ck": ck,
         })
 
-    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字与调查模式开场黑名单
+    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字、开场黑名单与 LS01–LS12
     resolved_profile = _resolve_episode_profile(episode_dir, getattr(args, "profile", None))
-    if not getattr(args, "skip_script_lint", False):
-        lint_errors = lint_script_before_tts(prepared_specs, profile=resolved_profile)
-        if lint_errors:
-            detail = "\n  - ".join(lint_errors)
-            raise SystemExit(
-                f"配音前置 0 费用硬门禁拦截（未发起任何豆包 API 调用，0 扣费），请先修正 script.json：\n  - {detail}"
-            )
+    lint_errors = lint_script_before_tts(prepared_specs, profile=resolved_profile, schema_version=script_schema_ver)
+    if lint_errors:
+        detail = "\n  - ".join(lint_errors)
+        raise SystemExit(
+            f"配音前置 0 费用硬门禁拦截（未发起任何豆包 API 调用，0 扣费），请先修正 script.json：\n  - {detail}"
+        )
 
     # 阶段 2：并发执行 TTS 合成与 48kHz 成品级缓存命中/归一化（支持 8 路并发，缓存命中零 FFmpeg 子进程）
     def _process_one_segment(spec: dict) -> dict:

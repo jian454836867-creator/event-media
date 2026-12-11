@@ -47,10 +47,14 @@ export interface TrackData {
   clips: ClipData[];
 }
 
+export type ArchetypeThemeId = "light-ui" | "cut-desk" | "renzhi" | "xuge" | "zhangfei";
+
 export interface ProjectData {
   /** Visual preset; absent means the manifest's default, preserving older JSON. */
   themeId?: string;
   themeColors?: Record<string, string>;
+  /** 全局编辑部动效视觉皮肤（控制全套编辑部动效母版默认皮肤，单镜头仍可在属性面板覆盖） */
+  archetypeTheme?: ArchetypeThemeId;
   name: string;
   fps: number;
   width: number;

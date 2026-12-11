@@ -156,6 +156,25 @@ export const FilmLibrary: React.FC = () => {
                     {t("lib.films.open")}
                   </button>
                   <a className="btn" href={`/api/films/${film.id}/download`} download>{t("lib.films.download")}</a>
+                  {!isLocked && (
+                    <button
+                      className="btn danger"
+                      disabled={Boolean(pending)}
+                      onClick={async () => {
+                        if (!window.confirm(`确定从成片库删除「${film.title}」？此操作不可撤销。`)) return;
+                        try {
+                          const r = await fetch(`/api/films/${encodeURIComponent(film.id)}`, { method: "DELETE" });
+                          if (r.ok) {
+                            setFilms((prev) => prev.filter((f) => f.id !== film.id));
+                          }
+                        } catch {
+                          setError("unavailable");
+                        }
+                      }}
+                    >
+                      删除
+                    </button>
+                  )}
                   {isLocked && (
                     <span
                       style={{

@@ -45,7 +45,7 @@ export const IsoLayersShot: React.FC<IsoLayersShotProps> = (props) => {
   const layerColors = [tokens.info, tokens.accent, tokens.positive];
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="IsoLayersShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="split-2col" columns="1.15fr 0.85fr" top={168} bottom={180} padX={76} gap={32}>
         {/* 左栏：多层等轴测展开 */}
         <div
@@ -53,7 +53,7 @@ export const IsoLayersShot: React.FC<IsoLayersShotProps> = (props) => {
             borderRadius: 24,
             background: tokens.preferLightSurface ? tokens.surfaceBg : tokens.surfaceBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.42)',
+            boxShadow: tokens.shadowLg,
             padding: '24px 32px',
             display: 'flex',
             flexDirection: 'column',
@@ -118,7 +118,7 @@ export const IsoLayersShot: React.FC<IsoLayersShotProps> = (props) => {
             borderRadius: 24,
             background: tokens.preferLightSurface ? tokens.surfaceAltBg : tokens.surfaceBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.42)',
+            boxShadow: tokens.shadowLg,
             padding: '24px 32px',
             display: 'flex',
             flexDirection: 'column',

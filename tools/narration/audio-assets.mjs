@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveMediaBin } from '../shared/media-bin.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LOCAL_TOOLS_BIN = path.join(REPO_ROOT, '.local-tools', 'bin');
@@ -16,13 +17,7 @@ export function mediaToolEnv(baseEnv = process.env) {
   return { ...baseEnv, PATH: [LOCAL_TOOLS_BIN, ...parts].filter(Boolean).join(path.delimiter) };
 }
 
-/** Resolve ffmpeg/ffprobe binary path, preferring repo-local .local-tools/bin when present. */
-export function resolveMediaBinary(name) {
-  const ext = process.platform === 'win32' ? '.exe' : '';
-  const local = path.join(LOCAL_TOOLS_BIN, name + ext);
-  if (existsSync(local)) return local;
-  return name;
-}
+export { resolveMediaBin };
 
 const audioProbeCache = new Map(); // file -> { mtimeMs, size, info }
 
@@ -102,7 +97,7 @@ export function probeAudio(file) {
     audioProbeCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, info: fastWav });
     return fastWav;
   }
-  const probe = spawnSync(resolveMediaBinary('ffprobe'), [
+  const probe = spawnSync(resolveMediaBin('ffprobe'), [
     '-v', 'error', '-select_streams', 'a:0',
     '-show_entries', 'stream=codec_name,sample_rate,channels,duration_ts,time_base,duration:format=duration',
     '-of', 'json', file,

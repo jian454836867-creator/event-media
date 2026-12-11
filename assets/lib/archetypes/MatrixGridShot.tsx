@@ -45,12 +45,12 @@ export const MatrixGridShot: React.FC<MatrixGridShotProps> = (props) => {
   const cardBg = isPaperCard ? tokens.paperBg : tokens.surfaceBg;
   const ink = isPaperCard ? tokens.paperInk : tokens.textPrimary;
   const muted = isPaperCard ? tokens.paperInkMuted : tokens.textMuted;
-  const lineCol = isPaperCard ? 'rgba(15, 23, 42, 0.10)' : 'rgba(255, 255, 255, 0.10)';
+  const lineCol = tokens.chartGrid;
 
   const gridTemplate = `240px repeat(${Math.max(1, columns.length)}, minmax(0, 1fr))`;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="MatrixGridShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
@@ -59,7 +59,7 @@ export const MatrixGridShot: React.FC<MatrixGridShotProps> = (props) => {
             borderRadius: 24,
             background: cardBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 64px rgba(0,0,0,0.42)',
+            boxShadow: tokens.shadowLg,
             padding: '26px 36px',
             display: 'flex',
             flexDirection: 'column',

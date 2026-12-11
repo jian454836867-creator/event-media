@@ -15,7 +15,11 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { isJunkFile, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
+import { isSandboxNetworkError, SANDBOX_NETWORK_BLOCKED_EXIT_CODE } from '../shared/network-errors.mjs';
+
+export { isSandboxNetworkError, SANDBOX_NETWORK_BLOCKED_EXIT_CODE };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../..');
@@ -24,18 +28,6 @@ export const VIEWPORT_CSS_WIDTH = 1440;
 export const VIEWPORT_CSS_HEIGHT = 1100;
 export const MAX_CLIP_CSS_HEIGHT = 2000;
 export const DEVICE_SCALE_FACTOR = 2;
-export const SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78;
-
-const SANDBOX_NET_ERR_RE = /(ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ECONNREFUSED|getaddrinfo)/i;
-
-export function isSandboxNetworkError(err) {
-  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'ECONNREFUSED') {
-    return true;
-  }
-  const msg = err instanceof Error ? err.message : String(err || '');
-  return SANDBOX_NET_ERR_RE.test(msg);
-}
 
 const BLOCKED_TITLE_RE = /(just a moment|attention required|access denied|403 forbidden|404 not found|robot or human|verify you are human|captcha|security check|please enable cookies|sign in|log in|登录|安全验证|人机验证|访问受限)/i;
 const BLOCKED_BODY_RE = /(enable javascript and cookies to continue|checking if the site connection is secure|cloudflare ray id|please verify you are a human|unusual traffic from your computer|请完成安全验证|滑动拼图|人机身份验证)/i;
@@ -664,10 +656,12 @@ async function captureSingleFact(browserHttpBase, fact, outDir, timeoutMs = 1800
     const filePath = join(outDir, fileName);
     writeFileSync(filePath, Buffer.from(shotRes.data, 'base64'));
 
+    const hasAnchorHit = Boolean(focusBox) || (Array.isArray(anchorBoxes) && anchorBoxes.length > 0);
     return {
       ...baseItem,
       finalUrl: info.finalUrl || url,
-      status: 'captured',
+      status: hasAnchorHit ? 'captured' : 'needs_manual',
+      ...(hasAnchorHit ? {} : { reason: '页面未命中关键词或数字锚点，已防盲截首屏降级为人工核验' }),
       fileName,
       publicFile: `evidence/${fileName}`,
       pageW: VIEWPORT_CSS_WIDTH,
@@ -722,26 +716,20 @@ export async function captureTopicEvidence(topicDir, options = {}) {
 
   const { proc, wsEndpoint, userDataDir } = await launchChrome(chromeBin);
   const httpBase = wsEndpoint.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/.*$/, '');
-  const items = new Array(facts.length);
   const concurrency = Math.max(1, Math.min(Number(options.concurrency) || 6, facts.length || 1));
-  let nextIdx = 0;
+  let items = [];
   try {
-    const worker = async () => {
-      while (nextIdx < facts.length) {
-        const i = nextIdx++;
-        const fact = facts[i];
-        const item = await captureSingleFact(httpBase, fact, outDir, options.timeoutMs || 18000);
-        items[i] = item;
-        if (!options.quiet) {
-          const mark = item.status === 'captured' ? '✓' : '⚠';
-          const detail = item.status === 'captured'
-            ? `${item.fileName} (${item.pixelW}×${item.pixelH}, focus=${item.focusBox ? `${item.focusBox.cx},${item.focusBox.cy}` : 'center'})`
-            : `需人工补截: ${item.reason}`;
-          console.log(`[evidence-capture] ${mark} ${item.fact_id}: ${detail}`);
-        }
+    items = await mapWithConcurrency(facts, concurrency, async (fact) => {
+      const item = await captureSingleFact(httpBase, fact, outDir, options.timeoutMs || 18000);
+      if (!options.quiet) {
+        const mark = item.status === 'captured' ? '✓' : '⚠';
+        const detail = item.status === 'captured'
+          ? `${item.fileName} (${item.pixelW}×${item.pixelH}, focus=${item.focusBox ? `${item.focusBox.cx},${item.focusBox.cy}` : 'center'})`
+          : `需人工补截: ${item.reason}`;
+        console.log(`[evidence-capture] ${mark} ${item.fact_id}: ${detail}`);
       }
-    };
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      return item;
+    });
   } finally {
     await new Promise((resolveExit) => {
       if (proc.exitCode !== null || proc.killed) {

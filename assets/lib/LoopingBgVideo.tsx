@@ -1,5 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, OffthreadVideo, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { mediaPremountFrames } from './helpers/mediaPremount';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 import { computeLoopSchedule } from './helpers/subshotMetrics';
 
@@ -78,7 +79,8 @@ export const LoopingBgVideo: React.FC<LoopingBgVideoProps> = ({
   saturate = 0.85,
   children,
 }) => {
-  const { durationInFrames: compDuration } = useVideoConfig();
+  const { durationInFrames: compDuration, fps } = useVideoConfig();
+  const premountFor = mediaPremountFrames(fps);
   const resolvedSrc = resolveAssetSrc(src);
   if (!resolvedSrc) return null;
 
@@ -101,7 +103,7 @@ export const LoopingBgVideo: React.FC<LoopingBgVideoProps> = ({
       <AbsoluteFill style={blurPx > 0 ? { transform: 'scale(1.04)' } : undefined}>
         {schedule.canLoop ? (
           schedule.passes.map((pass) => (
-            <Sequence key={pass.index} from={pass.from} durationInFrames={pass.durationInFrames} layout="none">
+            <Sequence key={pass.index} from={pass.from} durationInFrames={pass.durationInFrames} premountFor={premountFor}>
               <BgLoopPass
                 src={resolvedSrc}
                 startFrom={startFrom}

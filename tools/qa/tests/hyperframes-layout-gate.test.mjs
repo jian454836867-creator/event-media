@@ -7,6 +7,7 @@ import { initEpisodeProject, syncEpisodeLib } from '../../../workbench/scripts/i
 import { computeSrcFingerprint } from '../hf-layout-gate.mjs';
 import {
   checkEditorialArchetypeRatio,
+  checkEditorialArchetypeUniqueness,
   checkHfLayoutReport,
   scanMissingDurationProps,
   scanRawAbsoluteLayoutStacking,
@@ -304,6 +305,33 @@ test('静态门禁 F5：编辑部母版 8:2 配比铁律（8:2 放行，7:3 阻�
   assert.equal(badStats.customCount, 3);
   assert.equal(badBlockers.length, 1);
   assert.ok(badBlockers[0].includes('8:2'));
+});
+
+test('静态门禁 F6：编辑部动效母版单集唯一性铁律（每个动效母版最多出现 1 次，重复即阻断）', () => {
+  const uniqueBlockers = [];
+  const uniqueRes = checkEditorialArchetypeUniqueness(
+    [
+      { id: 'Shot01B', rel: '工程/src/shots/Shot01B.tsx', code: '<NotifyStackShot shotId="S01-B" duration={150} />' },
+      { id: 'Shot19B', rel: '工程/src/shots/Shot19B.tsx', code: '<VersusSlamShot shotId="S19-B" duration={150} />' },
+      { id: 'Shot20A', rel: '工程/src/shots/Shot20A.tsx', code: '<ChecklistPaperShot shotId="S20-A" duration={150} />' },
+    ],
+    uniqueBlockers,
+  );
+  assert.equal(uniqueRes.duplicateCount, 0);
+  assert.equal(uniqueBlockers.length, 0);
+
+  const dupBlockers = [];
+  const dupRes = checkEditorialArchetypeUniqueness(
+    [
+      { id: 'Shot19B', rel: '工程/src/shots/Shot19B.tsx', code: '<VersusSlamShot shotId="S19-B" duration={150} />' },
+      { id: 'Shot20A', rel: '工程/src/shots/Shot20A.tsx', code: '<VersusSlamShot shotId="S20-A" duration={150} />' },
+    ],
+    dupBlockers,
+  );
+  assert.equal(dupRes.duplicateCount, 1);
+  assert.equal(dupBlockers.length, 1);
+  assert.ok(dupBlockers[0].includes('VersusSlamShot'));
+  assert.ok(dupBlockers[0].includes('Shot19B.tsx') && dupBlockers[0].includes('Shot20A.tsx'));
 });
 
 test('真实 Chromium 四十一大编辑部母版验真：全母版默认 light-ui（事件/SHIJIAN 字墙）通过 HyperFramesLayoutProbe 且 0 blocker', async () => {
@@ -1030,7 +1058,7 @@ const ArchetypeShowcase: React.FC = () => {
         role="mechanism_canvas"
         duration={180}
         header={{ title: '关注事件' }}
-        islandTitle="关注 · 事件 SHIJIAN"
+        islandTitle="关注事件 SHIJIAN"
         islandSubtitle="用硬核证据拆解每一个大事件"
       />
     );

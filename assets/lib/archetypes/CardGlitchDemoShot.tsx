@@ -34,7 +34,7 @@ export const CardGlitchDemoShot: React.FC<CardGlitchDemoShotProps> = (props) => 
   const p = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="CardGlitchDemoShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={130}>
         <div
           style={{
@@ -53,9 +53,13 @@ export const CardGlitchDemoShot: React.FC<CardGlitchDemoShotProps> = (props) => 
             style={{
               width: '72%',
               borderRadius: 24,
-              background: restored ? tokens.paperBg : phase === 0 ? '#FEE2E2' : tokens.paperBg,
+              background: restored
+                ? tokens.paperBg
+                : phase === 0
+                  ? `color-mix(in srgb, ${tokens.danger} 14%, ${tokens.paperBg})`
+                  : tokens.paperBg,
               border: `4px solid ${restored ? tokens.positive : tokens.danger}`,
-              boxShadow: '0 26px 68px rgba(0,0,0,0.48)',
+              boxShadow: tokens.shadowLg,
               padding: '48px 56px',
               textAlign: 'center',
               display: 'flex',
@@ -69,7 +73,7 @@ export const CardGlitchDemoShot: React.FC<CardGlitchDemoShotProps> = (props) => 
                 padding: '6px 22px',
                 borderRadius: 999,
                 background: restored ? tokens.positive : tokens.danger,
-                color: '#FFFFFF',
+                color: tokens.maskWhite,
                 fontSize: 28,
                 fontWeight: 900,
               }}
@@ -98,9 +102,9 @@ export const CardGlitchDemoShot: React.FC<CardGlitchDemoShotProps> = (props) => 
                   style={{
                     padding: '12px 26px',
                     borderRadius: 14,
-                    background: restored ? tokens.positiveSoft : active ? tokens.danger : '#1F2128',
-                    border: `2px solid ${restored ? tokens.positive : active ? tokens.danger : 'rgba(255,255,255,0.16)'}`,
-                    color: restored ? tokens.positive : '#FFFFFF',
+                    background: restored ? tokens.positiveSoft : active ? tokens.danger : tokens.darkPanelAltBg,
+                    border: `2px solid ${restored ? tokens.positive : active ? tokens.danger : tokens.darkPanelBorder}`,
+                    color: restored ? tokens.positive : tokens.darkPanelText,
                     fontSize: 28,
                     fontWeight: 800,
                   }}

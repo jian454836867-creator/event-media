@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   checkOpeningBlacklist,
+  checkScriptListenability,
   checkSpokenScriptStyle,
   isAllowedSfxLicense,
   resolveProjectProfile,
@@ -490,4 +491,60 @@ test('T1-T4 tier sub-shot policies: T1 blocks 3-sub split and >1 evidence_doc; T
     { profile: 'investigation', durationTier: 'T4' },
   );
   assert.ok(t4NoChapters.warnings.some((w) => /T4 纪录片长片建议采用四级嵌套/.test(w)));
+});
+
+test('checkScriptListenability blocks telegraph punctuation, bare opening dates, pct bombs and passes natural spoken copy', () => {
+  const bad = checkScriptListenability({
+    segments: [
+      {
+        shot_id: 'S01',
+        display_text:
+          '2026 年 12 月 19 日。大疆又要全线涨价。这离它上一次涨价。Pocket 4P 涨到 4,099 元。才过去不到三周。同时谷歌提前端出。安卓 18 首个测试版。电子产品为什么集体。一边涨价一边死抠内存？',
+      },
+      {
+        shot_id: 'S03',
+        display_text:
+          '通用型内存环比暴涨 93% 到 98%。第二季度接着涨 58% 到 63%。闪存每季都在 55% 到 60% 之间。累计涨幅已经超过 300%。',
+      },
+      {
+        shot_id: 'S07',
+        display_text:
+          '真正的隐形暗账是。很多机器卖得更贵了。总裁卢伟冰甚至把今年叫做。数十年未有之大变局。非常坦诚地讲。讲道理。大家不用觉得有多深奥。给大家一点体感。',
+      },
+      {
+        shot_id: 'S14',
+        display_text: '2026 年 Research Square 指出产能周期长。2024 年国际生产研究杂志指出存在牛鞭效应。看懂 BOM 账单很重要。',
+      },
+    ],
+  });
+  assert.equal(bad.ok, false);
+  const bText = bad.blockers.join('\n');
+  for (const id of [
+    'LS01_COMMA_RATIO',
+    'LS02_MIDCLAUSE_PERIOD',
+    'LS03_PCT_PER_SEGMENT',
+    'LS04_PERSONA_TEMPLATE',
+    'LS05_CITATION_PREAMBLE',
+    'LS07_BARE_DATE_OPENING',
+  ]) {
+    assert.ok(bText.includes(id), `expected blocker ${id}, got: ${bText}`);
+  }
+  assert.ok(bad.warnings.some((w) => w.includes('LS06_SPOKEN_ACRONYM')));
+
+  const good = checkScriptListenability({
+    segments: [
+      {
+        shot_id: 'S01',
+        display_text:
+          '就在下周，12 月 19 号，大疆又要全线涨价了。离它上回把 Pocket 4P 涨到 4,099 元，才刚过去不到三周。更反常的是谷歌，居然破例提前端出了安卓 18 测试版，专门抢救 4GB 和 6GB 的小内存手机。年底的消费电子到底怎么了，为什么一边集体涨价，一边死抠内存？',
+      },
+      {
+        shot_id: 'S08',
+        display_text:
+          '你看小米三季报那几行数字，特别扎眼。为了保利润，小米主动砍掉大批低端机，把手机均价一举拉高四百多块，冲上 1,486 元的历史新高。听起来像高端化大胜仗对吧？结果一看毛利率，反倒从 11.1% 跌到了 9.2%！为什么？因为每卖一台手机，硬件成本就从 944 块暴涨到了 1,348 块。辛辛苦苦涨上来的四百块钱，一分没留住，全给上游芯片厂交了过路费。',
+      },
+    ],
+  });
+  assert.equal(good.ok, true, `unexpected blockers: ${good.blockers.join('; ')}`);
+  assert.ok(good.metrics.commaRatio >= 0.55);
 });

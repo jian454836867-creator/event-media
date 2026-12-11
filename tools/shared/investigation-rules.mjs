@@ -1,4 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * 深度调查模式（Investigation Profile）与三级子分镜架构单一事实源契约与纯函数校验器
@@ -658,7 +662,19 @@ export const SPOKEN_SCRIPT_STYLE_RULES = SCRIPT_LINT_SSOT.spokenScriptStyleRules
   pattern: new RegExp(r.pattern),
 }));
 
-export function checkSpokenScriptStyle(text) {
+export function loadUserBannedPhrases(profileDir) {
+  try {
+    const dir = profileDir || process.env.EVENT_MEDIA_PROFILE_DIR || path.resolve(__dirname, '../../.creator-profile');
+    const p = path.join(dir, 'user-script-lint.json');
+    if (!existsSync(p)) return [];
+    const doc = JSON.parse(readFileSync(p, 'utf8'));
+    return Array.isArray(doc?.bannedPhrases) ? doc.bannedPhrases.filter((s) => typeof s === 'string' && s.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function checkSpokenScriptStyle(text, options = {}) {
   const clean = String(text || '').trim();
   const hits = [];
   for (const rule of SPOKEN_SCRIPT_STYLE_RULES) {
@@ -671,5 +687,595 @@ export function checkSpokenScriptStyle(text) {
       });
     }
   }
+  const userPhrases = loadUserBannedPhrases(options.profileDir);
+  for (const phrase of userPhrases) {
+    if (clean.includes(phrase)) {
+      hits.push({
+        id: 'USER_LINT',
+        label: '个人自进化禁词',
+        match: phrase,
+      });
+    }
+  }
   return { ok: hits.length === 0, hits };
+}
+
+export const LISTENABILITY_CONFIG = SCRIPT_LINT_SSOT.listenability || {};
+
+/**
+ * 0 费用口播听感门禁（LS01–LS12，与 Python tts_doubao_engine.py 共享 script-lint-rules.json 单一事实源）。
+ * 注意：本函数保留缺失 schema_version 默认按 1 的兜底，但所有入口调用方（CLI / QA / 合成引擎）
+ * 必须先经过 resolveScriptSchema(script, topicDirName) 校验版本号与历史白名单。
+ * - schema_version >= 2 (v2)：LS08–LS12 硬阻断；
+ * - 无版本号或 < 2 (v1)：LS08–LS11 降级为告警，LS12 跳过并输出 legacy_schema_v1 警告。
+ */
+export function checkScriptListenability(scriptData, options = {}) {
+  const cfg = LISTENABILITY_CONFIG;
+  const schemaVersion =
+    options?.schemaVersion !== undefined && options?.schemaVersion !== null
+      ? Number(options.schemaVersion)
+      : Number(scriptData?.schema_version || 1);
+  const isV2 = schemaVersion >= 2;
+  const segs = Array.isArray(scriptData?.segments) ? scriptData.segments : [];
+  const entries = segs
+    .map((s, idx) => ({
+      shotId: String(s?.shot_id || s?.id || `S${String(idx + 1).padStart(2, '0')}`),
+      text: String(s?.display_text || s?.text || s?.narration || '').trim(),
+      ttsText: String(s?.tts_text || s?.display_text || s?.text || '').trim(),
+      factIds: Array.isArray(s?.fact_ids) ? s.fact_ids : null,
+      factExempt: s?.fact_exempt !== undefined && s?.fact_exempt !== null ? String(s.fact_exempt).trim() : '',
+    }))
+    .filter((e) => Boolean(e.text));
+
+  const stripPunct = (str) =>
+    String(str || '').replace(/[\s，。！？；：、,.!?;:（）()【】《》“”"'‘’—…·\-]+/g, '');
+  const clauseSplitRe = /(?:[。！？!?；;，、：\n]|(?<!\d),(?!\d))+/;
+
+  let openingAcc = '';
+  let openingNetChars = 0;
+  const openingLimit = Number(SCRIPT_LINT_SSOT.openingCheckNetChars || 195);
+  for (const e of entries) {
+    if (openingNetChars < openingLimit) {
+      openingAcc += (openingAcc ? ' ' : '') + e.text;
+      openingNetChars += stripPunct(e.text).length;
+    }
+  }
+
+  const fullText = entries.map((e) => e.text).join('\n');
+  const totalNetChars = stripPunct(fullText).length;
+  const blockers = [];
+  const warnings = [];
+
+  // LS01: 逗号占比
+  const commaCount = (fullText.match(/，/g) || []).length;
+  const periodLikeCount = (fullText.match(/[。！？]/g) || []).length;
+  const denom = commaCount + periodLikeCount;
+  const commaRatio = denom > 0 ? Math.round((commaCount / denom) * 1000) / 1000 : 1;
+  const minNet = Number(cfg.minNetCharsForCommaRatio ?? 200);
+  const minBlock = Number(cfg.minCommaRatioBlock ?? 0.4);
+  const minWarn = Number(cfg.minCommaRatioWarn ?? 0.55);
+  if (totalNetChars >= minNet && denom > 0) {
+    if (commaRatio < minBlock) {
+      blockers.push(
+        `[听感红线 LS01_COMMA_RATIO] 全片逗号占比 ${commaRatio.toFixed(2)}（，=${commaCount} / 句末=${periodLikeCount}）< ${minBlock.toFixed(2)} 阻断线，存在严重电报结巴腔`,
+      );
+    } else if (commaRatio < minWarn) {
+      warnings.push(
+        `[听感提示 LS01_COMMA_RATIO] 全片逗号占比 ${commaRatio.toFixed(2)}（，=${commaCount} / 句末=${periodLikeCount}）< ${minWarn.toFixed(2)} 建议线`,
+      );
+    }
+  }
+
+  // LS02: 句号劈断半句
+  const midPatterns = (cfg.midClausePeriodPatterns || []).map((p) => new RegExp(p, 'g'));
+  const midHits = [];
+  for (const e of entries) {
+    for (const pat of midPatterns) {
+      pat.lastIndex = 0;
+      let m;
+      while ((m = pat.exec(e.text)) !== null) {
+        const s0 = Math.max(0, m.index - 6);
+        const s1 = Math.min(e.text.length, m.index + m[0].length + 8);
+        midHits.push(`${e.shotId}:「${e.text.slice(s0, s1)}」`);
+      }
+    }
+  }
+  const midBlockN = Number(cfg.midClausePeriodBlockCount ?? 3);
+  if (midHits.length >= midBlockN) {
+    blockers.push(
+      `[听感红线 LS02_MIDCLAUSE_PERIOD] 检测到 ${midHits.length} 处句号劈断半句（阻断线 ≥ ${midBlockN}）：${midHits.slice(0, 5).join(' / ')}`,
+    );
+  } else if (midHits.length > 0) {
+    warnings.push(
+      `[听感提示 LS02_MIDCLAUSE_PERIOD] 检测到 ${midHits.length} 处疑似句号劈断半句：${midHits.join(' / ')}`,
+    );
+  }
+
+  // LS03: 单段百分比上限
+  const maxPctBlock = Number(cfg.maxPctPerSegmentBlock ?? 4);
+  const maxPctWarn = Number(cfg.maxPctPerSegmentWarn ?? 3);
+  let maxPctPerSegment = 0;
+  for (const e of entries) {
+    const pcts = e.text.match(/\d+(?:\.\d+)?%/g) || [];
+    if (pcts.length > maxPctPerSegment) maxPctPerSegment = pcts.length;
+    if (pcts.length > maxPctBlock) {
+      blockers.push(
+        `[${e.shotId}][听感红线 LS03_PCT_PER_SEGMENT] 单段塞入 ${pcts.length} 个百分比（上限 ${maxPctBlock}）：${pcts.join(', ')}`,
+      );
+    } else if (pcts.length > maxPctWarn) {
+      warnings.push(
+        `[${e.shotId}][听感提示 LS03_PCT_PER_SEGMENT] 单段含 ${pcts.length} 个百分比（建议 ≤ ${maxPctWarn}）：${pcts.join(', ')}`,
+      );
+    }
+  }
+
+  // LS04: 人设模板句复读
+  const personaPhrases = Array.isArray(cfg.personaTemplatePhrases) ? cfg.personaTemplatePhrases : [];
+  const maxSameBlock = Number(cfg.maxSamePersonaPhraseBlock ?? 1);
+  const maxTotalBlock = Number(cfg.maxTotalPersonaPhraseBlock ?? 3);
+  const maxTotalWarn = Number(cfg.maxTotalPersonaPhraseWarn ?? 2);
+  let totalPersonaHits = 0;
+  const dupPhrases = [];
+  for (const ph of personaPhrases) {
+    const cnt = ph ? fullText.split(ph).length - 1 : 0;
+    if (cnt > 0) {
+      totalPersonaHits += cnt;
+      if (cnt > maxSameBlock) dupPhrases.push(`「${ph}」×${cnt}`);
+    }
+  }
+  if (dupPhrases.length > 0) {
+    blockers.push(
+      `[听感红线 LS04_PERSONA_TEMPLATE] 人设模板口头禅重复照搬（单句上限 ${maxSameBlock} 次）：${dupPhrases.join('、')}`,
+    );
+  }
+  if (totalPersonaHits > maxTotalBlock) {
+    blockers.push(
+      `[听感红线 LS04_PERSONA_TEMPLATE] 全片人设模板句累计命中 ${totalPersonaHits} 次（上限 ${maxTotalBlock} 次）`,
+    );
+  } else if (totalPersonaHits >= maxTotalWarn) {
+    warnings.push(
+      `[听感提示 LS04_PERSONA_TEMPLATE] 全片人设模板句累计命中 ${totalPersonaHits} 次（建议自然改写）`,
+    );
+  }
+
+  // LS05: 学术论文报幕腔
+  const citPatterns = (cfg.citationPreamblePatterns || []).map((p) => new RegExp(p, 'gi'));
+  const citHits = [];
+  for (const e of entries) {
+    for (const pat of citPatterns) {
+      pat.lastIndex = 0;
+      let m;
+      while ((m = pat.exec(e.text)) !== null) {
+        citHits.push(`${e.shotId}:「${m[0]}」`);
+      }
+    }
+  }
+  const citBlockN = Number(cfg.citationPreambleBlockCount ?? 2);
+  if (citHits.length >= citBlockN) {
+    blockers.push(
+      `[听感红线 LS05_CITATION_PREAMBLE] 检测到 ${citHits.length} 处学术论文报幕腔（阻断线 ≥ ${citBlockN}）：${citHits.slice(0, 5).join(' / ')}`,
+    );
+  } else if (citHits.length > 0) {
+    warnings.push(
+      `[听感提示 LS05_CITATION_PREAMBLE] 检测到 ${citHits.length} 处学术论文报幕腔：${citHits.join(' / ')}`,
+    );
+  }
+
+  // LS06: 口播英文缩写警告
+  const acronyms = Array.isArray(cfg.spokenAcronymWarnList) ? cfg.spokenAcronymWarnList : [];
+  const acronymHits = [];
+  if (acronyms.length > 0) {
+    const acrRe = new RegExp(`(?<![A-Za-z])(${acronyms.map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![A-Za-z])`, 'g');
+    for (const e of entries) {
+      let m;
+      while ((m = acrRe.exec(e.text)) !== null) {
+        acronymHits.push(`${e.shotId}:${m[1]}`);
+      }
+    }
+  }
+  if (acronymHits.length > 0) {
+    warnings.push(
+      `[听感提示 LS06_SPOKEN_ACRONYM] 口播出现难懂英文缩写（建议译为中文大白话）：${acronymHits.slice(0, 8).join('、')}`,
+    );
+  }
+
+  // LS07: 开场 30 秒裸念绝对日期
+  const bareDateStr = String(cfg.bareDateOpeningPattern || '').trim();
+  const relAnchors = Array.isArray(cfg.relativeTimeAnchors) ? cfg.relativeTimeAnchors : [];
+  const bareDateHits = [];
+  if (bareDateStr && openingAcc) {
+    const bareDateRe = new RegExp(bareDateStr);
+    const opClauses = openingAcc
+      .split(clauseSplitRe)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    for (let i = 0; i < opClauses.length; i++) {
+      const cl = opClauses[i];
+      if (!bareDateRe.test(cl)) continue;
+      const win = `${i > 0 ? opClauses[i - 1] : ''} ${cl}`;
+      if (!relAnchors.some((a) => win.includes(a))) {
+        bareDateHits.push(`「${cl}」`);
+      }
+    }
+  }
+  if (bareDateHits.length > 0) {
+    blockers.push(
+      `[听感红线 LS07_BARE_DATE_OPENING] 开场 30 秒裸念绝对日期、缺少相对时间方位词：${bareDateHits.slice(0, 3).join(' / ')}`,
+    );
+  }
+
+  const pushV2BlockOrWarn = (msg) => {
+    if (isV2) blockers.push(msg);
+    else warnings.push(msg.replace('[听感红线 ', '[听感提示(v1降级) '));
+  };
+
+  // LS08: 设问密度与段首前 4 字窗口复读
+  const totalSegs = entries.length;
+  const qMinSegs = Number(cfg.questionSegRatioMinSegments ?? 6);
+  const qWarn = Number(cfg.questionSegRatioWarn ?? 0.25);
+  const qBlock = Number(cfg.questionSegRatioBlock ?? 0.34);
+  const questionSegCount = entries.filter((e) => /[？?]/.test(e.text)).length;
+  const questionSegRatio = totalSegs > 0 ? Math.round((questionSegCount / totalSegs) * 1000) / 1000 : 0;
+  if (totalSegs >= qMinSegs) {
+    if (questionSegRatio > qBlock) {
+      pushV2BlockOrWarn(
+        `[听感红线 LS08_QUESTION_RATIO] 全片含问号段占比 ${questionSegRatio.toFixed(2)}（${questionSegCount}/${totalSegs}）> ${qBlock.toFixed(2)} 阻断线，设问过多易显套路化`,
+      );
+    } else if (questionSegRatio > qWarn) {
+      warnings.push(
+        `[听感提示 LS08_QUESTION_RATIO] 全片含问号段占比 ${questionSegRatio.toFixed(2)}（${questionSegCount}/${totalSegs}）> ${qWarn.toFixed(2)} 告警线`,
+      );
+    }
+  }
+  const openerLen = Number(cfg.openerPrefixLen ?? 4);
+  const openerWin = Number(cfg.openerRepeatWindow ?? 4);
+  const openerWarn = Number(cfg.openerRepeatWarn ?? 2);
+  const openerBlock = Number(cfg.openerRepeatBlock ?? 3);
+  const prefixes = entries.map((e) => stripPunct(e.text).slice(0, openerLen));
+  const openerRepeats = [];
+  for (let i = 0; i < prefixes.length; i++) {
+    if (prefixes[i].length < openerLen) continue;
+    for (let j = i + 1; j <= Math.min(prefixes.length - 1, i + openerWin); j++) {
+      if (prefixes[i] === prefixes[j]) {
+        openerRepeats.push(`${entries[i].shotId}/${entries[j].shotId}:「${prefixes[i]}」`);
+      }
+    }
+  }
+  if (openerRepeats.length >= openerBlock) {
+    pushV2BlockOrWarn(
+      `[听感红线 LS08_OPENER_REPEAT] 相邻 ${openerWin} 段内段首前 ${openerLen} 字重复 ${openerRepeats.length} 次（阻断线 ≥ ${openerBlock}）：${openerRepeats.slice(0, 5).join(' / ')}`,
+    );
+  } else if (openerRepeats.length >= openerWarn) {
+    warnings.push(
+      `[听感提示 LS08_OPENER_REPEAT] 相邻 ${openerWin} 段内段首前 ${openerLen} 字重复 ${openerRepeats.length} 次：${openerRepeats.join(' / ')}`,
+    );
+  }
+
+  // LS09: 段长变速（打破匀速模具）
+  const pacingMinSegs = Number(cfg.pacingMinSegments ?? 8);
+  const pacingCvBlock = Number(cfg.pacingCvBlock ?? 0.12);
+  const pacingMinShortBlock = Number(cfg.pacingMinShortCharsBlock ?? 95);
+  const pacingCvWarn = Number(cfg.pacingCvWarn ?? 0.16);
+  const segNetLengths = entries.map((e) => stripPunct(e.text).length);
+  const meanSegLen = totalSegs > 0 ? segNetLengths.reduce((a, b) => a + b, 0) / totalSegs : 0;
+  const varianceSegLen = totalSegs > 0
+    ? segNetLengths.reduce((acc, v) => acc + (v - meanSegLen) ** 2, 0) / totalSegs
+    : 0;
+  const pacingCv = meanSegLen > 0 ? Math.round((Math.sqrt(varianceSegLen) / meanSegLen) * 1000) / 1000 : 0;
+  const minSegNetChars = segNetLengths.length > 0 ? Math.min(...segNetLengths) : 0;
+  if (totalSegs >= pacingMinSegs) {
+    if (pacingCv < pacingCvBlock && minSegNetChars > pacingMinShortBlock) {
+      pushV2BlockOrWarn(
+        `[听感红线 LS09_PACING_VARIANCE] 段长变异系数 cv=${pacingCv.toFixed(3)} < ${pacingCvBlock} 且最短段 ${minSegNetChars} 净字 > ${pacingMinShortBlock}，存在明显匀速模具感（请安排 2–4 段 56–75 字短段）`,
+      );
+    } else if (pacingCv < pacingCvWarn) {
+      warnings.push(
+        `[听感提示 LS09_PACING_VARIANCE] 段长变异系数 cv=${pacingCv.toFixed(3)} < ${pacingCvWarn}（最短段 ${minSegNetChars} 净字），建议拉开长短段变速`,
+      );
+    }
+  }
+
+  // LS10: 同一机构冠名复读（静态词表 + 后缀正则）与直译词
+  const instList = Array.isArray(cfg.institutions) ? cfg.institutions.filter(Boolean) : [];
+  const instSuffixStr = String(cfg.institutionSuffixPattern || '').trim();
+  const instSuffixRe = instSuffixStr ? new RegExp(instSuffixStr, 'g') : null;
+  const instCounts = Object.create(null);
+  const sortedInsts = [...instList].sort((a, b) => b.length - a.length);
+  for (const e of entries) {
+    let masked = e.text;
+    if (instSuffixRe) {
+      instSuffixRe.lastIndex = 0;
+      masked = masked.replace(instSuffixRe, (match) => {
+        const canonical = sortedInsts.find((name) => match.includes(name)) || match;
+        instCounts[canonical] = (instCounts[canonical] || 0) + 1;
+        return ' '.repeat(match.length);
+      });
+    }
+    for (const name of sortedInsts) {
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const isAscii = /^[A-Za-z0-9&.\s]+$/.test(name);
+      const re = isAscii ? new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'g') : new RegExp(esc, 'g');
+      masked = masked.replace(re, (m) => {
+        instCounts[name] = (instCounts[name] || 0) + 1;
+        return ' '.repeat(m.length);
+      });
+    }
+  }
+  const instWarn = Number(cfg.institutionRepeatWarn ?? 4);
+  const instBlock = Number(cfg.institutionRepeatBlock ?? 5);
+  let maxInstCount = 0;
+  let maxInstName = '';
+  for (const [name, cnt] of Object.entries(instCounts)) {
+    if (cnt > maxInstCount) {
+      maxInstCount = cnt;
+      maxInstName = name;
+    }
+    if (cnt >= instBlock) {
+      pushV2BlockOrWarn(
+        `[听感红线 LS10_INSTITUTION_REPEAT] 机构「${name}」全片冠名复读 ${cnt} 次（阻断线 ≥ ${instBlock}），二次提及请改用代称`,
+      );
+    } else if (cnt >= instWarn) {
+      warnings.push(
+        `[听感提示 LS10_INSTITUTION_REPEAT] 机构「${name}」全片出现 ${cnt} 次（告警线 ≥ ${instWarn}），建议二次指代降重`,
+      );
+    }
+  }
+
+  const transPatterns = (Array.isArray(cfg.translationesePatterns) ? cfg.translationesePatterns : []).map(
+    (p) => new RegExp(p, 'g'),
+  );
+  const transHits = [];
+  for (const e of entries) {
+    for (const pat of transPatterns) {
+      pat.lastIndex = 0;
+      let m;
+      while ((m = pat.exec(e.text)) !== null) {
+        transHits.push(`${e.shotId}:「${m[0]}」`);
+      }
+    }
+  }
+  if (transHits.length > 0) {
+    pushV2BlockOrWarn(
+      `[听感红线 LS10_TRANSLATIONESE] 检测到 ${transHits.length} 处直译/公文腔表达：${transHits.slice(0, 5).join(' / ')}`,
+    );
+  }
+
+  // LS11: 外币失锚
+  const weakCurrStr = String(cfg.foreignCurrencyWeakPattern || '').trim();
+  const strongCurrStr = String(cfg.foreignCurrencyStrongPattern || '').trim();
+  const weakCurrRe = weakCurrStr ? new RegExp(weakCurrStr, 'g') : null;
+  const strongCurrRe = strongCurrStr ? new RegExp(strongCurrStr, 'g') : null;
+  const rmbAnchorRes = (Array.isArray(cfg.rmbAnchorTerms) ? cfg.rmbAnchorTerms : []).map((p) => new RegExp(p));
+  const hasRmbAnchor = (txt) => rmbAnchorRes.some((re) => re.test(txt));
+  const weakCurrHits = [];
+  const strongCurrHits = [];
+  for (let i = 0; i < entries.length; i++) {
+    const winText = entries[i].text + (i + 1 < entries.length ? '\n' + entries[i + 1].text : '');
+    const anchored = hasRmbAnchor(winText);
+    if (anchored) continue;
+    if (weakCurrRe) {
+      weakCurrRe.lastIndex = 0;
+      let m;
+      while ((m = weakCurrRe.exec(entries[i].text)) !== null) {
+        weakCurrHits.push(`${entries[i].shotId}:「${m[0]}」`);
+      }
+    }
+    if (strongCurrRe) {
+      strongCurrRe.lastIndex = 0;
+      let m;
+      while ((m = strongCurrRe.exec(entries[i].text)) !== null) {
+        strongCurrHits.push(`${entries[i].shotId}:「${m[0]}」`);
+      }
+    }
+  }
+  if (weakCurrHits.length > 0) {
+    pushV2BlockOrWarn(
+      `[听感红线 LS11_FOREIGN_CURRENCY_UNANCHORED] 弱体感外币缺少人民币折算锚点：${weakCurrHits.slice(0, 5).join(' / ')}`,
+    );
+  }
+  if (strongCurrHits.length > 0) {
+    warnings.push(
+      `[听感提示 LS11_FOREIGN_CURRENCY_UNANCHORED] 美元/欧元/英镑金额未在本段或下段折算人民币：${strongCurrHits.slice(0, 5).join(' / ')}`,
+    );
+  }
+
+  // LS12: 事实增益（仅 v2；v1 跳过并输出 legacy_schema_v1 警告）
+  let ls12Violations = 0;
+  if (!isV2) {
+    warnings.push(
+      '[听感提示 legacy_schema_v1] script.json 未声明 schema_version: 2，LS08–LS11 已降级为告警且跳过 LS12 事实增益校验',
+    );
+  } else {
+    const allowedExempt = new Set(Array.isArray(cfg.factExemptAllowed) ? cfg.factExemptAllowed : ['hook', 'bookend', 'beat']);
+    const beatMaxCount = Number(cfg.beatMaxCount ?? 1);
+    const beatMaxNetChars = Number(cfg.beatMaxNetChars ?? 55);
+    let beatCount = 0;
+    const extractNums = (txt) => new Set((txt.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => n.replace(/,/g, '')));
+
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const fids = e.factIds;
+      const exempt = e.factExempt;
+      const netLen = segNetLengths[i];
+      if (!Array.isArray(fids)) {
+        blockers.push(`[${e.shotId}][听感红线 LS12_FACT_GAIN] v2 分镜缺少必填数组 fact_ids`);
+        ls12Violations += 1;
+        continue;
+      }
+      if (exempt && !allowedExempt.has(exempt)) {
+        blockers.push(`[${e.shotId}][听感红线 LS12_FACT_GAIN] 非法 fact_exempt="${exempt}"（仅允许 hook/bookend/beat）`);
+        ls12Violations += 1;
+      }
+      if (exempt === 'hook' && i !== 0) {
+        blockers.push(`[${e.shotId}][听感红线 LS12_FACT_GAIN] fact_exempt="hook" 仅允许用于首段`);
+        ls12Violations += 1;
+      }
+      if (exempt === 'bookend' && i !== entries.length - 1) {
+        blockers.push(`[${e.shotId}][听感红线 LS12_FACT_GAIN] fact_exempt="bookend" 仅允许用于末段`);
+        ls12Violations += 1;
+      }
+      if (fids.length === 0) {
+        if (!allowedExempt.has(exempt)) {
+          blockers.push(
+            `[${e.shotId}][听感红线 LS12_FACT_GAIN] fact_ids 为空且无合法 fact_exempt（需 hook/bookend/beat）`,
+          );
+          ls12Violations += 1;
+        } else if (exempt === 'beat') {
+          beatCount += 1;
+          if (beatCount > beatMaxCount) {
+            blockers.push(
+              `[${e.shotId}][听感红线 LS12_FACT_GAIN] fact_exempt="beat" 全片超过上限 ${beatMaxCount} 段`,
+            );
+            ls12Violations += 1;
+          }
+          if (netLen > beatMaxNetChars) {
+            blockers.push(
+              `[${e.shotId}][听感红线 LS12_FACT_GAIN] fact_exempt="beat" 净字数 ${netLen} > ${beatMaxNetChars} 上限`,
+            );
+            ls12Violations += 1;
+          }
+        }
+      } else if (i > 0 && Array.isArray(entries[i - 1].factIds) && entries[i - 1].factIds.length > 0) {
+        const prevKey = [...new Set(entries[i - 1].factIds)].sort().join('|');
+        const curKey = [...new Set(fids)].sort().join('|');
+        if (prevKey === curKey) {
+          const prevNums = extractNums(entries[i - 1].text);
+          const curNums = extractNums(e.text);
+          const hasNewNum = [...curNums].some((n) => !prevNums.has(n));
+          if (!hasNewNum) {
+            blockers.push(
+              `[${e.shotId}][听感红线 LS12_FACT_GAIN] 与上一段 ${entries[i - 1].shotId} 的 fact_ids 完全相同（${curKey}）且无新增阿拉伯数字，存在水词复述`,
+            );
+            ls12Violations += 1;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    ok: blockers.length === 0,
+    blockers,
+    warnings,
+    metrics: {
+      schemaVersion,
+      totalNetChars,
+      commaCount,
+      periodLikeCount,
+      commaRatio,
+      midClausePeriodCount: midHits.length,
+      maxPctPerSegment,
+      personaTemplateHits: totalPersonaHits,
+      citationPreambleCount: citHits.length,
+      spokenAcronymCount: acronymHits.length,
+      bareDateOpeningCount: bareDateHits.length,
+      questionSegCount,
+      questionSegRatio,
+      openerRepeatCount: openerRepeats.length,
+      pacingCv,
+      minSegNetChars,
+      maxInstitutionCount: maxInstCount,
+      maxInstitutionName: maxInstName,
+      translationeseCount: transHits.length,
+      weakCurrencyUnanchoredCount: weakCurrHits.length,
+      strongCurrencyUnanchoredCount: strongCurrHits.length,
+      ls12Violations,
+    },
+  };
+}
+
+/**
+ * 校验阶段 0.5 口语转译台账（文案/vernacular-ledger.json）：
+ * 1. 每条 fact_id 必须存在于 research-dossier.json 的 facts[].fact_id；
+ * 2. plain_conclusion 不得命中 LS10 直译词表；
+ * 3. visual_only_terms 中的词（排除 spoken_allowlist）不得出现在任何分镜 tts_text 中。
+ */
+export function validateVernacularLedger(ledger, dossier = null, scriptData = null) {
+  const blockers = [];
+  const warnings = [];
+  const cfg = LISTENABILITY_CONFIG;
+
+  if (!ledger || typeof ledger !== 'object') {
+    blockers.push('缺少有效的 文案/vernacular-ledger.json');
+    return { ok: false, blockers, warnings };
+  }
+  if (!Array.isArray(ledger.facts) || ledger.facts.length === 0) {
+    blockers.push('vernacular-ledger.json 必须包含非空的 facts 数组');
+    return { ok: false, blockers, warnings };
+  }
+
+  const dossierFactIds = new Set(
+    Array.isArray(dossier?.facts)
+      ? dossier.facts.map((f) => String(f?.fact_id || f?.id || '').trim()).filter(Boolean)
+      : [],
+  );
+  const transPatterns = (Array.isArray(cfg.translationesePatterns) ? cfg.translationesePatterns : []).map(
+    (p) => new RegExp(p),
+  );
+  const allowlistRaw = Array.isArray(cfg.spoken_allowlist) ? cfg.spoken_allowlist : [];
+  const isSpokenAllowed = (term) =>
+    allowlistRaw.some((rule) => {
+      if (rule.startsWith('^') || rule.includes('\\d')) {
+        return new RegExp(rule, 'i').test(term);
+      }
+      return rule.toLowerCase() === term.toLowerCase();
+    });
+
+  const visualOnlySet = new Set();
+  for (const [idx, fact] of ledger.facts.entries()) {
+    const fid = String(fact?.fact_id || '').trim();
+    if (!fid) {
+      blockers.push(`vernacular-ledger.json facts[${idx}] 缺少 fact_id`);
+      continue;
+    }
+    if (dossierFactIds.size > 0 && !dossierFactIds.has(fid)) {
+      blockers.push(`vernacular-ledger.json fact_id="${fid}" 未在 research-dossier.json 的 facts[] 中找到`);
+    }
+    const plain = String(fact?.plain_conclusion || '').trim();
+    if (!plain) {
+      blockers.push(`vernacular-ledger.json ${fid} 缺少 plain_conclusion`);
+    } else {
+      if (plain.length > 35) {
+        warnings.push(`vernacular-ledger.json ${fid} 的 plain_conclusion 长度 ${plain.length} > 35 字，建议进一步精简`);
+      }
+      for (const pat of transPatterns) {
+        const m = plain.match(pat);
+        if (m) {
+          blockers.push(`vernacular-ledger.json ${fid} 的 plain_conclusion 命中直译词：「${m[0]}」`);
+        }
+      }
+    }
+    if (Array.isArray(fact?.visual_only_terms)) {
+      for (const t of fact.visual_only_terms) {
+        const clean = String(t || '').trim();
+        if (clean && !isSpokenAllowed(clean)) {
+          visualOnlySet.add(clean);
+        }
+      }
+    }
+  }
+
+  if (scriptData && Array.isArray(scriptData.segments) && visualOnlySet.size > 0) {
+    for (const [idx, seg] of scriptData.segments.entries()) {
+      const sid = String(seg?.id || seg?.shot_id || `S${String(idx + 1).padStart(2, '0')}`);
+      const tts = String(seg?.tts_text || seg?.display_text || '');
+      for (const term of visualOnlySet) {
+        const isAscii = /^[A-Za-z0-9._/-]+$/.test(term);
+        const hit = isAscii
+          ? new RegExp(`(?<![A-Za-z0-9])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i').test(tts)
+          : tts.includes(term);
+        if (hit) {
+          blockers.push(`[${sid}] 口播 tts_text 泄露了画面专属词 visual_only_terms：「${term}」`);
+        }
+      }
+    }
+  }
+
+  return {
+    ok: blockers.length === 0,
+    blockers,
+    warnings,
+    factCount: ledger.facts.length,
+    visualOnlyCount: visualOnlySet.size,
+  };
 }

@@ -18,12 +18,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { EDITORIAL_COMPONENT_NAMES } from '../../assets/lib/catalog/catalog.ts';
 import { computeSourceCreditLayout } from '../../assets/lib/helpers/subshotMetrics.ts';
 import { PLATFORMS, validatePublishPackage } from '../../workbench/scripts/cover-package.mjs';
 import { mediaToolEnv } from '../narration/audio-assets.mjs';
 import { isJunkFile, purgeJunkFiles, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
 import {
+  buildStageReceipt,
+  computePublicMediaFingerprint,
+  computeTopicMetaFingerprint,
+  computeTreeHash,
+  writeStageReceipt,
+} from '../shared/provenance-kernel.mjs';
+import {
   checkOpeningBlacklist,
+  checkScriptListenability,
   checkSpokenScriptStyle,
   isAllowedSfxLicense,
   measureCaptionVisualChars,
@@ -32,7 +41,9 @@ import {
   validateAssetCoverage,
   validateInvestigationSfx,
   validateReadingBudgets,
+  validateVernacularLedger,
 } from '../shared/investigation-rules.mjs';
+import { computeSpokenTextHash, resolveScriptSchema } from '../doubao-tts/pronunciation-files.mjs';
 import { resolveMediaBin } from '../shared/media-bin.mjs';
 import { computeSrcFingerprint, formatHfLayoutBlocker } from './hf-layout-gate.mjs';
 
@@ -554,49 +565,7 @@ export function findEvidenceVideoViolationsInCode(cleanCode) {
   );
 }
 
-const CONTROLLED_ARCHETYPE_COMPONENTS = [
-  'DropCurveShot',
-  'DivergeCurveShot',
-  'MatrixGridShot',
-  'FlipBoardShot',
-  'DepthLayersShot',
-  'CognitionFlipShot',
-  'QuoteCiteShot',
-  'HotRankShot',
-  'ChecklistPaperShot',
-  'MarkerStatementShot',
-  'HeroRevealShot',
-  'TallyNumberShot',
-  'FocusCalloutShot',
-  'EditorialListShot',
-  'IsoLayersShot',
-  'FlowNodesShot',
-  'ChipsBurstShot',
-  'RouteMapShot',
-  'NotifyStackShot',
-  'PostFeedShot',
-  'LogoEquationShot',
-  'ShuffleCardsShot',
-  'ShowcaseWallShot',
-  'SlideWallShot',
-  'ChatWallShot',
-  'GlyphCutShot',
-  'GlitchTitleShot',
-  'FilmLeakShot',
-  'EvidenceMetricShot',
-  'LoupeZoomShot',
-  'PhoneCastShot',
-  'GrowZoomShot',
-  'PromptTypeShot',
-  'InspectorPanelShot',
-  'RulerChapterShot',
-  'CardGlitchDemoShot',
-  'TextSwapShot',
-  'BoardingPassShot',
-  'LuggageTagShot',
-  'DynamicIslandShot',
-  'BrandSignOutroShot',
-];
+const CONTROLLED_ARCHETYPE_COMPONENTS = [...EDITORIAL_COMPONENT_NAMES];
 
 const CONTROLLED_ARCHETYPE_RE = new RegExp(
   `<\\s*(?:${CONTROLLED_ARCHETYPE_COMPONENTS.join('|')})\\b`,
@@ -604,7 +573,7 @@ const CONTROLLED_ARCHETYPE_RE = new RegExp(
 
 /**
  * 门禁 ⑨：编辑部母版 8:2 配比铁律
- * - 全片 bridge_data / mechanism_canvas 动效类镜头默认使用 22 大编辑部母版
+ * - 全片 bridge_data / mechanism_canvas 动效类镜头默认使用目录登记的编辑部母版
  * - 仅在母版无法满足需求时使用定制/其他动效，且非编辑部母版占比严格 <= 20%（编辑部母版 >= 80%）
  */
 export function checkEditorialArchetypeRatio(motionEntries, blockers) {
@@ -625,7 +594,7 @@ export function checkEditorialArchetypeRatio(motionEntries, blockers) {
   if (total >= 5 && customRatio > 0.2 + 1e-6) {
     const customList = custom.map((c) => `${c.id}(${c.rel})`).join(', ');
     blockers.push(
-      `编辑部母版配比不达标（8:2 红线）：当前动效/数据/机制镜头共 ${total} 个，编辑部母版 ${editorial.length} 个（${Math.round(editorialRatio * 100)}%）、非编辑部定制/其他动效 ${custom.length} 个（${Math.round(customRatio * 100)}% > 20% 上限）。请将可替代镜头改用 assets/lib/archetypes/ 22 大编辑部母版（超标镜头：${customList}）`,
+      `编辑部母版配比不达标（8:2 红线）：当前动效/数据/机制镜头共 ${total} 个，编辑部母版 ${editorial.length} 个（${Math.round(editorialRatio * 100)}%）、非编辑部定制/其他动效 ${custom.length} 个（${Math.round(customRatio * 100)}% > 20% 上限）。请将可替代镜头改用 assets/lib/archetypes/ 编辑部母版（当前共 ${CONTROLLED_ARCHETYPE_COMPONENTS.length} 个；超标镜头：${customList}）`,
     );
   }
   return {
@@ -635,6 +604,38 @@ export function checkEditorialArchetypeRatio(motionEntries, blockers) {
     editorialRatio,
     customRatio,
     customIds: custom.map((c) => c.id),
+  };
+}
+
+/**
+ * 门禁 ⑩：编辑部动效母版单集唯一性铁律（每个动效母版在一个选题内最多出现 1 次，严禁重复使用）
+ */
+export function checkEditorialArchetypeUniqueness(shotEntries, blockers) {
+  const usagesByComponent = new Map();
+  for (const entry of shotEntries) {
+    const clean = stripJsComments(entry.code || '');
+    const usedInShot = new Set();
+    for (const { tagName } of scanJsxOpeningTags(clean, CONTROLLED_ARCHETYPE_COMPONENTS)) {
+      usedInShot.add(tagName);
+    }
+    for (const compName of usedInShot) {
+      if (!usagesByComponent.has(compName)) usagesByComponent.set(compName, []);
+      usagesByComponent.get(compName).push(entry.rel || entry.id || 'unknown');
+    }
+  }
+  const duplicates = [];
+  for (const [component, files] of usagesByComponent.entries()) {
+    if (files.length > 1) {
+      duplicates.push({ component, count: files.length, files });
+      blockers.push(
+        `动效母版单集重复使用红线：<${component}> 在本选题中出现 ${files.length} 次（上限 1 次，命中：${files.join(', ')}）。每个动效母版在一个选题内只能出现一次，请将重复镜头替换为 assets/lib/archetypes/ 中尚未使用的其他编辑部母版`,
+      );
+    }
+  }
+  return {
+    uniqueArchetypeCount: usagesByComponent.size,
+    duplicateCount: duplicates.length,
+    duplicates,
   };
 }
 
@@ -1014,6 +1015,18 @@ export function scanRawAbsoluteLayoutStacking(code, relPath, blockers, { shotRol
 export function checkHfLayoutReport(topicDir, blockers, warnings) {
   const reportPath = path.join(topicDir, '文案', 'review', 'hf-layout-report.json');
   if (!fs.existsSync(reportPath)) {
+    const verifyPath = path.join(topicDir, '文案', 'review', 'verify-episode.json');
+    if (fs.existsSync(verifyPath)) {
+      try {
+        const vr = JSON.parse(fs.readFileSync(verifyPath, 'utf8'));
+        if (vr?.checks?.stills?.skipped === false && Number(vr?.checks?.stills?.count || 0) > 0) {
+          blockers.push('检测到 verify-episode.json 已完成静帧抽检但缺失 文案/review/hf-layout-report.json（禁止删报告绕过 DOM 几何门禁，请重跑 verify-episode.mjs）');
+          return { present: false, ok: false };
+        }
+      } catch {
+        /* ignore malformed verify-episode.json */
+      }
+    }
     return { present: false, ok: true };
   }
   let report;
@@ -1171,6 +1184,12 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     }
   }
   checkEditorialArchetypeRatio(motionShotEntries, blockers);
+  const allShotSourceEntries = userFiles.map((file) => ({
+    id: path.basename(file, path.extname(file)),
+    rel: path.relative(topicDir, file),
+    code: fs.readFileSync(file, 'utf8'),
+  }));
+  const archetypeUniqueness = checkEditorialArchetypeUniqueness(allShotSourceEntries, blockers);
 
   // 门禁 ③：Shot*.tsx 实际媒体引用与 工程/public/、asset-coverage.json、workbench.ts 双向对账防漂移
   if (fs.existsSync(publicDir) && allReferencedAssets.size > 0) {
@@ -1252,6 +1271,7 @@ function runInvestigationStaticCodeChecks(topicDir, coverage, blockers, warnings
     manifestCrossCheckIssues: manifestCrossCheckHits.length,
     rogueLibCopies: rogueLibCopies.length,
     rawAbsoluteLayoutHits: rawAbsoluteLayoutHits.length,
+    duplicateEditorialArchetypes: archetypeUniqueness.duplicateCount,
     paperIdViolations: paperIdViolations.length,
     evidenceVideoViolations: evidenceVideoViolations.length,
     assetDriftHits,
@@ -1301,6 +1321,60 @@ export function checkLockedEvidencePreserved(topicDir, blockers) {
     lockedCount: lockedUrls.length,
     missingUrls,
   };
+}
+
+export function checkVideoLetterbox(topicDir, blockers) {
+  const pubDir = path.join(topicDir, '工程', 'public');
+  const subDirs = ['raw', 'broll', 'media'];
+  const ffmpeg = resolveMediaBin('ffmpeg');
+  const ffprobe = resolveMediaBin('ffprobe');
+  const env = mediaToolEnv();
+  const checked = [];
+  const hits = [];
+
+  for (const sub of subDirs) {
+    const dir = path.join(pubDir, sub);
+    if (!fs.existsSync(dir)) continue;
+    for (const ent of readdirClean(dir, { withFileTypes: true })) {
+      if (!ent.isFile() || !VIDEO_EXT.test(ent.name)) continue;
+      const abs = path.join(dir, ent.name);
+      const rel = `${sub}/${ent.name}`;
+      const probe = spawnSync(
+        ffprobe,
+        ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', abs],
+        { encoding: 'utf8', env },
+      );
+      if (probe.status !== 0) continue;
+      const [w, h] = String(probe.stdout || '').trim().split(',').map(Number);
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w < h) continue; // 竖屏走 VerticalEmbed，跳过
+      checked.push(rel);
+      const det = spawnSync(
+        ffmpeg,
+        ['-ss', '1', '-t', '1.5', '-i', abs, '-vf', 'cropdetect=16:2:0', '-f', 'null', '-'],
+        { encoding: 'utf8', env },
+      );
+      const matches = [...String(det.stderr || '').matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
+      const last = matches[matches.length - 1];
+      if (!last) continue;
+      const cw = Number(last[1]);
+      const ch = Number(last[2]);
+      const cx = Number(last[3]);
+      const cy = Number(last[4]);
+      const barTop = cy;
+      const barBottom = h - (cy + ch);
+      const barLeft = cx;
+      const barRight = w - (cx + cw);
+      const hasLetterbox = barTop >= 24 && barBottom >= 24 && Math.abs(barTop - barBottom) <= 16;
+      const hasPillarbox = barLeft >= 24 && barRight >= 24 && Math.abs(barLeft - barRight) <= 16;
+      if (hasLetterbox || hasPillarbox) {
+        hits.push({ rel, w, h, cw, ch, cx, cy, barTop, barBottom, barLeft, barRight });
+        blockers.push(
+          `横屏视频 "${rel}" 存在对称黑边（${w}x${h}，top:${barTop}px / bottom:${barBottom}px / left:${barLeft}px / right:${barRight}px），严禁留黑边播片，请用 ffmpeg -vf "crop=${cw}:${ch}:${cx}:${cy},scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080" 裁切放大铺满窗口`,
+        );
+      }
+    }
+  }
+  return { checkedCount: checked.length, letterboxHits: hits };
 }
 
 export function checkTopicRootStructure(topicDir, warnings) {
@@ -1557,6 +1631,71 @@ export function runPreDeliverQa(topicDir, options = {}) {
       }
     }
     checks.spokenScriptStyle = { checkedChars: fullText.length, ok: styleRes.ok, hits: styleRes.hits };
+
+    let scriptSchemaVersion = 2;
+    try {
+      scriptSchemaVersion = resolveScriptSchema(scriptRes.data, path.basename(topicDir));
+    } catch (err) {
+      blockers.push(err?.message || String(err));
+      scriptSchemaVersion = 2;
+    }
+
+    const listenRes = checkScriptListenability(scriptRes.data, { schemaVersion: scriptSchemaVersion });
+    blockers.push(...listenRes.blockers);
+    warnings.push(...listenRes.warnings);
+    checks.listenability = {
+      ok: listenRes.ok,
+      blockerCount: listenRes.blockers.length,
+      warningCount: listenRes.warnings.length,
+      metrics: listenRes.metrics,
+    };
+
+    const isV2Script = scriptSchemaVersion >= 2;
+    const ledgerPath = path.join(topicDir, '文案', 'vernacular-ledger.json');
+    const dossierRes = readJsonChecked(path.join(topicDir, '文案', 'research-dossier.json'), [], '文案/research-dossier.json');
+    if (fs.existsSync(ledgerPath)) {
+      const ledgerRes = readJsonChecked(ledgerPath, blockers, '文案/vernacular-ledger.json');
+      if (ledgerRes.data) {
+        const vRes = validateVernacularLedger(ledgerRes.data, dossierRes.data, scriptRes.data);
+        if (isV2Script) blockers.push(...vRes.blockers);
+        else warnings.push(...vRes.blockers.map((b) => `[v1降级] ${b}`));
+        warnings.push(...vRes.warnings);
+        checks.vernacularLedger = { ok: vRes.ok, factCount: vRes.factCount || 0, visualOnlyCount: vRes.visualOnlyCount || 0 };
+      }
+    } else if (isV2Script) {
+      blockers.push('v2 剧本必须提供阶段 0.5 口语转译台账 文案/vernacular-ledger.json');
+      checks.vernacularLedger = { ok: false, missing: true };
+    } else {
+      warnings.push('[legacy_schema_v1] 存量 v1 选题缺少 文案/vernacular-ledger.json，跳过硬阻断');
+      checks.vernacularLedger = { ok: true, legacy: true };
+    }
+
+    const earCheckPath = path.join(topicDir, '文案', 'review', 'script-ear-check.json');
+    if (isV2Script) {
+      if (!fs.existsSync(earCheckPath)) {
+        blockers.push('v2 剧本缺少配音前盲听签章 文案/review/script-ear-check.json');
+        checks.earCheck = { ok: false, missing: true };
+      } else {
+        const earRes = readJsonChecked(earCheckPath, blockers, '文案/review/script-ear-check.json');
+        if (earRes.data) {
+          const earVerdict = String(earRes.data.verdict || '').trim().toUpperCase();
+          const earP0 = Number(earRes.data.p0_count);
+          const earReviewer = String(earRes.data.reviewer_conversation_id || '').trim();
+          const curSpokenHash = computeSpokenTextHash(scriptRes.data);
+          const recHash = String(earRes.data.spoken_text_hash || '').trim();
+          const earOk = earVerdict === 'PASS' && Number.isInteger(earP0) && earP0 === 0 && Boolean(earReviewer) && recHash === curSpokenHash;
+          if (!earOk) {
+            blockers.push(
+              `文案/review/script-ear-check.json 盲听签章无效或已过期（verdict=${earVerdict || 'missing'}, p0_count=${earRes.data.p0_count}, reviewer=${earReviewer ? 'ok' : 'missing'}, hashMatch=${recHash === curSpokenHash}）`,
+            );
+          }
+          checks.earCheck = { ok: earOk, verdict: earVerdict, p0_count: earP0, hashMatch: recHash === curSpokenHash };
+        }
+      }
+    } else {
+      warnings.push('[legacy_schema_v1] 存量 v1 选题跳过盲听签章硬阻断');
+      checks.earCheck = { ok: true, legacy: true };
+    }
   }
 
   // 3) Asset coverage, sub-shot guardrails & strict real-motion ratio check
@@ -1758,9 +1897,10 @@ export function runPreDeliverQa(topicDir, options = {}) {
   checks.audioQa = checkAudioQaReport(topicDir, blockers, warnings, { requireReport: hasNarration });
   checks.hfLayout = checkHfLayoutReport(topicDir, blockers, warnings);
 
-  // 8.5) 选题根目录白名单结构检查 & 立项固化证据防丢失检查
+  // 8.5) 选题根目录白名单结构检查、立项固化证据防丢失检查 & 横屏视频对称黑边（letterbox/pillarbox）阻断检查
   checks.topicRootStructure = checkTopicRootStructure(topicDir, warnings);
   checks.lockedEvidence = checkLockedEvidencePreserved(topicDir, blockers);
+  checks.videoLetterbox = checkVideoLetterbox(topicDir, blockers);
 
   // 9) Clip contact sheet（支持 --no-sheet 跳过或按 mtime 智能复用缓存）
   const reviewDir = path.join(topicDir, '文案', 'review');
@@ -1774,17 +1914,34 @@ export function runPreDeliverQa(topicDir, options = {}) {
   const cleaned = purgeJunkFiles(topicDir);
   checks.junkCleaned = cleaned.removedCount;
 
+  const srcTreeHash = computeTreeHash(path.join(topicDir, '工程', 'src'));
+  const publicMediaHash = computePublicMediaFingerprint(path.join(topicDir, '工程', 'public'));
+  const metaHash = computeTopicMetaFingerprint(topicDir);
+  const provenance = buildStageReceipt({
+    stageId: 'pre_deliver_qa',
+    topicId: path.basename(topicDir),
+    inputs: { srcTreeHash, publicMediaHash, metaHash },
+    metrics: { blockerCount: blockers.length, warningCount: warnings.length },
+    ok: blockers.length === 0,
+  });
+
   const report = {
     ok: blockers.length === 0,
     profile,
     topicDir,
     checkedAt: new Date().toISOString(),
+    provenance,
     blockers,
     warnings,
     checks,
   };
   const reportPath = path.join(reviewDir, 'pre-deliver-qa.json');
   writeFileAtomic(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+  try {
+    writeStageReceipt(topicDir, provenance);
+  } catch {
+    /* non-topic dirs may not have 文案 */
+  }
 
   return { ...report, reportPath };
 }

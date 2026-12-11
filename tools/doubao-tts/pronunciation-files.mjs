@@ -4,6 +4,41 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CONFIG_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT_LINT_RULES_PATH = path.resolve(CONFIG_DIR, '../shared/script-lint-rules.json');
+
+export function readLegacyV1TopicIds() {
+  const rules = readJsonSafe(SCRIPT_LINT_RULES_PATH, {});
+  const list = Array.isArray(rules?.legacy_v1_topic_ids) ? rules.legacy_v1_topic_ids : [];
+  return new Set(list.map((item) => String(item || '').trim()).filter(Boolean));
+}
+
+export function resolveTopicDirName(targetPath) {
+  if (!targetPath) return '';
+  let resolved = path.resolve(String(targetPath));
+  if (path.basename(resolved) === 'script.json') {
+    resolved = path.dirname(resolved);
+  }
+  if (path.basename(resolved) === '文案') {
+    resolved = path.dirname(resolved);
+  }
+  return path.basename(resolved);
+}
+
+export function resolveScriptSchema(script, topicDirName) {
+  const raw = script?.schema_version;
+  const num = Number(raw);
+  if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(num) && num >= 2) {
+    return Math.floor(num);
+  }
+  const dirName = String(topicDirName || '').trim();
+  const legacySet = readLegacyV1TopicIds();
+  if (dirName && legacySet.has(dirName)) {
+    return 1;
+  }
+  throw new Error(
+    `新选题 script.json 必须声明 schema_version: 2（目录 "${dirName || 'unknown'}" 不在 legacy_v1_topic_ids 历史白名单内）`,
+  );
+}
 
 export function readJsonSafe(file, fallback) {
   try {
@@ -40,6 +75,8 @@ export const segmentId = (segment, index) =>
 export const spokenText = (segment) =>
   String(segment.tts_text || segment.vo || segment.text || segment.display_text || '');
 
+const ALLOWED_FACT_EXEMPT = new Set(['hook', 'bookend', 'beat']);
+
 export function validateScript(script) {
   if (!Array.isArray(script?.segments) || !script.segments.length) {
     throw new Error('script.json 需要至少一个 segments 分镜');
@@ -51,6 +88,40 @@ export function validateScript(script) {
   if (ids.some((id) => !/^[\p{L}\p{N}_-]+$/u.test(id)) || new Set(ids).size !== ids.length) {
     throw new Error('分镜 ID 必须唯一，且仅使用字母、数字、下划线或短横线');
   }
+  if (Number(script.schema_version) >= 2) {
+    const total = script.segments.length;
+    for (let i = 0; i < total; i++) {
+      const seg = script.segments[i];
+      const id = ids[i];
+      if (!Array.isArray(seg.fact_ids) || seg.fact_ids.some((x) => typeof x !== 'string' || !x.trim())) {
+        throw new Error(`script.json (v2) 分镜 ${id} 缺少有效的 fact_ids 字符串数组`);
+      }
+      if (seg.fact_exempt !== undefined && seg.fact_exempt !== null && seg.fact_exempt !== '') {
+        if (!ALLOWED_FACT_EXEMPT.has(String(seg.fact_exempt))) {
+          throw new Error(`script.json (v2) 分镜 ${id} 的 fact_exempt=${JSON.stringify(seg.fact_exempt)} 非法（仅允许 hook/bookend/beat）`);
+        }
+        if (seg.fact_exempt === 'hook' && i !== 0) {
+          throw new Error(`script.json (v2) 分镜 ${id} 的 fact_exempt="hook" 仅允许用于首段`);
+        }
+        if (seg.fact_exempt === 'bookend' && i !== total - 1) {
+          throw new Error(`script.json (v2) 分镜 ${id} 的 fact_exempt="bookend" 仅允许用于末段`);
+        }
+      }
+      if (seg.fact_ids.length === 0 && !ALLOWED_FACT_EXEMPT.has(String(seg.fact_exempt || ''))) {
+        throw new Error(`script.json (v2) 分镜 ${id} 的 fact_ids 为空时必须显式提供合法 fact_exempt (hook|bookend|beat)`);
+      }
+    }
+  }
+}
+
+export function computeSpokenTextHash(script) {
+  validateScript(script);
+  const payload = script.segments.map((segment, index) => ({
+    id: segmentId(segment, index),
+    display_text: String(segment.display_text ?? ''),
+    tts_text: String(segment.tts_text ?? ''),
+  }));
+  return sha256Json(payload);
 }
 
 export function computeScriptAudioFingerprint(script, masterMap) {

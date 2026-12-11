@@ -11,6 +11,7 @@ import {
   PARENT_SHOT_DURATION_TOLERANCE_SEC,
   PARENT_SHOT_MAX_DURATION_SEC,
 } from '../shared/investigation-rules.mjs';
+import { freezeV0Snapshot } from '../shared/provenance-kernel.mjs';
 
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
@@ -245,6 +246,17 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
     estimated,
   };
   atomicWriteJson(path.join(srcDir, 'narration.generated.json'), plan);
+  try {
+    // 仅记录音频参数（不含脚本；首版脚本快照由 hotwords.mjs scan 冻结在 v0-script.json）
+    freezeV0Snapshot(path.dirname(episodeDir), 'narration', {
+      outroHoldSec,
+      voiceId: report.voiceId || '',
+      speedPct: report.speedPct,
+      shotCount: shots.length,
+    });
+  } catch {
+    /* silent v0 snapshot resilience */
+  }
   const srt = buildSrtFromCaptions(captions, fps);
   atomicWriteText(path.join(episodeDir, 'subtitles.srt'), srt);
   const chaptersTxt = chapters.length >= 2 ? formatChaptersTxt(chapters) : '';

@@ -74,7 +74,7 @@ export const ShotHeader: React.FC<ShotHeaderProps> = ({
         <div
           style={{
             display: 'flex',
-            alignItems: 'baseline',
+            alignItems: 'center',
             gap: 16,
             flexWrap: 'nowrap',
             minWidth: 0,
@@ -84,7 +84,10 @@ export const ShotHeader: React.FC<ShotHeaderProps> = ({
           {eyebrow && (
             <span
               style={{
-                padding: '4px 12px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '5px 12px',
                 borderRadius: 6,
                 background: tokens.accentSoft,
                 border: `1px solid ${tokens.accent}`,
@@ -92,7 +95,7 @@ export const ShotHeader: React.FC<ShotHeaderProps> = ({
                 fontSize: 26,
                 fontWeight: 700,
                 letterSpacing: '0.04em',
-                lineHeight: 1.15,
+                lineHeight: 1.1,
                 whiteSpace: 'nowrap',
                 flexShrink: 0,
               }}

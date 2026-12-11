@@ -36,7 +36,7 @@ export const InspectorPanelShot: React.FC<InspectorPanelShotProps> = (props) => 
   const dragP = interpolate(frame, [12, 42], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="InspectorPanelShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="split-2col" columns="1.05fr 0.95fr" top={168} bottom={180} padX={76} gap={32}>
         {/* 左栏：受控主体卡 */}
         <div
@@ -44,7 +44,7 @@ export const InspectorPanelShot: React.FC<InspectorPanelShotProps> = (props) => 
             borderRadius: 24,
             background: tokens.paperBg,
             border: `4px solid ${tokens.accent}`,
-            boxShadow: '0 26px 64px rgba(0,0,0,0.46)',
+            boxShadow: tokens.shadowLg,
             padding: '44px 44px',
             display: 'flex',
             flexDirection: 'column',
@@ -69,7 +69,7 @@ export const InspectorPanelShot: React.FC<InspectorPanelShotProps> = (props) => 
             borderRadius: 24,
             background: tokens.paperBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.44)',
+            boxShadow: tokens.shadowLg,
             padding: '34px 38px',
             display: 'flex',
             flexDirection: 'column',
@@ -96,7 +96,7 @@ export const InspectorPanelShot: React.FC<InspectorPanelShotProps> = (props) => 
                     position: 'relative',
                     height: 14,
                     borderRadius: 999,
-                    background: '#DCDCE0',
+                    background: `color-mix(in srgb, ${tokens.paperInk} 14%, transparent)`,
                   }}
                 >
                   <div

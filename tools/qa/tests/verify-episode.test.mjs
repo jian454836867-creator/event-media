@@ -43,7 +43,7 @@ test('2. verifyEpisode 在无 node_modules 的独立临时单集工程上完成 
     ]) {
       fs.copyFileSync(path.join(REPO_ROOT, 'assets', 'lib', file), path.join(libDir, file));
     }
-    for (const helper of ['resolveAssetSrc.ts', 'subshotMetrics.ts']) {
+    for (const helper of ['resolveAssetSrc.ts', 'subshotMetrics.ts', 'mediaPremount.ts']) {
       fs.copyFileSync(path.join(REPO_ROOT, 'assets', 'lib', 'helpers', helper), path.join(libDir, 'helpers', helper));
     }
 

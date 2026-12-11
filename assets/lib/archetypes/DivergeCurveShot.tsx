@@ -77,7 +77,7 @@ export const DivergeCurveShot: React.FC<DivergeCurveShotProps> = (props) => {
   const downD = `M ${forkX} ${forkY} C 755 348, 815 442, 895 ${axB} L 1270 ${axB}`;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="DivergeCurveShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
@@ -86,7 +86,7 @@ export const DivergeCurveShot: React.FC<DivergeCurveShotProps> = (props) => {
             borderRadius: 24,
             background: cardBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 64px rgba(0,0,0,0.42)',
+            boxShadow: tokens.shadowLg,
             padding: '24px 36px',
             display: 'flex',
             alignItems: 'center',
@@ -190,12 +190,12 @@ export const DivergeCurveShot: React.FC<DivergeCurveShotProps> = (props) => {
                   width={380}
                   height={98}
                   rx={16}
-                  fill={isPaperCard ? '#ECFDF5' : 'rgba(34,197,94,0.16)'}
+                  fill={tokens.positiveSoft}
                   stroke={tokens.positive}
                   strokeWidth="2.5"
                 />
                 <circle cx={926} cy={72} r="13" fill={tokens.positive} />
-                <path d="M 920 72 L 925 77 L 934 66" fill="none" stroke="#FFFFFF" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M 920 72 L 925 77 L 934 66" fill="none" stroke={tokens.maskWhite} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
                 <text x={952} y={80} fill={tokens.positive} fontSize="30" fontWeight="800" fontFamily={tokens.fontFamily}>
                   {upperBranch.label}
                 </text>
@@ -218,12 +218,12 @@ export const DivergeCurveShot: React.FC<DivergeCurveShotProps> = (props) => {
                   width={380}
                   height={98}
                   rx={16}
-                  fill={isPaperCard ? '#FEF2F2' : 'rgba(239,68,68,0.16)'}
+                  fill={tokens.dangerSoft}
                   stroke={tokens.danger}
                   strokeWidth="2.5"
                 />
                 <circle cx={926} cy={400} r="13" fill={tokens.danger} />
-                <path d="M 920 394 L 932 406 M 932 394 L 920 406" fill="none" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+                <path d="M 920 394 L 932 406 M 932 394 L 920 406" fill="none" stroke={tokens.maskWhite} strokeWidth="3.2" strokeLinecap="round" />
                 <text x={952} y={408} fill={tokens.danger} fontSize="30" fontWeight="800" fontFamily={tokens.fontFamily}>
                   {lowerBranch.label}
                 </text>

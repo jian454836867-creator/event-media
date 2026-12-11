@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Img, OffthreadVideo, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { ChannelBadge } from './ChannelBadge';
+import { mediaPremountFrames } from './helpers/mediaPremount';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type CollageStageProps = {
@@ -73,7 +74,8 @@ export const CollageStage: React.FC<CollageStageProps> = ({
   showTexture = true,
   children,
 }) => {
-  const { durationInFrames: compDuration } = useVideoConfig();
+  const { durationInFrames: compDuration, fps } = useVideoConfig();
+  const premountFor = mediaPremountFrames(fps);
   const isPaper = theme === 'paper';
   const baseBg = isPaper ? '#F4F1EA' : '#121418';
   const resolvedOpacity = backdropOpacity ?? (isPaper ? 0.14 : 0.28);
@@ -106,7 +108,7 @@ export const CollageStage: React.FC<CollageStageProps> = ({
           {backdropType === 'video' ? (
             canLoopVideo ? (
               Array.from({ length: Math.max(1, Math.ceil(shotFrames / step)) }, (_, i) => (
-                <Sequence key={i} from={i * step} durationInFrames={backdropDurationInFrames} layout="none">
+                <Sequence key={i} from={i * step} durationInFrames={backdropDurationInFrames} premountFor={premountFor}>
                   <BackdropLoopLayer
                     src={resolvedBackdropSrc}
                     fadeIn={i === 0 ? 0 : xfade}

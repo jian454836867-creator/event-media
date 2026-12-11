@@ -13,9 +13,9 @@ description: End-to-end investigative & explanatory video production pipeline bu
 
 ## 调用时先判断任务范围
 
-1. **完整选题制作（默认唯一主线）**：按 `references/pipeline.md` 与 `references/narrative-architectures.md` 执行 8 阶段流水线（阶段 0 选题取证与定档 → 阶段 1 口播定稿与豆包配音 → 阶段 2 视觉方向与镜头卡选型 → 阶段 3 分镜与三级子分镜规划 → 阶段 4 真实素材与原件取证采集 → 阶段 5 逐镜头实现 → 阶段 6 声音设计 → 阶段 7 独立终检与无头归档交付）。
+1. **完整选题制作（默认唯一主线）**：按 `references/pipeline.md` 与 `references/narrative-architectures.md` 执行流水线（阶段 0 选题取证与定档 → 阶段 0.5 口语转译台账 `vernacular-ledger.json` → 阶段 1A/1B 口播初稿与 `script.json` v2 + `LS01–LS12` → 阶段 1.5 独立盲听签章 `script-ear-check.json` → 阶段 1.8/1.9 审音与豆包配音 → 阶段 2 视觉方向与镜头卡选型 → 阶段 3 分镜与三级子分镜规划 → 阶段 4 真实素材与原件取证采集 → 阶段 5 逐镜头实现 → 阶段 6 声音设计 → 阶段 7 独立终检与无头归档交付）。
 2. **仅处理已有视频或镜头的音效**：直接读 `references/sound-design.md` 与 `references/sfx-sourcing.md`。优先运行 `python3 assets/scripts/sfx-source.py vault` 从本机 CC0 库检索复用；只要候选时执行 `sfx-source.py search` 并给出试听入口，不改画面、不渲染。
-3. **单镜头 / 单动效制作**：从 `references/shots/` 选卡（或由用户从 `gallery/` 挑卡），先用 `gallery/api/library.json` 校验卡名与 `style-key`，完整读取配方卡全文与“参考实现”定位的准确 demo TSX 源码，再适配到目标素材。
+3. **单镜头 / 单动效制作**：从单一事实源 `assets/lib/catalog/catalog.ts` 与自动生成的 `references/editorial-archetypes.md` 选卡（可在工作台素材库 10 个分组实时预览效果并切换 5 套皮肤），严格按组件 Props 契约、规范与禁忌接入，避免返工。
 
 ---
 
@@ -23,8 +23,8 @@ description: End-to-end investigative & explanatory video production pipeline bu
 
 1. **证据先行、立项固化、增量去重**：选题阶段通过 `research.mjs` 核实的一手信源在立项瞬间即打标 `locked: true` 写入 `文案/research-dossier.json` 并冻结只读快照 `文案/locked-evidence.json`；下游继续深挖时仅增量去重追加，严禁覆写丢失。所有数字、论文 ID、样本描述与条款必须与 `research-dossier.json` 逐字对齐。
 2. **电影感来自真实影像、运镜、节奏与声音配合**：真实视频与原件取证优先（真实查证视频 → 大模型电影级视频 → 免费环境素材库，严禁免费库冒充证据）；一种动画手法全片只当一次主角；关键信息落定后必须留足纯阅读时间（短花字 ≥2.5–3s、完整短句 ≥4s、证据原件 ≥8s）。
-3. **配音不断气、画面细切分（三级子分镜）**：母分镜（`10s–28s`）整段豆包配音保住自然气口；镜头轨内用 `splitShotByCues` + `scopedCue` 切分为职责纯粹的四类子分镜（`evidence_video` / `bridge_data` / `evidence_doc` / `mechanism_canvas`），声画逐字咬合。
-4. **用镜头卡动效必须先解析 Gallery 索引并读准确 demo 源码**：先查 `gallery/api/library.json` 校验卡名与 `style-key`，再读配方卡全文与对应 demo TSX，卡上“已知坑/命门”标注的参数不得降档。
+3. **配音不断气、画面细切分（三级子分镜）**：母分镜（`10s–28s`，双峰节奏：长段 `100–145` 净字 + `2–4` 段 `56–75` 净字短段即 `10–13s`）整段豆包配音保住自然气口；镜头轨内用 `splitShotByCues` + `scopedCue` 切分为职责纯粹的四类子分镜（`evidence_video` / `bridge_data` / `evidence_doc` / `mechanism_canvas`），声画逐字咬合。
+4. **统一编辑部动效系统与单一事实源选卡**：选卡统一查 `assets/lib/catalog/catalog.ts` 与 `references/editorial-archetypes.md`（旧 `demos/` 与 `references/shots/` 已归档至 `_legacy/` 仅供旧工程兼容），所有母版默认走 `light-ui` 主题 token 与 `HF_PROPS_CONTRACT` 双端校验。
 5. **强节奏 BGM 卡拍**：用户指定强节奏 BGM 时先按 `references/music-beat-sync.md` 做节奏分析，时间线用 `beatF(n)` 表达；配了 BGM 的工程均支持通过 `bgm` inputProp 同步输出带 BGM / 无 BGM 两版。
 6. **验收贯穿全程 + 独立终审 + 默认不整片渲染**：阶段 5 起每镜用 `verify-episode.mjs` / `sample-stills.mjs` 单 Chromium 批量抽帧自检；交付前必须派干净上下文 subagent 按 `references/final-review.md` 与 `references/aesthetic-rules.md` 独立终检（区分 `[P0 阻断]` 与 `[P2 建议]`，最多 2 轮封顶）。默认终审通过后执行 `--deliver --no-open` 无头归档入「成片库」即完成，**不预渲染整片 MP4**。
 7. **确定性渲染**：严禁 `Date.now()` / `Math.random()` / 无参 `new Date()`，一切伪随机使用固定种子。
@@ -66,6 +66,7 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-op
 | 8 阶段完整制作流水线 | `references/pipeline.md` |
 | 全时长 T1–T4 2.0 叙事与 6 大模型变阵 | `references/narrative-architectures.md` |
 | 口播写稿主理人人设与禁用词 | `references/scriptwriter-persona.md` |
+| 配音前独立盲听审查规范（阶段 1.5） | `references/script-ear-check.md` |
 | 论文与一手数据调研 / 增量合并 | `tools/paper-research/README.md` |
 | 豆包审音配音与字幕生成 | `tools/doubao-tts/README.md` + `tools/narration/README.md` |
 | 信源合规与防遮挡角标 | `references/compliance.md` + `assets/lib/SourceCredit.tsx` |

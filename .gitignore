@@ -58,3 +58,7 @@ PRODUCT.md
 /tools/broll-fetch/.env
 /tools/broll-fetch/cache/
 /EventMedia 工作台.app/
+
+# 本机私有全静默自进化偏好画像（仅存内置 APFS SSD，不进主干库）
+/.creator-profile/
+/assets/audio/sfx-vault/.vault.lock

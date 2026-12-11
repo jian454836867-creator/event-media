@@ -48,7 +48,7 @@ export const HotRankShot: React.FC<HotRankShotProps> = (props) => {
   const muted = isPaperCard ? tokens.paperInkMuted : tokens.textMuted;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="HotRankShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
         <div
           style={{
@@ -57,7 +57,7 @@ export const HotRankShot: React.FC<HotRankShotProps> = (props) => {
             borderRadius: 24,
             background: cardBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 64px rgba(0,0,0,0.44)',
+            boxShadow: tokens.shadowLg,
             padding: '28px 40px 24px',
             display: 'flex',
             flexDirection: 'column',
@@ -92,13 +92,11 @@ export const HotRankShot: React.FC<HotRankShotProps> = (props) => {
                     background:
                       isFocused && focusP > 0.1
                         ? tokens.accentSoft
-                        : isPaperCard
-                          ? 'rgba(15,23,42,0.03)'
-                          : 'rgba(255,255,255,0.04)',
+                        : tokens.surfaceAltBg,
                     border:
                       isFocused && focusP > 0.1
                         ? `2.5px solid ${tokens.accent}`
-                        : `1.5px solid ${isPaperCard ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)'}`,
+                        : `1.5px solid ${tokens.surfaceBorder}`,
                     opacity: rp * dimFactor,
                     transform: `translateX(${((1 - rp) * -22).toFixed(2)}px)`,
                     overflow: 'hidden',
@@ -110,7 +108,7 @@ export const HotRankShot: React.FC<HotRankShotProps> = (props) => {
                         width: 48,
                         height: 48,
                         borderRadius: 12,
-                        background: isFocused ? tokens.accent : isPaperCard ? '#E2E8F0' : 'rgba(255,255,255,0.10)',
+                        background: isFocused ? tokens.accent : tokens.skeletonSoft,
                         color: isFocused ? tokens.accentInk : ink,
                         display: 'flex',
                         alignItems: 'center',

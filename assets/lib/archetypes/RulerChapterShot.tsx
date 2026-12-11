@@ -35,15 +35,15 @@ export const RulerChapterShot: React.FC<RulerChapterShotProps> = (props) => {
   const playheadPct = ((clampedIdx + 0.5) / n) * 100;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="RulerChapterShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', gap: 28, opacity: p }}>
           {/* 顶部剪辑时间标尺 */}
           <div
             style={{
               borderRadius: 18,
-              background: '#16171C',
-              border: '1.5px solid rgba(255,255,255,0.14)',
+              background: tokens.darkPanelBg,
+              border: `1.5px solid ${tokens.darkPanelBorder}`,
               padding: '20px 28px',
               display: 'flex',
               flexDirection: 'column',
@@ -55,7 +55,7 @@ export const RulerChapterShot: React.FC<RulerChapterShotProps> = (props) => {
               <span style={{ fontSize: 26, fontWeight: 900, color: tokens.accent, fontFamily: tokens.monoFamily }}>
                 事件 · SHIJIAN TIMELINE
               </span>
-              <span style={{ fontSize: 26, fontWeight: 800, color: '#A1A1A6', fontFamily: tokens.monoFamily }}>
+              <span style={{ fontSize: 26, fontWeight: 800, color: tokens.darkPanelMuted, fontFamily: tokens.monoFamily }}>
                 {`CH 0${clampedIdx + 1} / 0${n}`}
               </span>
             </div>
@@ -73,8 +73,8 @@ export const RulerChapterShot: React.FC<RulerChapterShotProps> = (props) => {
                   style={{
                     borderRadius: 10,
                     padding: '12px 16px',
-                    background: idx === clampedIdx ? tokens.accent : 'rgba(255,255,255,0.08)',
-                    color: idx === clampedIdx ? tokens.accentInk : '#D4D4D8',
+                    background: idx === clampedIdx ? tokens.accent : `color-mix(in srgb, ${tokens.darkPanelText} 8%, transparent)`,
+                    color: idx === clampedIdx ? tokens.accentInk : tokens.darkPanelText,
                     fontSize: 28,
                     fontWeight: 900,
                     textAlign: 'center',
@@ -87,7 +87,7 @@ export const RulerChapterShot: React.FC<RulerChapterShotProps> = (props) => {
                 </div>
               ))}
             </div>
-            <div aria-hidden="true" style={{ position: 'relative', height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.14)' }}>
+            <div aria-hidden="true" style={{ position: 'relative', height: 6, borderRadius: 3, background: tokens.darkPanelBorder }}>
               <div style={{ width: `${playheadPct.toFixed(1)}%`, height: '100%', borderRadius: 3, background: tokens.accent }} />
             </div>
           </div>

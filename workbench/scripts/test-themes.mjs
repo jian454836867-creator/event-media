@@ -11,7 +11,7 @@ require.extensions['.ts'] = (mod, filename) => mod._compile(ts.transpileModule(f
   compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX},
 }).outputText, filename);
 require.extensions['.tsx'] = require.extensions['.ts'];
-const {switchTheme, themedProps, inheritedProps, selectedTheme, themedBackground, upgradeLegacyTheme} = require('../src/theme.ts');
+const {switchTheme, switchArchetypeTheme, selectedArchetypeTheme, ARCHETYPE_THEME_OPTIONS, themedProps, inheritedProps, selectedTheme, themedBackground, upgradeLegacyTheme} = require('../src/theme.ts');
 const card = {themeKey: 'title', schema: [{key:'ink',default:'#111'},{key:'text',default:'Title'}]};
 const manifest = {themeProp:'__theme', defaultTheme:'paper', themes:[
   {id:'paper',background:'#fff',unitDefaults:{title:{ink:'#111'}}},
@@ -64,6 +64,19 @@ test('ordinary manifests and non-theme cards retain their original behavior', ()
   assert.deepEqual(themedProps(null,card,undefined,{text:'Edited'}),{ink:'#111',text:'Edited'});
   assert.deepEqual(themedProps(manifest,{schema:card.schema},'dark'),{ink:'#111',text:'Title'});
   assert.deepEqual(inheritedProps({},'title',{ink:'#111'}),{ink:'#111'});
+});
+
+test('global archetype theme switches all archetype cards while preserving per-clip overrides', () => {
+  assert.equal(ARCHETYPE_THEME_OPTIONS.length, 5);
+  assert.equal(selectedArchetypeTheme(undefined), 'light-ui');
+  assert.equal(selectedArchetypeTheme('unknown'), 'light-ui');
+  const archCard = {themeKey: 'archetype', schema: [{key:'theme', default:'light-ui'}, {key:'title', default:'标题'}]};
+  assert.equal(themedProps(null, archCard, undefined, {}, undefined, 'cut-desk').theme, 'cut-desk');
+  assert.equal(themedProps(null, archCard, undefined, {theme: 'xuge'}, undefined, 'cut-desk').theme, 'xuge');
+  const project = {name: 'Demo', tracks: []};
+  const switched = switchArchetypeTheme(project, 'renzhi');
+  assert.equal(switched.archetypeTheme, 'renzhi');
+  assert.equal(switchArchetypeTheme(project, 'invalid'), project);
 });
 const {parsePalette,paletteFromProject,applyPalette}=require('../src/palettePresets.ts');
 test('portable palettes validate schema and round-trip without changing clips',()=>{

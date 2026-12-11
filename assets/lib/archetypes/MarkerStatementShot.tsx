@@ -70,7 +70,7 @@ export const MarkerStatementShot: React.FC<MarkerStatementShotProps> = (props) =
   };
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="MarkerStatementShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={110}>
         <div
           style={{

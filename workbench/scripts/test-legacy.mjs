@@ -24,7 +24,17 @@ const cache = new Map();
 const storage = new Map([["shotcraft-workbench-project-v1", JSON.stringify(oldProject)]]);
 let save;
 const windowStub = { location: { search: "" }, addEventListener() {} };
-const documentStub = { addEventListener() {} };
+const documentStub = {
+  addEventListener() {},
+  createElement() {
+    return {
+      getContext() {
+        return { font: "", measureText: (s) => ({ width: String(s ?? "").length * 12 }) };
+      },
+    };
+  },
+};
+const ASSET_EXT_RE = /\.(?:mp4|webm|mov|png|jpe?g|gif|svg|webp|ttf|otf|woff2?|mp3|wav)$/i;
 const localStorageStub = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
 const load = filename => {
   if (cache.has(filename)) return cache.get(filename).exports;
@@ -37,15 +47,25 @@ const load = filename => {
   const require = createRequire(filename);
   const resolve = spec => {
     if (spec.startsWith("@demos/")) return path.join(wb, "demosrc", spec.slice(7));
+    if (spec.startsWith("@lib/")) return path.join(wb, "libsrc", spec.slice(5));
     if (spec.startsWith("@proj/")) return path.join(wb, "proj-stub", spec.slice(6));
     if (spec.startsWith(".")) return path.resolve(path.dirname(filename), spec);
     return null;
   };
   const localRequire = spec => {
     if (spec === "./projMeta") return { PROJ_LIBRARY_ID: null };
+    if (spec.endsWith(".css")) return {};
+    if (ASSET_EXT_RE.test(spec)) return spec;
     const base = resolve(spec);
     if (!base) return require(spec);
-    const file = [base, base + ".ts", base + ".tsx", base + ".json"].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
+    const file = [
+      base,
+      base + ".ts",
+      base + ".tsx",
+      base + ".json",
+      path.join(base, "index.ts"),
+      path.join(base, "index.tsx"),
+    ].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
     if (!file) throw new Error(`Cannot resolve ${spec} from ${filename}`);
     return load(file);
   };
@@ -73,9 +93,9 @@ function assertTypedMigration(actual, before) {
   assert.ok(actual.tracks.every(track => track.kind && track.clips.every(clip => canPlaceClip(track, clip))));
 }
 
-test("all 66 historical card IDs resolve, without returning to the motion library", () => {
-  assert.equal(manifest.cards.length, 66);
-  assert.equal(new Set(manifest.cards.map(c => c.stem)).size, 66);
+test("all 183 historical card IDs resolve, without returning to the motion library", () => {
+  assert.equal(manifest.cards.length, 183);
+  assert.equal(new Set(manifest.cards.map(c => c.stem)).size, 183);
   const visible = new Set(CARD_LIST.map(c => c.id));
   for (const card of manifest.cards) {
     const id = `demo:${card.stem}`;
@@ -85,7 +105,8 @@ test("all 66 historical card IDs resolve, without returning to the motion librar
     assert.equal(typeof CARDS[id].component, "function");
     assert.ok(!visible.has(id), `${id} must not be offered for new projects`);
   }
-  assert.equal(CARD_LIST.filter(c => c.id.startsWith("demo:")).length, 117);
+  assert.equal(CARD_LIST.filter(c => c.id.startsWith("demo:")).length, 0);
+  assert.ok(CARDS["demo:HitCounter"], "retired demos remain resolvable in CARDS");
   assert.ok(!visible.has("demo:BeforeAfterSliderScrub"), "disabled before-after-slider-scrub must stay excluded");
   assert.equal(CARDS["demo:CounterConfetti"].durationInFrames, 138);
 });
@@ -109,7 +130,7 @@ test("JSON import, undo and saving preserve retired clips without substitution",
 
 test("the shared preview/export composition renders every retired clip instead of dropping it", () => {
   const sequences = MainComposition({ project: oldProject }).props.children.flat();
-  assert.equal(sequences.length, 66);
+  assert.equal(sequences.length, 183);
   sequences.forEach((sequence, i) => {
     assert.ok(sequence, oldProject.tracks[0].clips[i].cardId);
     assert.equal(sequence.props.from, oldProject.tracks[0].clips[i].start);
@@ -132,6 +153,8 @@ test("the shared preview/export composition renders every retired clip instead o
     }
     const req = createRequire(filename);
     const localReq = (spec) => {
+      if (spec.endsWith(".css")) return {};
+      if (ASSET_EXT_RE.test(spec)) return spec;
       if (spec === "@remotion/motion-blur") {
         const Passthrough = ({ children }) => React.createElement(React.Fragment, null, children);
         return { Trail: Passthrough, CameraMotionBlur: Passthrough, Loop: Passthrough };
@@ -143,6 +166,7 @@ test("the shared preview/export composition renders every retired clip instead o
           useVideoConfig: () => ({ fps: 30, width: 1920, height: 1080, durationInFrames: 90, id: "legacy-test" }),
           AbsoluteFill: ({ children, style, ...rest }) => React.createElement("div", { style, ...rest }, children),
           Sequence: ({ children }) => React.createElement(React.Fragment, null, children),
+          Freeze: ({ children }) => React.createElement(React.Fragment, null, children),
           Img: ({ src, ...rest }) => React.createElement("img", { src, ...rest }),
           Audio: () => null,
           Video: () => null,
@@ -180,7 +204,7 @@ test("the shared preview/export composition renders every retired clip instead o
     assert.ok(typeof html === "string" && html.length > 0, `empty render for ${card.stem}`);
     rendered++;
   }
-  assert.equal(rendered, 66);
+  assert.equal(rendered, 183);
 });
 
 test("current definitions take precedence over compatibility IDs and duplicates", () => {
@@ -414,4 +438,172 @@ test("same-component sub-shots keep groupUnits dedup while preserving independen
   } finally {
     projectCardsMod.cardIdOfUnit = origCardIdOfUnit;
   }
+});
+
+test("trim snap targets the longest other visible track and respects bounds", () => {
+  const { longestOtherTrackEnd, snapTrimDelta } = load(path.join(wb, "src/track-policy.ts"));
+  const tracks = [
+    { id: "shot-1", name: "镜头", kind: "shot", clips: [{ id: "s1", start: 0, duration: 600 }] },
+    { id: "vo-1", name: "旁白", kind: "voiceover", clips: [{ id: "v1", start: 0, duration: 540 }] },
+    { id: "bgm-1", name: "音乐", kind: "bgm", clips: [{ id: "b1", start: 0, duration: 900 }] },
+    { id: "hid-1", name: "隐藏", kind: "overlay", hidden: true, clips: [{ id: "h1", start: 0, duration: 1500 }] },
+  ];
+
+  // BGM 本身最长（900），但吸附目标排除当前轨与隐藏轨，命中 shot-1 的 600
+  assert.equal(longestOtherTrackEnd(tracks, "bgm-1"), 600);
+  // 镜头轨排除自己后，最长的可见轨是 bgm-1（900）
+  assert.equal(longestOtherTrackEnd(tracks, "shot-1"), 900);
+
+  // 拉长右边缘接近 600（当前 end=400，rawDelta=195 -> 595，容差 10 -> 吸附到 600即 delta=200）
+  assert.equal(
+    snapTrimDelta({
+      side: "right",
+      clipStart: 0,
+      clipDuration: 400,
+      rawDelta: 195,
+      minLeft: 0,
+      maxRight: Infinity,
+      minDur: 2,
+      targetFrame: 600,
+      tolerance: 10,
+    }),
+    200,
+  );
+  // 缩短右边缘从 900 往回拉接近 600（rawDelta=-294 -> 606，容差 10 -> 吸附到 600 即 delta=-300）
+  assert.equal(
+    snapTrimDelta({
+      side: "right",
+      clipStart: 0,
+      clipDuration: 900,
+      rawDelta: -294,
+      minLeft: 0,
+      maxRight: Infinity,
+      minDur: 2,
+      targetFrame: 600,
+      tolerance: 10,
+    }),
+    -300,
+  );
+  // 超过容差时不吸附
+  assert.equal(
+    snapTrimDelta({
+      side: "right",
+      clipStart: 0,
+      clipDuration: 400,
+      rawDelta: 180,
+      minLeft: 0,
+      maxRight: Infinity,
+      minDur: 2,
+      targetFrame: 600,
+      tolerance: 10,
+    }),
+    180,
+  );
+  // 受 maxRight 边界限制时，不得越界重叠下一段
+  assert.equal(
+    snapTrimDelta({
+      side: "right",
+      clipStart: 0,
+      clipDuration: 400,
+      rawDelta: 195,
+      minLeft: 0,
+      maxRight: 150,
+      minDur: 2,
+      targetFrame: 600,
+      tolerance: 10,
+    }),
+    150,
+  );
+});
+
+test("bgm and sfx clips link audio props across the same track by default regardless of track count", () => {
+  const { useStore } = load(path.join(wb, "src/store.ts"));
+  useStore.getState().setProject({
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    tracks: [
+      {
+        id: "bgm-a",
+        name: "音乐 1",
+        kind: "bgm",
+        clips: [
+          { id: "ba1", cardId: "audio-clip", audioRole: "bgm", start: 0, duration: 300, inOffset: 0, speed: 1, x: 0, y: 0, scale: 1, opacity: 1, props: { file: "bgmlib/a.mp3", volume: 0.3, duckFloor: 0.45 } },
+          { id: "ba2", cardId: "audio-clip", audioRole: "bgm", start: 300, duration: 300, inOffset: 0, speed: 1, x: 0, y: 0, scale: 1, opacity: 1, props: { file: "bgmlib/b.mp3", volume: 0.3, duckFloor: 0.45 } },
+        ],
+      },
+      {
+        id: "bgm-b",
+        name: "音乐 2",
+        kind: "bgm",
+        clips: [
+          { id: "bb1", cardId: "audio-clip", audioRole: "bgm", start: 0, duration: 300, inOffset: 0, speed: 1, x: 0, y: 0, scale: 1, opacity: 1, props: { file: "bgmlib/c.mp3", volume: 0.5, duckFloor: 0.6 } },
+        ],
+      },
+      {
+        id: "sfx-a",
+        name: "音效 1",
+        kind: "sfx",
+        clips: [
+          { id: "sa1", cardId: "audio-clip", start: 10, duration: 30, inOffset: 0, speed: 1, x: 0, y: 0, scale: 1, opacity: 1, props: { file: "sfx/hit1.mp3", volume: 0.7 } },
+          { id: "sa2", cardId: "audio-clip", start: 120, duration: 30, inOffset: 0, speed: 1, x: 0, y: 0, scale: 1, opacity: 1, props: { file: "sfx/hit2.mp3", volume: 0.7 } },
+        ],
+      },
+      {
+        id: "sfx-b",
+        name: "音效 2",
+        kind: "sfx",
+        clips: [
+          { id: "sb1", cardId: "audio-clip", start: 10, duration: 30, inOffset: 0, speed: 1, x: 0, y: 0, scale: 1, opacity: 1, props: { file: "sfx/whoosh.mp3", volume: 0.9 } },
+        ],
+      },
+    ],
+  });
+
+  // 同轨 BGM 音量、闪避与淡入淡出联动，不影响另一条 BGM 轨
+  useStore.getState().updateClipProps("ba1", { volume: 0.18 });
+  useStore.getState().updateClipProps("ba1", { duckFloor: 0.25 });
+  useStore.getState().updateClipProps("ba1", { fadeInSec: 1.5 });
+  useStore.getState().updateClipProps("ba1", { fadeOutSec: 2.0 });
+  useStore.getState().updateClipProps("ba1", { file: "bgmlib/a2.mp3" });
+
+  let tracks = useStore.getState().project.tracks;
+  const bgmA = tracks.find((tr) => tr.id === "bgm-a");
+  const bgmB = tracks.find((tr) => tr.id === "bgm-b");
+  assert.equal(bgmA.clips[0].props.volume, 0.18);
+  assert.equal(bgmA.clips[1].props.volume, 0.18);
+  assert.equal(bgmA.clips[0].props.duckFloor, 0.25);
+  assert.equal(bgmA.clips[1].props.duckFloor, 0.25);
+  assert.equal(bgmA.clips[0].props.fadeInSec, 1.5);
+  assert.equal(bgmA.clips[1].props.fadeInSec, 1.5);
+  assert.equal(bgmA.clips[0].props.fadeOutSec, 2.0);
+  assert.equal(bgmA.clips[1].props.fadeOutSec, 2.0);
+  assert.equal(bgmA.clips[1].props.file, "bgmlib/b.mp3");
+  assert.equal(bgmB.clips[0].props.volume, 0.5);
+  assert.equal(bgmB.clips[0].props.duckFloor, 0.6);
+  assert.equal(bgmB.clips[0].props.fadeInSec, undefined);
+  assert.equal(bgmB.clips[0].props.fadeOutSec, undefined);
+
+  // 同轨音效音量联动，不影响另一条音效轨
+  useStore.getState().updateClipProps("sa1", { volume: 0.42 });
+  tracks = useStore.getState().project.tracks;
+  const sfxA = tracks.find((tr) => tr.id === "sfx-a");
+  const sfxB = tracks.find((tr) => tr.id === "sfx-b");
+  assert.equal(sfxA.clips[0].props.volume, 0.42);
+  assert.equal(sfxA.clips[1].props.volume, 0.42);
+  assert.equal(sfxB.clips[0].props.volume, 0.9);
+});
+
+test("computeBgmFadeGain ramps smoothly on fade-in/fade-out and supports zero fade", () => {
+  const { computeBgmFadeGain } = load(path.join(wb, "src/preview/Composition.tsx"));
+  // 100 帧 BGM，前 24 帧淡入，后 24 帧淡出
+  assert.equal(computeBgmFadeGain(0, 100, 24, 24), 0);
+  assert.equal(computeBgmFadeGain(12, 100, 24, 24), 0.5);
+  assert.equal(computeBgmFadeGain(24, 100, 24, 24), 1);
+  assert.equal(computeBgmFadeGain(50, 100, 24, 24), 1);
+  assert.equal(computeBgmFadeGain(87, 100, 24, 24), 0.5);
+  assert.equal(computeBgmFadeGain(99, 100, 24, 24), 0);
+  // 关闭淡入淡出（0 帧）始终为 1
+  assert.equal(computeBgmFadeGain(0, 100, 0, 0), 1);
+  assert.equal(computeBgmFadeGain(99, 100, 0, 0), 1);
 });

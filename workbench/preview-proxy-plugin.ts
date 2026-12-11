@@ -47,10 +47,31 @@ export function resolveActiveProxyRoots(wbRoot: string): {
   try {
     if (fs.existsSync(projLink)) {
       const realProj = fs.realpathSync(projLink);
-      // 常规布局：项目输出/<编号>/工程 -> projectKey 取选题编号目录名
-      const parentName = path.basename(path.dirname(realProj));
-      projectKey = path.basename(realProj) === "工程" && parentName ? parentName : path.basename(realProj);
-      const projPublic = path.join(realProj, "public");
+      // workbench/proj 通常指向 <projectRoot>/src 或 <projectRoot>/remotion/src
+      let projectRoot = realProj;
+      if (path.basename(projectRoot) === "src") {
+        projectRoot = path.dirname(projectRoot);
+        if (path.basename(projectRoot) === "remotion") {
+          projectRoot = path.dirname(projectRoot);
+        }
+      }
+      // 提取稳定唯一的单集/归档键名：
+      // 1) 项目输出/<topicId>/工程 -> <topicId>
+      // 2) 项目输出/<topicId>/交付/<uuid>/project -> <topicId>_<uuid前8位>
+      const base = path.basename(projectRoot);
+      const parent = path.dirname(projectRoot);
+      const parentName = path.basename(parent);
+      const grandParent = path.dirname(parent);
+      const greatGrandParent = path.dirname(grandParent);
+      if (base === "工程" && parentName) {
+        projectKey = parentName;
+      } else if (base === "project" && path.basename(grandParent) === "交付") {
+        const topicName = path.basename(greatGrandParent);
+        projectKey = topicName ? `${topicName}_${parentName.slice(0, 8)}` : parentName;
+      } else {
+        projectKey = base || "default";
+      }
+      const projPublic = path.join(projectRoot, "public");
       if (fs.existsSync(projPublic)) publicDir = projPublic;
     }
   } catch {

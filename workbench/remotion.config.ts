@@ -1,4 +1,4 @@
-// Remotion CLI（Studio / 渲染导出）打包配置：与 vite.config.ts 的 @proj/@demos 策略保持一致。
+// Remotion CLI（Studio / 渲染导出）打包配置：与 vite.config.ts 的 @proj/@demos/@lib 策略保持一致。
 // 未链接成片工程时自动落到 proj-stub 降级实现；symlinks:false 让符号链接按
 // 虚拟路径解析，裸导入落回本工程 node_modules（避免 react/remotion 双实例）。
 import { existsSync } from "node:fs";
@@ -19,6 +19,7 @@ Config.overrideWebpackConfig((c) => ({
       ...(c.resolve?.alias ?? {}),
       "@proj": proj,
       "@demos": path.resolve(process.cwd(), "demosrc"),
+      "@lib": path.resolve(process.cwd(), "libsrc"),
     },
   },
 }));

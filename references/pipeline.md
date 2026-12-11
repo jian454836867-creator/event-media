@@ -30,21 +30,31 @@
 
 ---
 
-## 阶段 1：口播定稿与豆包审音配音
+## 阶段 0.5：口语转译台账（眼耳分流）
 
-1. **纯享口播写稿**：严格按 `references/scriptwriter-persona.md`（实战派主理人掏心窝子复盘口吻：碎句气口、数据体感化、生活化降维比喻、合规边界随具体证据半句内嵌、零绝对禁用词/括号/视觉序号/`。。。`）完成纯享口播正文，确保前 30 秒不触发 `OB01–OB06` 黑名单。
-2. **拆母分镜入 `文案/script.json`**：按母分镜 ID（`S01..Sxx`，每段 `10s–28s` 讲透一个完整小论点，严禁超 `28s`）拆分，遵守数字读音与字幕断句红线（`tts_text` 中 `≥4` 位统计数字加千分位逗号、`3` 位数+款/期/型写中文基数词、年份与编号不加逗号；遇英文专有名词或 `≥4` 位数字用句号 `。` 独立断句，确保单条字幕视觉宽 `<= 22` 字）。
-3. **审音与批量配音**：按 `tools/doubao-tts/README.md` 运行 `hotwords.mjs scan` / `verify-pronunciation`，再显式开网运行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（无需单独 `--test-connection`），产出 48kHz 单段 WAV、服务级词轴与 `文案/review/audio_qa_report.json`（确认 `PASS`）。
+1. **产出 `文案/vernacular-ledger.json`**：对照 `文案/research-dossier.json` 的每条 `fact_id`，逐一填写 `plain_conclusion`（≤35 字纯口语结论，禁直译腔）、`rmb_or_sensory_anchor`（单台/单人人民币或体感换算）、`spoken_source_alias`（`first` 首次冠名 / `subsequent` 二次代称）与 `visual_only_terms`（仅上画面 `SourceCredit`/`EvidenceShot`、禁止念进 `tts_text` 的国标/型号/代码词）。
+2. **机审联动**：`validateVernacularLedger` 与 `pre-deliver-qa.mjs` 会硬拦截台账 `fact_id` 失配、直译词与 `visual_only_terms` 泄露到口播。
 
-**产出**：`文案/script.json`、48kHz 分镜配音与词轴、`文案/review/audio_qa_report.json`。
+**产出**：`文案/vernacular-ledger.json`。
+
+---
+
+## 阶段 1：口播定稿、独立盲听与豆包审音配音
+
+1. **阶段 1A 纯享口播初稿（`文案/voiceover-draft.md`）**：严格按 `references/scriptwriter-persona.md` 撰写（**禁预标 `S01..Sxx` 槽位**；采用双峰节奏：长段 `100–145` 净字 + `2–4` 段 `56–75` 净字短段即 `10–13s`；取消“段尾必收金句”；数据优先单台/单人人民币或时间实账，严禁百分比报菜名、论文报幕腔、风控免责台词、`OB01–OB06` 开场黑名单与绝对禁用词）。
+2. **阶段 1B 落盘 `文案/script.json`（`schema_version: 2`）与 `LS01–LS12`**：按母分镜 ID（`S01..Sxx`，每段 `10s–28s`，严禁超 `28s`）落盘，顶层声明 `"schema_version": 2`，每段必填 `fact_ids: string[]`（为空时须提供合法 `fact_exempt: "hook" | "bookend" | "beat"`，`role` 仅管配音语气）。先运行 `node tools/doubao-tts/hotwords.mjs scan "项目输出/<编号>/文案"`（自动幂等冻结首版快照 `文案/provenance/v0-script.json`）与 `python3 tools/doubao-tts/tts_doubao_engine.py --lint-only --episode-dir "项目输出/<编号>/文案"` 通过 0 费用 `LS01–LS12` 听感门禁。
+3. **阶段 1.5 配音前独立盲听签章**：派干净上下文子代理按 `references/script-ear-check.md`（仅读 `vernacular-ledger.json`、`script.json`、`scriptwriter-persona.md`，禁读分镜）审查 E1–E4，调用 `node tools/doubao-tts/hotwords.mjs spoken-hash "项目输出/<编号>/文案/script.json"` 并落盘 `文案/review/script-ear-check.json`（`verdict: "PASS"`, `p0_count: 0`）。
+4. **阶段 1.8/1.9 审音与批量配音**：完成 `pronunciation.json` 逐段审音后运行 `hotwords.mjs verify-pronunciation`（两层词典 + 多义短词黑名单），再显式开网运行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（发音签章 + LS01–LS12 + 盲听签章三锁齐备才联网，无需单独 `--test-connection`），产出 48kHz 单段 WAV、服务级词轴与 `文案/review/audio_qa_report.json`（确认 `PASS`）。
+
+**产出**：`文案/voiceover-draft.md`、`文案/script.json`、`文案/review/script-ear-check.json`、48kHz 分镜配音与词轴、`文案/review/audio_qa_report.json`。
 
 ---
 
 ## 阶段 2：视觉方向与镜头卡选型
 
 1. **视觉与动效 tokens**：根据选题调性与主理人纪实/深拆质感锁定色板、字体、明暗节奏与动效性格 tokens（能量轴 + 调性轴，写入 `design-spec.md`；如需定调可先用纯 HTML/CSS 静态 styleframe 验证，不预渲染视频）。
-2. **三步选卡映射**：按 `references/narrative-architectures.md` 执行「故事段落 → 视觉表现形式 → 124 张镜头配方卡（150 条动态样片）」映射。一种动画手法全片只当一次主角，避免同质化。
-3. **解析索引与时间配方解耦**：用 `gallery/api/library.json` 校验卡名与 `style-key`，查阅 `demos/` 时**只提取时间曲线、弹簧阻尼、配色与图形隐喻（优先复用 `assets/lib/helpers/motionRecipes.ts`），严禁拷贝 `demos/` 的绝对像素坐标、全屏无避让区结构与固定 `180f` 帧号表**。
+2. **目录驱动选卡映射**：按 `references/narrative-architectures.md` 与 `references/editorial-archetypes.md`（由 `assets/lib/catalog/catalog.ts` 自动生成）执行「故事段落 → 编辑部母版/过场/转场」映射。一种视觉母版全片避免连续重复，并在工作台素材库中实时预览确认。
+3. **单一事实源与契约护栏**：直接复用 `assets/lib/archetypes/` 的受控组件与 `assets/lib/helpers/motionRecipes.ts` 纯时间配方，严禁从 `demos/_legacy/` 拷贝旧 demo 绝对像素坐标、硬编码色值或固定帧号表。
 
 **产出**：`design-spec.md`（色板/字体/动效 tokens + 镜头卡映射表）。
 
@@ -57,7 +67,7 @@
    - `evidence_video`（`3.5s–7.0s`，`S01` 特例 `1.5s–2.5s`）：纯净证据原片，使用 `PureEvidenceVideo.tsx` 物理禁叠数据卡；
    - `bridge_data`（`5.5s–14.0s`）：使用 `LoopingBgVideo.tsx` 低干扰过桥衬底 + `assets/lib/archetypes/` 受控叙事母版（或 `ShotFrame` 2.0 前景数据卡）；
    - `evidence_doc`（`>= 8.0s`，相邻间隔 `>= 25s`）：使用 `EvidenceShot.tsx` 荧光黄双模笔触 + `anchorBoxes` 精确坐标；
-   - `mechanism_canvas`（`6.0s–14.0s`）：**默认使用** `assets/lib/archetypes/` 41 大编辑部浅色 UI 受控母版（选型、Props 规范与禁忌详参 `references/editorial-archetypes.md`；默认 `light-ui` 皮肤配 `事件 / SHIJIAN` 品牌字墙，可切 `cut-desk` / `renzhi` / `xuge` / `zhangfei`）；仅在编辑部母版无法满足需求时才使用定制机制镜或其他动效，且全片动效类镜头中**编辑部母版与非编辑部动效比例必须 >= 8:2（非编辑部占比 <= 20%，由 `pre-deliver-qa.mjs` 硬门禁拦截）**；连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
+   - `mechanism_canvas`（`6.0s–14.0s`）：**默认使用** `assets/lib/archetypes/` 编辑部浅色 UI 受控母版（单一事实源 `assets/lib/catalog/catalog.ts`，共 68 个母版/过场 + 4 个转场遮罩 + 4 个原语，选型、Props 规范与禁忌详参 `references/editorial-archetypes.md`；默认 `light-ui` 皮肤配 `事件 / SHIJIAN` 品牌字墙，可切 `cut-desk` / `renzhi` / `xuge` / `zhangfei`）；仅在编辑部母版无法满足需求时才使用定制机制镜或其他动效，且全片动效类镜头中**编辑部母版与非编辑部动效比例必须 >= 8:2（非编辑部占比 <= 20%，由 `pre-deliver-qa.mjs` 硬门禁拦截）**；连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
 3. **落盘逐段素材台账**：生成 `素材/asset-coverage.json`（按子分镜粒度登记 `parentShotId`、`shotRole`、`visualType`、`durationSec`、`publicPath` 与来源留痕），确保去重真实动态影像占比 `>= 50%`、无连续 3 模板。
 4. **若用户指定强节奏 BGM**：按 `references/music-beat-sync.md` 先出音乐结构表，镜头边界锚到 `beatF(n)`。
 

@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { MANIFEST } from '../cards/projectCards';
 import { useStore } from '../store';
-import { selectedTheme, switchTheme, validThemeColors } from '../theme';
+import {
+  ARCHETYPE_THEME_OPTIONS,
+  selectedArchetypeTheme,
+  selectedTheme,
+  switchArchetypeTheme,
+  switchTheme,
+  validThemeColors,
+} from '../theme';
 import { applyPalette, paletteFromProject, parsePalette, type PalettePreset } from '../palettePresets';
 import { t, themeLabel, useT } from '../i18n';
 
@@ -61,6 +68,7 @@ export const ThemePanel = () => {
   };
   const themes = MANIFEST?.themes ?? [];
   const current = selectedTheme(MANIFEST,project.themeId);
+  const currentArchetypeTheme = selectedArchetypeTheme(project.archetypeTheme);
   const custom = validThemeColors(MANIFEST,project.themeId,project.themeColors);
   const modified = Object.keys(custom).length > 0;
   const palette = {...current?.palette,...custom};
@@ -77,9 +85,20 @@ export const ThemePanel = () => {
     colorHistory.current=useStore.getState().past;
   };
   return <section className="theme-panel" aria-label={t("theme.aria")}>
-    <div className="theme-panel-heading">{t("theme.presets")}</div>
+    <div className="theme-panel-heading">编辑部动效皮肤</div>
+    <p className="theme-panel-hint">一键切换全套编辑部动效母版默认视觉皮肤；单个片段仍可在右侧属性面板单独覆盖。</p>
+    <div className="theme-options">{ARCHETYPE_THEME_OPTIONS.map(skin=>{
+      const active=skin.id===currentArchetypeTheme;
+      return <button key={skin.id} className={`theme-option${active?' active':''}`} aria-label={themeLabel(skin.label)} aria-pressed={active}
+        onClick={()=>{const store=useStore.getState();if(!active)store.setProject(switchArchetypeTheme(store.project,skin.id));}}>
+        <span className="theme-palette" aria-hidden="true">{skin.swatches.map((c,i)=><span key={i} style={{background:c}} />)}</span>
+        <span className="theme-option-label"><strong>{themeLabel(skin.label)}</strong><span>{active?'✓':''}</span></span>
+      </button>;
+    })}</div>
+    {!!themes.length && <>
+    <div className="theme-panel-heading" style={{marginTop:14}}>{t("theme.presets")}</div>
     <p className="theme-panel-hint">{t("theme.hint")}</p>
-    {themes.length ? <div className="theme-options">{themes.map(theme=>{
+    <div className="theme-options">{themes.map(theme=>{
       const active=theme.id===current?.id;
       const colors=theme.palette ?? {page:theme.background ?? '#f2eee6',text:'#13110f',accent:'#955905'};
       return <button key={theme.id} className={`theme-option${active?' active':''}`} aria-label={themeLabel(theme.label)} aria-pressed={active}
@@ -87,7 +106,7 @@ export const ThemePanel = () => {
         <span className="theme-palette" aria-hidden="true">{[colors.page,colors.surface ?? colors.page,colors.accent].map((c,i)=><span key={i} style={{background:c}} />)}</span>
         <span className="theme-option-label"><strong>{themeLabel(theme.label)}</strong><span>{active?'✓':''}</span></span>
       </button>;
-    })}</div> : <p className="theme-panel-empty">{t("theme.none")}</p>}
+    })}</div>
     {!!saved.length && <div className="saved-palettes"><div className="theme-panel-heading">{t("theme.mine")}</div>{saved.map(item=><div key={item.id} className="saved-palette">
       <button onClick={()=>apply(item.preset)} title={item.preset.name}><span style={{background:item.preset.colors.accent}} />{item.preset.name}</button>
       <button aria-label={t("theme.delete.aria", { name: item.preset.name })} onClick={()=>{if(persist(saved.filter(p=>p.id!==item.id)))setMessage(t("theme.deleted", { name: item.preset.name }));}}>×</button>
@@ -119,7 +138,8 @@ export const ThemePanel = () => {
         <p className="theme-panel-hint">{modified?t("theme.customized"):t("theme.clickHint")}{t("theme.switchResets")}</p>
         {fields.filter(([key])=>palette[key]).map(([key,label])=><ColorField key={`${current.id}:${key}`} label={t(label)} value={palette[key]} onChange={(value,begin)=>updateColor(key,value,begin)} />)}
         <p className="theme-panel-note">{t("theme.note")}</p>
-      </> : <p className="theme-panel-note">{themes.length?t("theme.paperNote"):t("theme.noPalette")}</p>}
+      </> : <p className="theme-panel-note">{t("theme.paperNote")}</p>}
     </div>
+    </>}
   </section>;
 };

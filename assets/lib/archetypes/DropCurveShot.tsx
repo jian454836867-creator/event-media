@@ -134,7 +134,7 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
   const cardMuted = isCardLight ? tokens.paperInkMuted : tokens.textMuted;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="DropCurveShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
@@ -143,7 +143,7 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
             borderRadius: 24,
             background: cardBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
+            boxShadow: tokens.shadowLg,
             padding: '24px 36px 20px',
             display: 'flex',
             flexDirection: 'column',
@@ -226,7 +226,7 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
                       y1={yy}
                       x2={W - padR}
                       y2={yy}
-                      stroke={isCardLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.09)'}
+                      stroke={tokens.chartGrid}
                       strokeWidth="1.4"
                     />
                     <text
@@ -295,7 +295,7 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
                     <text
                       x="22"
                       y="38"
-                      fill="#FFFFFF"
+                      fill={tokens.maskWhite}
                       fontSize="28"
                       fontWeight="800"
                       fontFamily={tokens.fontFamily}
@@ -327,7 +327,7 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
                     y1={padT + 38}
                     x2={toX(avgLine.x)}
                     y2={padT + plotH}
-                    stroke={isCardLight ? '#334155' : 'rgba(255,255,255,0.68)'}
+                    stroke={isCardLight ? tokens.paperInkMuted : tokens.textSecondary}
                     strokeWidth="2.5"
                     strokeDasharray="8 8"
                   />
@@ -337,13 +337,13 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
                     width="312"
                     height="54"
                     rx="27"
-                    fill="#F8FAFC"
+                    fill={isCardLight ? tokens.surfaceAltBg : tokens.paperBg}
                   />
                   <text
                     x={Math.min(W - padR - 320, Math.max(padL, toX(avgLine.x) - 260)) + 156}
                     y={padT + 46}
                     textAnchor="middle"
-                    fill="#111214"
+                    fill={tokens.paperInk}
                     fontSize="28"
                     fontWeight="800"
                     fontFamily={tokens.fontFamily}
@@ -361,12 +361,12 @@ export const DropCurveShot: React.FC<DropCurveShotProps> = (props) => {
                 const py = toY(pt.y);
                 const pillW = Math.max(260, pt.label.length * 28 + 48);
                 const pillBg = pt.hot ? tokens.danger : tokens.accent;
-                const pillInk = pt.hot ? '#FFFFFF' : tokens.accentInk;
+                const pillInk = pt.hot ? tokens.maskWhite : tokens.accentInk;
                 const pillX = Math.min(W - padR - pillW, px + 24);
                 const pillY = idx % 2 === 0 ? Math.max(padT + 18, py - 62) : Math.min(padT + plotH - 60, py + 14);
                 return (
                   <g key={`pt-${idx}`} opacity={ptP}>
-                    <circle cx={px} cy={py} r="13" fill={pillBg} stroke="#FFFFFF" strokeWidth="4" />
+                    <circle cx={px} cy={py} r="13" fill={pillBg} stroke={tokens.maskWhite} strokeWidth="4" />
                     <rect x={pillX} y={pillY} width={pillW} height="54" rx="27" fill={pillBg} />
                     <text
                       x={pillX + pillW / 2}

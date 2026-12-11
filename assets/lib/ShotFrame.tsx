@@ -35,6 +35,58 @@ export type ShotFrameProps = {
  * - 注入 data-hf-frame / data-hf-shot / data-hf-layout / data-hf-safe-bottom 探针标记
  * - 开发预览态（!isRendering）自动检测溢出并以红框显影提示；正式渲染态与 QA 抽帧由 HyperFramesLayoutProbe 硬阻断
  */
+/**
+ * 判定容器内是否存在处于非恒等 CSS transform（如入场滑入 translate / scale / rotate）的后代元素。
+ * 浏览器盒模型中 scrollWidth/scrollHeight 会把 transform 临时位移出的投影计入溢出，
+ * 预览态应将其识别为动画过渡而非静态文案排版溢出，避免播放或单帧检视入场过程闪红框。
+ */
+function hasActiveTransformInSubtree(container: HTMLElement): boolean {
+  if (typeof window === 'undefined') return false;
+  const selfTransform = window.getComputedStyle(container).transform;
+  if (selfTransform && selfTransform !== 'none') return true;
+  const nodes = container.querySelectorAll('*');
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (!(node instanceof HTMLElement)) continue;
+    if (node.getAttribute('data-hf-preview-warning') === 'true') continue;
+    const tf = window.getComputedStyle(node).transform;
+    if (tf && tf !== 'none') return true;
+  }
+  return false;
+}
+
+/**
+ * 预览态静态排版溢出测量：
+ * 1) 先以 O(1) 的 scrollHeight/scrollWidth 快速短路（无溢出直接返回 0）；
+ * 2) 若检测到超出，仅当该容器子树不含正在做位移/缩放的 CSS transform 时才视为真实静态排版溢出；
+ * 3) 若子树含 transform，则退回无 transform 污染的直接子元素静态布局盒（offsetHeight/offsetWidth）校核，
+ *    既杜绝入场动画误报红框，又保留真实文案/卡片撑爆容器时的告警能力。
+ */
+function measureStaticOverflowPx(container: HTMLElement): number {
+  const rawOverflow = Math.max(
+    container.scrollHeight - container.clientHeight,
+    container.scrollWidth - container.clientWidth,
+  );
+  if (rawOverflow <= 2) return 0;
+  if (!hasActiveTransformInSubtree(container)) {
+    return Math.round(rawOverflow);
+  }
+  let layoutOverflow = 0;
+  const cH = container.clientHeight;
+  const cW = container.clientWidth;
+  for (const child of Array.from(container.children)) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.getAttribute('data-hf-preview-warning') === 'true') continue;
+    const sameParent = child.offsetParent === container;
+    const relTop = sameParent ? child.offsetTop : child.offsetTop - container.offsetTop;
+    const relLeft = sameParent ? child.offsetLeft : child.offsetLeft - container.offsetLeft;
+    const childBottomOverflow = relTop + child.offsetHeight - cH;
+    const childRightOverflow = relLeft + child.offsetWidth - cW;
+    layoutOverflow = Math.max(layoutOverflow, childBottomOverflow, childRightOverflow);
+  }
+  return layoutOverflow > 2 ? Math.round(layoutOverflow) : 0;
+}
+
 export const ShotFrame: React.FC<ShotFrameProps> = ({
   shotId,
   layout = 'single',
@@ -62,27 +114,21 @@ export const ShotFrame: React.FC<ShotFrameProps> = ({
 
   useLayoutEffect(() => {
     if (isRendering) return;
-    // 连续播放期跳过逐帧 DOM 盒模型测量，仅在暂停态/首帧检视时显影红框，零主线程回流
+    // 连续播放期跳过逐帧 DOM 盒模型测量，并清除既有红框，零主线程回流
     if (
       typeof window !== 'undefined' &&
       (window as Window & { __WB_PREVIEW_PLAYING__?: boolean }).__WB_PREVIEW_PLAYING__ === true
     ) {
+      setPreviewOverflowPx((prev) => (prev === 0 ? prev : 0));
       return;
     }
     const el = rootRef.current;
     if (!el) return;
-    let maxOverflow = Math.max(
-      el.scrollHeight - el.clientHeight,
-      el.scrollWidth - el.clientWidth,
-    );
+    let maxOverflow = measureStaticOverflowPx(el);
     for (const child of Array.from(el.children)) {
       if (!(child instanceof HTMLElement)) continue;
       if (child.getAttribute('data-hf-preview-warning') === 'true') continue;
-      maxOverflow = Math.max(
-        maxOverflow,
-        child.scrollHeight - child.clientHeight,
-        child.scrollWidth - child.clientWidth,
-      );
+      maxOverflow = Math.max(maxOverflow, measureStaticOverflowPx(child));
     }
     const next = maxOverflow > 2 ? Math.round(maxOverflow) : 0;
     setPreviewOverflowPx((prev) => (prev === next ? prev : next));

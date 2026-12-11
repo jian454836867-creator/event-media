@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
-import { AbsoluteFill, Easing, interpolate, OffthreadVideo, Sequence, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, Easing, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
 import { ChannelBadge } from './ChannelBadge';
+import { mediaPremountFrames } from './helpers/mediaPremount';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type CinematicHookClip = {
@@ -93,6 +94,8 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
   isAiVideo = false,
 }) => {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const premountFor = mediaPremountFrames(fps);
   const filter = GRADE_FILTERS[grade];
 
   const scheduled = useMemo(() => {
@@ -125,7 +128,7 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
     <AbsoluteFill style={{ backgroundColor: '#0A0C10', overflow: 'hidden' }}>
       {/* 真实视频多镜硬切序列 */}
       {scheduled.map(({ clip, from, idx }) => (
-        <Sequence key={idx} from={from} durationInFrames={Math.max(1, Math.round(clip.durationInFrames))}>
+        <Sequence key={idx} from={from} durationInFrames={Math.max(1, Math.round(clip.durationInFrames))} premountFor={premountFor}>
           <HookClipLayer clip={clip} filter={filter} />
         </Sequence>
       ))}

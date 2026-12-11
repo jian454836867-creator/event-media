@@ -41,7 +41,7 @@ export const EditorialListShot: React.FC<EditorialListShotProps> = (props) => {
   const isLightCard = tokens.preferLightSurface;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="EditorialListShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={140}>
         <div
           style={{
@@ -93,7 +93,7 @@ export const EditorialListShot: React.FC<EditorialListShotProps> = (props) => {
                     border: isActive
                       ? `4px solid ${tokens.accent}`
                       : `1.5px solid ${tokens.surfaceBorder}`,
-                    boxShadow: isActive ? '0 20px 52px rgba(0,0,0,0.42)' : '0 10px 28px rgba(0,0,0,0.22)',
+                    boxShadow: isActive ? tokens.shadowLg : tokens.shadowSm,
                     padding: '20px 34px',
                     display: 'flex',
                     alignItems: 'center',
@@ -114,10 +114,10 @@ export const EditorialListShot: React.FC<EditorialListShotProps> = (props) => {
                         : isActive
                           ? tokens.accent
                           : isLightCard
-                            ? '#ECECEF'
-                            : 'rgba(255,255,255,0.12)',
+                            ? tokens.windowBarBg
+                            : tokens.darkPanelBorder,
                       color: isDone
-                        ? '#FFFFFF'
+                        ? tokens.maskWhite
                         : isActive
                           ? tokens.accentInk
                           : isLightCard

@@ -37,7 +37,7 @@ export const BoardingPassShot: React.FC<BoardingPassShotProps> = (props) => {
   const p = interpolate(frame, [0, 16], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="BoardingPassShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={110}>
         <div
           style={{
@@ -45,7 +45,7 @@ export const BoardingPassShot: React.FC<BoardingPassShotProps> = (props) => {
             height: '82%',
             borderRadius: 26,
             background: tokens.paperBg,
-            boxShadow: '0 28px 72px rgba(0,0,0,0.52)',
+            boxShadow: tokens.shadowLg,
             display: 'grid',
             gridTemplateColumns: '1.65fr 0.65fr',
             overflow: 'hidden',
@@ -60,7 +60,7 @@ export const BoardingPassShot: React.FC<BoardingPassShotProps> = (props) => {
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              borderRight: '3px dashed rgba(0,0,0,0.18)',
+              borderRight: `3px dashed color-mix(in srgb, ${tokens.paperInk} 18%, transparent)`,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
@@ -68,7 +68,7 @@ export const BoardingPassShot: React.FC<BoardingPassShotProps> = (props) => {
                 style={{
                   padding: '8px 20px',
                   borderRadius: 12,
-                  background: '#ECECEF',
+                  background: `color-mix(in srgb, ${tokens.paperInk} 8%, ${tokens.paperBg})`,
                   color: tokens.paperInk,
                   fontSize: 28,
                   fontWeight: 900,
@@ -108,7 +108,7 @@ export const BoardingPassShot: React.FC<BoardingPassShotProps> = (props) => {
           {/* 右侧条码存根 */}
           <div
             style={{
-              background: '#F4F5F8',
+              background: `color-mix(in srgb, ${tokens.paperInk} 4%, ${tokens.paperBg})`,
               padding: '42px 34px',
               display: 'flex',
               flexDirection: 'column',
@@ -130,7 +130,7 @@ export const BoardingPassShot: React.FC<BoardingPassShotProps> = (props) => {
             <svg aria-hidden="true" viewBox="0 0 240 60" width="100%" height="60" style={{ display: 'block' }}>
               {[4, 14, 20, 32, 42, 50, 66, 74, 88, 98, 108, 120, 134, 144, 156, 170, 180, 194, 206, 218, 228].map(
                 (x, i) => (
-                  <rect key={`bc-${x}`} x={x} y="4" width={i % 3 === 0 ? 6 : 3} height="52" fill="#1D1D1F" />
+                  <rect key={`bc-${x}`} x={x} y="4" width={i % 3 === 0 ? 6 : 3} height="52" fill={tokens.paperInk} />
                 ),
               )}
             </svg>

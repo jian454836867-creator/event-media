@@ -109,7 +109,7 @@ export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
   };
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="CognitionFlipShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={160}>
         <div
           style={{
@@ -133,9 +133,9 @@ export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
             <div
               style={{
                 ...faceBase,
-                background: '#1C1D22',
-                border: '2px solid rgba(255,255,255,0.18)',
-                boxShadow: '0 24px 64px rgba(0,0,0,0.52)',
+                background: tokens.darkPanelAltBg,
+                border: `2px solid ${tokens.darkPanelBorder}`,
+                boxShadow: tokens.shadowLg,
               }}
             >
               <div
@@ -143,8 +143,8 @@ export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
                   alignSelf: 'flex-start',
                   padding: '8px 22px',
                   borderRadius: 999,
-                  background: 'rgba(255,255,255,0.10)',
-                  color: '#D4D4D8',
+                  background: `color-mix(in srgb, ${tokens.darkPanelText} 10%, transparent)`,
+                  color: tokens.darkPanelMuted,
                   fontSize: 30,
                   fontWeight: 800,
                   letterSpacing: '0.06em',
@@ -157,7 +157,7 @@ export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
                   fontSize: 56,
                   fontWeight: 900,
                   lineHeight: 1.32,
-                  color: '#E4E4E7',
+                  color: tokens.darkPanelText,
                 }}
               >
                 {front.statement}
@@ -170,7 +170,7 @@ export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
                 ...faceBase,
                 background: tokens.preferLightSurface ? tokens.paperBg : tokens.surfaceAltBg,
                 border: `3px solid ${tokens.accent}`,
-                boxShadow: '0 28px 72px rgba(0,0,0,0.56)',
+                boxShadow: tokens.shadowLg,
                 transform: 'rotateY(180deg)',
               }}
             >

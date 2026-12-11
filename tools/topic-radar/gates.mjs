@@ -13,11 +13,12 @@
  *   锁 1：六大叙事模型连续两期防重锁
  *   锁 2：URL / DOI / arXiv ID 精确去重 + 中文 Bigram Jaccard > 0.35 语义去重锁
  */
-import { extractArxivId, extractDoi, extractExactNumbersFromText } from '../paper-research/research.mjs';
+import { extractExactNumbersFromText } from '../paper-research/research.mjs';
+import { normalizeCanonicalUrl } from '../shared/canonical-url.mjs';
 import { checkOpeningBlacklist, OPENING_BLACKLIST_PATTERNS } from '../shared/investigation-rules.mjs';
 import { getRecommendedCards, NARRATIVE_MODELS, PLATFORM_SPECS } from './tracks.mjs';
 
-export { OPENING_BLACKLIST_PATTERNS };
+export { normalizeCanonicalUrl, OPENING_BLACKLIST_PATTERNS };
 
 export const EMOTIONAL_FILLER_WORDS = [
   '令人发指',
@@ -349,52 +350,6 @@ export function chineseBigramJaccard(a, b) {
   }
   const union = setA.size + setB.size - inter;
   return union === 0 ? 0 : inter / union;
-}
-
-const TRACKING_QUERY_PARAMS = new Set([
-  'fbclid',
-  'gclid',
-  'yclid',
-  'dclid',
-  'msclkid',
-  'mc_cid',
-  'mc_eid',
-  'spm',
-  'from',
-  'isappinstalled',
-  'ref',
-  'ref_src',
-  'ref_url',
-  'share_token',
-  'vd_source',
-  'buvid',
-  'si',
-  'igshid',
-  'nsukey',
-  'scene',
-]);
-
-export function normalizeCanonicalUrl(url) {
-  const s = String(url || '').trim();
-  if (!s) return '';
-  const doi = extractDoi(s);
-  if (doi) return `doi:${doi.toLowerCase()}`;
-  const arxiv = extractArxivId(s);
-  if (arxiv) return `arxiv:${arxiv.toLowerCase().replace(/v\d+$/, '')}`;
-  try {
-    const u = new URL(s);
-    const kept = [];
-    for (const [k, v] of u.searchParams.entries()) {
-      const kl = k.toLowerCase();
-      if (kl.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(kl)) continue;
-      kept.push([kl, v]);
-    }
-    kept.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-    const qs = kept.length > 0 ? `?${kept.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
-    return `${u.hostname.replace(/^www\./, '').toLowerCase()}${u.pathname.replace(/\/+$/, '')}${qs}`;
-  } catch {
-    return s.toLowerCase();
-  }
 }
 
 /** 锁 2：URL / DOI / arXiv ID 精确去重 + 中文 Bigram Jaccard > 0.35 语义去重锁 */

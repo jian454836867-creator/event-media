@@ -35,7 +35,7 @@ export const GlitchTitleShot: React.FC<GlitchTitleShotProps> = (props) => {
   const shiftX = Math.sin(frame * 2.9) * 10 * decay;
 
   return (
-    <ArchetypeStage {...props} hideHeader>
+    <ArchetypeStage {...props} component="GlitchTitleShot" contractProps={props} hideHeader>
       <ShotFrame shotId={shotId} layout="single" top={140} bottom={180} padX={110}>
         <div
           style={{
@@ -54,7 +54,7 @@ export const GlitchTitleShot: React.FC<GlitchTitleShotProps> = (props) => {
             style={{
               padding: '8px 22px',
               borderRadius: 8,
-              background: 'rgba(255, 59, 48, 0.16)',
+              background: tokens.dangerSoft,
               border: `1.5px solid ${tokens.danger}`,
               color: tokens.danger,
               fontSize: 28,
@@ -77,7 +77,7 @@ export const GlitchTitleShot: React.FC<GlitchTitleShotProps> = (props) => {
                     fontSize: 132,
                     fontWeight: 900,
                     lineHeight: 1.12,
-                    color: '#00F0FF',
+                    color: tokens.glitchCyan,
                     opacity: 0.72 * decay,
                     transform: `translateX(${(-shiftX).toFixed(2)}px)`,
                   }}
@@ -92,7 +92,7 @@ export const GlitchTitleShot: React.FC<GlitchTitleShotProps> = (props) => {
                     fontSize: 132,
                     fontWeight: 900,
                     lineHeight: 1.12,
-                    color: '#FF2D78',
+                    color: tokens.glitchRed,
                     opacity: 0.72 * decay,
                     transform: `translateX(${shiftX.toFixed(2)}px)`,
                   }}
@@ -107,7 +107,7 @@ export const GlitchTitleShot: React.FC<GlitchTitleShotProps> = (props) => {
                 fontSize: 132,
                 fontWeight: 900,
                 lineHeight: 1.12,
-                color: '#FFFFFF',
+                color: tokens.textPrimary,
                 letterSpacing: '-0.02em',
               }}
             >

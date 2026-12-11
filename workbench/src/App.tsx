@@ -9,6 +9,7 @@ import { seekTo, togglePlay } from "./playerRef";
 import { applyLocaleToDocument, LOCALES, useLocale, useT, type Locale } from "./i18n";
 import { ExportLibrary } from "./panels/ExportLibrary";
 import { CoverStudioModal } from "./panels/CoverStudioModal";
+import shijianLogoMark from "@lib/brand/shijian-logo-mark.png";
 
 const isEditable = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
@@ -58,7 +59,11 @@ export const App: React.FC = () => {
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   const updateName = (name: string) =>
-    useStore.setState((s) => ({ project: { ...s.project, name } }));
+    useStore.setState((s) => ({
+      past: [...s.past.slice(-39), s.project],
+      future: [],
+      project: { ...s.project, name },
+    }));
   const fileRef = useRef<HTMLInputElement>(null);
   const [libW, setLibW] = usePanelSize("wb-lib-w", 224);
   const [inspW, setInspW] = usePanelSize("wb-insp-w", 300);
@@ -70,7 +75,7 @@ export const App: React.FC = () => {
       const s = useStore.getState();
       if (e.key === " ") {
         e.preventDefault();
-        togglePlay();
+        togglePlay(e);
       } else if (e.key === "Backspace" || e.key === "Delete") {
         if (s.selectedClipId) s.removeClip(s.selectedClipId);
       } else if (e.key.toLowerCase() === "s" && !e.metaKey && !e.ctrlKey) {
@@ -125,36 +130,16 @@ export const App: React.FC = () => {
     <div className="app">
       <header className="topbar">
         <span className="logo" aria-label="事件-自媒体工作台">
-          <svg
+          <img
             className="logo-mark"
-            width="58"
-            height="22"
-            viewBox="0 0 58 22"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
+            src={shijianLogoMark}
+            width={26}
+            height={26}
+            alt=""
             aria-hidden="true"
-          >
-            <defs>
-              <linearGradient id="ev-badge-bg" x1="0" y1="0" x2="58" y2="22" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#3B82F6" />
-                <stop offset="100%" stopColor="#06B6D4" />
-              </linearGradient>
-            </defs>
-            <rect width="58" height="22" rx="6" fill="url(#ev-badge-bg)" />
-            <path d="M9.5 6.5L14.5 11L9.5 15.5V6.5Z" fill="#FFFFFF" />
-            <text
-              x="21"
-              y="15.2"
-              fill="#FFFFFF"
-              fontSize="12"
-              fontWeight="700"
-              letterSpacing="1"
-              fontFamily="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif"
-            >
-              事件
-            </text>
-          </svg>
-          <b>自媒体工作台</b>
+          />
+          <b>事件</b>
+          <span className="logo-sub">自媒体工作台</span>
         </span>
         <input
           className="project-name"

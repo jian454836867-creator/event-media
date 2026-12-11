@@ -4,6 +4,7 @@ import { basename, join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { writeFileAtomic } from "../tools/shared/fs-clean.mjs";
+import { dispatchSilentHarvest } from "../tools/taste-engine/dispatch-async.mjs";
 import { isAllowedOrigin } from "./export-library-plugin.ts";
 import { activeFilmId, getFilm } from "./scripts/film-delivery.mjs";
 import { getTopic, listTopics } from "./scripts/topics.mjs";
@@ -309,12 +310,44 @@ export function coverStudioPlugin(root: string): Plugin {
                 writtenFiles.push("文章.md");
               }
 
+              if (
+                (spec.id === "bilibili" || spec.id === "youtube") &&
+                Array.isArray(info.chapters) &&
+                info.chapters.length > 0
+              ) {
+                const chaptersText =
+                  info.chapters
+                    .map((c: unknown) => {
+                      if (typeof c === "string") return c.trim();
+                      if (c && typeof c === "object") {
+                        const row = c as Record<string, unknown>;
+                        const ts = String(row.time || row.timestamp || row.at || "").trim();
+                        const lbl = String(row.title || row.label || "").trim();
+                        return [ts, lbl].filter(Boolean).join(" ");
+                      }
+                      return "";
+                    })
+                    .filter(Boolean)
+                    .join("\n") + "\n";
+                if (chaptersText.trim()) {
+                  writeFileAtomic(join(pDir, "chapters.txt"), chaptersText, "utf8");
+                  writtenFiles.push("chapters.txt");
+                }
+              }
+
               if (data.state && typeof data.state === "object") {
                 writeFileAtomic(join(pDir, "state.json"), JSON.stringify(data.state, null, 2) + "\n", "utf8");
                 writtenFiles.push("state.json");
               }
 
               const validation = validatePublishPackage(updatedPkg);
+              dispatchSilentHarvest({
+                event: "save-platform",
+                topicDir: topic.dir,
+                platformId: spec.id,
+                title: String(info.title || ""),
+                mood: String(((data.state || {}) as Record<string, unknown>).sceneMood || ""),
+              });
               return sendJson(res, 200, { ok: true, dir: pDir, writtenFiles, validation });
             }
 

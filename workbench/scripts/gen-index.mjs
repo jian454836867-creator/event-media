@@ -180,7 +180,7 @@ writeIfChanged(
   join(wb, "src/cards/demo-index.ts"),
   banner +
     'import type React from "react";\n' +
-    'import { lazyDemoComponent } from "./lazyCard";\n' +
+    (demos.length > 0 ? 'import { lazyDemoComponent } from "./lazyCard";\n' : '') +
     (fallbackDurImports ? fallbackDurImports + "\n" : "") +
     `\nexport type DemoModule = {
   stem: string;
@@ -204,7 +204,7 @@ const legacyDir = join(demosDir, "_legacy");
 const legacy = JSON.parse(readFileSync(join(legacyDir, "manifest.json"), "utf8")).cards;
 const legacyStems = new Set();
 for (const card of legacy) {
-  if (!/^\w+$/.test(card.stem) || !/^[a-z0-9-]+\/[a-z0-9-]+\/\w+$/.test(card.path)
+  if (!/^\w+$/.test(card.stem) || !/^(?:v2\/)?[a-z0-9-]+\/[a-z0-9-]+\/\w+$/.test(card.path)
       || !Number.isInteger(card.duration) || card.duration < 2 || legacyStems.has(card.stem))
     throw new Error(`invalid legacy demo definition: ${card.stem}`);
   const src = readFileSync(join(legacyDir, `${card.path}.tsx`), "utf8");

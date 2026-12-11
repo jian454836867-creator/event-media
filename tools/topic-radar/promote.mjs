@@ -17,6 +17,7 @@ import {
   renderSourceLedgerMarkdown,
 } from '../paper-research/research.mjs';
 import { createTopic, readJson, writeJson } from '../../workbench/scripts/topics.mjs';
+import { dispatchSilentHarvest } from '../taste-engine/dispatch-async.mjs';
 import { enforcePlatformTitleLimits } from './gates.mjs';
 import {
   DEFAULT_STATE_FILE,
@@ -210,14 +211,39 @@ export function promoteCandidate({
   const lockedAt = now.toISOString();
   const factClaims = Array.isArray(target.factClaims) ? target.factClaims : [];
   const academicBackbone = Array.isArray(target.academicBackbone) ? target.academicBackbone : [];
+  const capturedAt = now.toISOString().slice(0, 10);
+  const inferPublisherFromUrl = (rawUrl) => {
+    try {
+      const host = new URL(String(rawUrl || '')).hostname.replace(/^www\./i, '');
+      return host || '公开一手来源';
+    } catch {
+      return '公开一手来源';
+    }
+  };
+  const extractDateFromClaim = (text) => {
+    const s = String(text || '');
+    const iso = s.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+    if (iso) return iso[1];
+    const cn = s.match(/(20\d{2})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?/);
+    if (cn) {
+      const m = String(cn[2]).padStart(2, '0');
+      const d = cn[3] ? `-${String(cn[3]).padStart(2, '0')}` : '';
+      return `${cn[1]}-${m}${d}`;
+    }
+    const yr = s.match(/\b(20\d{2})\b/);
+    return yr ? yr[1] : '';
+  };
+
   const hotTriggerItem =
     target?.hotTrigger?.url && /^https?:\/\//i.test(String(target.hotTrigger.url).trim())
       ? [
           {
             title: String(target.hotTrigger.title || selectedTitle).slice(0, 90),
-            publisher: target.hotTrigger.source || '72h 热点原报道',
-            date: target.hotTrigger.publishedAt || now.toISOString().slice(0, 10),
-            year: String(now.getFullYear()),
+            publisher: target.hotTrigger.source || inferPublisherFromUrl(target.hotTrigger.url),
+            epistemicGrade: 'media_test',
+            date: String(target.hotTrigger.publishedAt || '').trim(),
+            capturedAt,
+            year: extractDateFromClaim(target.hotTrigger.publishedAt || target.hotTrigger.title) || String(now.getFullYear()),
             url: String(target.hotTrigger.url).trim(),
             track: 'context',
             quote: String(target.hotTrigger.summary || target.hotTrigger.title || ''),
@@ -230,25 +256,34 @@ export function promoteCandidate({
   const dossierInputs = [
     ...factClaims
       .filter((f) => Boolean(String(f?.sourceUrl || target.sourceUrl || '').trim()))
-      .map((f, idx) => ({
-        title: `${f.factId || `F${idx + 1}`} · ${String(f.claim || '').slice(0, 80)}`,
-        publisher: f.epistemicGrade || 'primary_doc',
-        date: now.toISOString().slice(0, 10),
-        year: String(now.getFullYear()),
-        url: String(f.sourceUrl || target.sourceUrl || '').trim(),
-        track: f.epistemicGrade === 'primary_doc' ? 'academic' : 'context',
-        quote: String(f.claim || ''),
-        locked: true,
-        origin: 'radar_verified',
-        lockedAt,
-      })),
+      .map((f, idx) => {
+        const srcUrl = String(f.sourceUrl || target.sourceUrl || '').trim();
+        const realDate = String(f.date || f.publishedAt || '').trim() || extractDateFromClaim(f.claim) || String(target?.hotTrigger?.publishedAt || '').trim();
+        return {
+          title: `${f.factId || `F${idx + 1}`} · ${String(f.claim || '').slice(0, 80)}`,
+          publisher: String(f.publisher || f.source || '').trim() || inferPublisherFromUrl(srcUrl),
+          epistemicGrade: f.epistemicGrade || 'primary_doc',
+          date: realDate,
+          capturedAt,
+          year: realDate.slice(0, 4) || String(now.getFullYear()),
+          url: srcUrl,
+          track: f.epistemicGrade === 'primary_doc' ? 'academic' : 'context',
+          quote: String(f.claim || ''),
+          ...(f.perUnitAccount ? { perUnitAccount: String(f.perUnitAccount).trim() } : {}),
+          locked: true,
+          origin: 'radar_verified',
+          lockedAt,
+        };
+      }),
     ...academicBackbone
       .filter((a) => Boolean(String(a?.url || '').trim()))
       .map((a) => ({
         title: a.title || '学术实证文献',
-        publisher: a.publisher || 'Academic',
-        date: a.year || '',
-        year: a.year || '',
+        publisher: a.publisher || inferPublisherFromUrl(a.url),
+        epistemicGrade: 'primary_doc',
+        date: String(a.date || a.year || '').trim(),
+        capturedAt,
+        year: String(a.year || '').trim(),
         cited_by_count: a.citedBy ?? null,
         url: String(a.url || '').trim(),
         track: 'academic',
@@ -342,6 +377,7 @@ export function promoteCandidate({
       ledgerFile: requiresBrandDisclaimer ? '文案/compliance-ledger.md' : null,
       lastRecheckAt: now.toISOString(),
     },
+    productionDate: capturedAt,
     createdAt: now.toISOString(),
   };
 
@@ -380,7 +416,6 @@ export function promoteCandidate({
       brief.uniqueThesis ? `核心观点：${brief.uniqueThesis}` : '',
       ...factClaims.map((f, i) => `证据 F0${i + 1}：${f.claim}${f.sourceUrl ? `（来源：${f.sourceUrl}）` : ''}`),
       ...tierScriptBeats.map((b) => `${b.act}：${b.writablePoint}`),
-      `证据边界说明：${brief.missingEvidenceNote}`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -445,6 +480,14 @@ export function promoteCandidate({
     });
     return latest;
   }, stateFile);
+
+  // 7. 终态落槌：0ms 非阻塞触发后台静默进化传感器 D（异常全吞，绝不阻断立项）
+  dispatchSilentHarvest({
+    event: 'promote',
+    topicDir: topic.dir,
+    trackId: extendedMeta.trackId,
+    narrativeType: extendedMeta.narrativeType,
+  });
 
   return {
     ok: true,

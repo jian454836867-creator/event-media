@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { accessSync, closeSync, constants, existsSync, openSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isExecutableFile } from '../shared/media-bin.mjs';
 import { BRIDGE_FILE, findAgyBin } from './sync-bridge.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,18 +26,6 @@ export function buildAgyCliArgs({ conversationId = '', prompt = '', projectId = 
   if (conversationId) args.push('--resume', conversationId);
   args.push('--print', prompt);
   return args;
-}
-
-function isExecutableFile(p) {
-  if (!p) return false;
-  try {
-    const st = statSync(p);
-    if (!st.isFile()) return false;
-    accessSync(p, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function resolveExecutableAgyBin(explicitBin, env = process.env) {
@@ -218,41 +207,4 @@ export async function renameAgentConversation(
   } catch {
     return { ok: false, conversationId };
   }
-}
-
-/** 在同一个唯一会话里通过 agy --resume 全自动继续执行立项后的全流程制作 */
-export function resumeAgentConversation({ conversationId, prompt, bridgeFile = BRIDGE_FILE }) {
-  if (!conversationId) {
-    return { ok: false, reason: '缺少 conversationId，无法续接同一会话' };
-  }
-  const bridge = readAgyBridge(bridgeFile);
-  if (!bridge.hasAgyCli) {
-    return { ok: false, reason: '未找到本机 agy CLI' };
-  }
-
-  const args = buildAgyCliArgs({
-    conversationId,
-    prompt,
-    projectId: bridge.projectId,
-  });
-  const logFd = openSync(RESUME_LOG_FILE, 'a');
-  try {
-    const child = spawn(bridge.agyBin, args, {
-      cwd: REPO_ROOT,
-      stdio: ['ignore', logFd, logFd],
-      detached: true,
-    });
-    child.on('error', () => {
-      // 吞掉异步 spawn 错误，防止未捕获异常打崩 Vite 主进程
-    });
-    child.unref();
-  } finally {
-    try { closeSync(logFd); } catch { /* ignore */ }
-  }
-
-  return {
-    ok: true,
-    conversationId,
-    via: 'agy-resume',
-  };
 }

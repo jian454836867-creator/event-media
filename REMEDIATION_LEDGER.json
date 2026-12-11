@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "plan": "/Users/mr-jian/.gemini/antigravity/brain/99b59aa2-e7e2-45b8-951e-55987ccf49ae/111-revised.md",
+  "updated_at": "2026-12-11T01:30:00Z",
+  "decisions": {
+    "D1": "A - 守住母分镜 10s 下限，短段 56-75 净字（10-13s）",
+    "D2": "B - 独立字段 fact_exempt (hook|bookend|beat)，role 仅管配音语气",
+    "D3": "B - 新增 spoken_text_hash，只锁 segments[].{id,display_text,tts_text}，Python 调 Node 取值",
+    "D4": "A - LS10 使用静态词表 + 后缀正则",
+    "D5": "A + 历史集白名单 - 缺版本号只对 legacy_v1_topic_ids 白名单内的单集降级，其余一律阻断 (R15)",
+    "D6": "A - 历史集不回填删词差分，删词共识从 014 起积累",
+    "D7": "A - 013EV 发音矛盾记录不重签，记为已知问题"
+  },
+  "phases": {
+    "phase0": {
+      "status": "done",
+      "items": [
+        "script-lint-rules.json SSOT 扩展",
+        "pronunciation-denylist.json 新建",
+        "script.json v2 validateScript / extract_segments_from_script 同步",
+        "workbench/scripts/test-legacy.mjs 媒体后缀桩修复"
+      ]
+    },
+    "phase1": {
+      "status": "done",
+      "items": [
+        "pronunciation-guard.mjs 两层词典与黑名单",
+        "hotwords.mjs 快照前移与 spoken-hash 子命令",
+        "harvest-episode.mjs extractSegmentTexts 与删词差分修复",
+        "清洗 master_pronunciation.json 与 .creator-profile/tts-user-lexicon.json",
+        "bootstrap-history.mjs --force"
+      ]
+    },
+    "phase2": {
+      "status": "done",
+      "items": [
+        "Node & Python 双端实现 LS08-LS12",
+        "validateVernacularLedger 与 provenance-kernel/archive-gate 联动",
+        "盲听签章锁（tts_doubao_engine.py + pre-deliver-qa.mjs）",
+        "共享测试向量 tools/shared/tests/fixtures/listenability-vectors.json"
+      ]
+    },
+    "phase3": {
+      "status": "done",
+      "items": [
+        "agent-prompts.mjs 注入 compileEvolutionContext()",
+        "文档同步（AGENTS.md / SKILL.md / references/* + script-ear-check.md）",
+        "013EV 原稿只读回归 + tests/fixtures/013EV-revised.script.json"
+      ]
+    }
+  }
+}

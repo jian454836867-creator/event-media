@@ -1,5 +1,6 @@
 import React from 'react';
-import { Easing, interpolate, useCurrentFrame } from 'remotion';
+import { Easing, Img, interpolate, useCurrentFrame } from 'remotion';
+import shijianLogoMark from '../brand/shijian-logo-mark.png';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
@@ -10,8 +11,6 @@ export interface DynamicIslandShotProps extends BaseArchetypeProps {
   readonly islandTitle: string;
   /** 副标说明（如 "用硬核证据拆解每一个大事件"） */
   readonly islandSubtitle: string;
-  /** 左侧圆标字（默认 "事"） */
-  readonly emblemChar?: string;
 }
 
 const CLAMP_OUT = {
@@ -22,10 +21,10 @@ const CLAMP_OUT = {
 
 /**
  * 受控叙事母版 40：灵动岛品牌名片条（DynamicIslandShot）
- * 复刻 motionlib/island.js：胶囊弹性展开 + 右侧动态声波条（全量去原作者化）
+ * 复刻 motionlib/island.js：胶囊弹性展开 + 左侧「事件」品牌徽标 + 右侧动态声波条
  */
 export const DynamicIslandShot: React.FC<DynamicIslandShotProps> = (props) => {
-  const { shotId, theme, islandTitle, islandSubtitle, emblemChar = '事' } = props;
+  const { shotId, theme, islandTitle, islandSubtitle } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
 
@@ -33,16 +32,16 @@ export const DynamicIslandShot: React.FC<DynamicIslandShotProps> = (props) => {
   const barHeights = [26, 48, 36, 54, 30];
 
   return (
-    <ArchetypeStage {...props} hideHeader>
+    <ArchetypeStage {...props} component="DynamicIslandShot" contractProps={props} hideHeader>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={110}>
         <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div
             style={{
               width: `${interpolate(p, [0, 1], [38, 76]).toFixed(1)}%`,
               borderRadius: 999,
-              background: '#111216',
+              background: tokens.darkPanelBg,
               border: `3px solid ${tokens.accent}`,
-              boxShadow: '0 28px 72px rgba(0,0,0,0.62)',
+              boxShadow: tokens.shadowLg,
               padding: '28px 42px',
               display: 'flex',
               alignItems: 'center',
@@ -54,27 +53,35 @@ export const DynamicIslandShot: React.FC<DynamicIslandShotProps> = (props) => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 24, minWidth: 0 }}>
               <div
+                aria-hidden="true"
                 style={{
-                  width: 80,
-                  height: 80,
+                  width: 82,
+                  height: 82,
                   borderRadius: '50%',
-                  background: tokens.accent,
-                  color: tokens.accentInk,
+                  background: tokens.darkPanelAltBg,
+                  border: `1.5px solid ${tokens.darkPanelBorder}`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 40,
-                  fontWeight: 900,
+                  padding: 12,
                   flexShrink: 0,
                 }}
               >
-                {emblemChar}
+                <Img
+                  src={shijianLogoMark}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    display: 'block',
+                  }}
+                />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 42, fontWeight: 900, color: '#FFFFFF', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 42, fontWeight: 900, color: tokens.darkPanelText, whiteSpace: 'nowrap' }}>
                   {islandTitle}
                 </div>
-                <div style={{ fontSize: 28, fontWeight: 600, color: '#A1A1A6', marginTop: 4, whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 28, fontWeight: 600, color: tokens.darkPanelMuted, marginTop: 4, whiteSpace: 'nowrap' }}>
                   {islandSubtitle}
                 </div>
               </div>

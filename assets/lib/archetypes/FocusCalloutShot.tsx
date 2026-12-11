@@ -50,7 +50,7 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
   const cardP = interpolate(frame, [cardStart, cardStart + 14], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="FocusCalloutShot" contractProps={props}>
       <ShotFrame
         shotId={shotId}
         layout="split-2col"
@@ -66,7 +66,7 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
             borderRadius: 20,
             background: tokens.paperBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
+            boxShadow: tokens.shadowLg,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
@@ -88,9 +88,9 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
             }}
           >
             <div aria-hidden="true" style={{ display: 'flex', gap: 10 }}>
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#FF5F56' }} />
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#FFBD2E' }} />
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#27C93F' }} />
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: tokens.dotRed }} />
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: tokens.dotYellow }} />
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: tokens.dotGreen }} />
             </div>
             <div
               style={{
@@ -109,7 +109,7 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
           </div>
 
           {/* 窗口主体 + 黄框标注 */}
-          <div style={{ position: 'relative', flex: 1, minHeight: 0, background: '#F3F4F6', overflow: 'hidden' }}>
+          <div style={{ position: 'relative', flex: 1, minHeight: 0, background: tokens.surfaceAltBg, overflow: 'hidden' }}>
             {imageSrc ? (
               <Img
                 src={resolveAssetSrc(imageSrc)}
@@ -126,12 +126,12 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
                   gap: 20,
                 }}
               >
-                <div style={{ height: 34, width: '48%', borderRadius: 8, background: '#D1D5DB' }} />
-                <div style={{ height: 22, width: '90%', borderRadius: 6, background: '#E5E7EB' }} />
-                <div style={{ height: 22, width: '82%', borderRadius: 6, background: '#E5E7EB' }} />
-                <div style={{ height: 130, width: '100%', borderRadius: 12, background: '#FFFFFF', border: '1px solid #E5E7EB' }} />
-                <div style={{ height: 22, width: '74%', borderRadius: 6, background: '#E5E7EB' }} />
-                <div style={{ height: 22, width: '66%', borderRadius: 6, background: '#E5E7EB' }} />
+                <div style={{ height: 34, width: '48%', borderRadius: 8, background: tokens.skeletonLine }} />
+                <div style={{ height: 22, width: '90%', borderRadius: 6, background: tokens.skeletonSoft }} />
+                <div style={{ height: 22, width: '82%', borderRadius: 6, background: tokens.skeletonSoft }} />
+                <div style={{ height: 130, width: '100%', borderRadius: 12, background: tokens.paperBg, border: `1px solid ${tokens.skeletonSoft}` }} />
+                <div style={{ height: 22, width: '74%', borderRadius: 6, background: tokens.skeletonSoft }} />
+                <div style={{ height: 22, width: '66%', borderRadius: 6, background: tokens.skeletonSoft }} />
               </div>
             )}
 
@@ -146,7 +146,7 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
                   height: `${focusBox.hPct}%`,
                   border: `5px solid ${tokens.accent}`,
                   borderRadius: 10,
-                  boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.36)',
+                  boxShadow: `0 0 0 9999px ${tokens.scrimSoft}`,
                   opacity: boxP,
                   pointerEvents: 'none',
                 }}
@@ -166,9 +166,9 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
           <div
             style={{
               borderRadius: 22,
-              background: '#1E1E22',
+              background: tokens.darkPanelAltBg,
               border: `2px solid ${tokens.accent}`,
-              boxShadow: '0 24px 60px rgba(0,0,0,0.48)',
+              boxShadow: tokens.shadowLg,
               padding: '38px 36px',
               display: 'flex',
               flexDirection: 'column',
@@ -196,10 +196,10 @@ export const FocusCalloutShot: React.FC<FocusCalloutShotProps> = (props) => {
                 {callout.iconText}
               </div>
             )}
-            <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1.28, color: '#F5F5F7' }}>
+            <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1.28, color: tokens.darkPanelText }}>
               {callout.title}
             </div>
-            <div style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.45, color: '#A1A1A6' }}>
+            <div style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.45, color: tokens.darkPanelMuted }}>
               {callout.detail}
             </div>
           </div>

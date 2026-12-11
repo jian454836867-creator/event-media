@@ -3,6 +3,8 @@
  * 零外部依赖，8 平台口径与 workbench/scripts/cover-package.mjs 100% 对齐。
  */
 
+import { normalizeCanonicalUrl } from '../shared/canonical-url.mjs';
+
 export const PLATFORM_SPECS = [
   {
     id: 'xiaohongshu',
@@ -78,9 +80,9 @@ export const NARRATIVE_MODELS = {
     label: '账目型',
     skeleton: '从一张小票/账单出发拆解钱的去向与结构失衡',
     cards: [
-      'demo:ProductCardProgressiveAssemble',
-      'demo:ValueStaggerGradient',
-      'demo:AxisRescaleShockV2',
+      'arch-bar-compare',
+      'arch-tally-number',
+      'arch-axis-rescale',
     ],
   },
   cost: {
@@ -88,9 +90,9 @@ export const NARRATIVE_MODELS = {
     label: '代价型',
     skeleton: '追问后果由谁承担、影响多少人、持续多久（不折算成钱）',
     cards: [
-      'demo:UnitDotSwarmRegroupV2',
-      'demo:OscilloscopeStreamV2',
-      'demo:PullBackIsolation',
+      'arch-unit-dots',
+      'arch-live-signal',
+      'arch-pull-back-reveal',
     ],
   },
   rule: {
@@ -98,9 +100,9 @@ export const NARRATIVE_MODELS = {
     label: '规则型',
     skeleton: '纸面条文怎么写 vs 现实执行怎么变形',
     cards: [
-      'demo:DocParkLeftPillDeal',
-      'demo:ScanlineAnnotateFocus',
-      'demo:ChangelogScrollBrake',
+      'arch-doc-pills',
+      'arch-freeze-annotate',
+      'arch-scroll-lock',
     ],
   },
   process: {
@@ -108,9 +110,9 @@ export const NARRATIVE_MODELS = {
     label: '过程型',
     skeleton: '一件事按时间节点怎么一步步演变与转折',
     cards: [
-      'demo:TimelineTravel',
-      'demo:DiagramCascadeBuild',
-      'demo:LineCarryTransition',
+      'arch-timeline-travel',
+      'arch-cascade-tree',
+      'arch-line-carry-bridge',
     ],
   },
   contrast: {
@@ -118,9 +120,9 @@ export const NARRATIVE_MODELS = {
     label: '对照型',
     skeleton: '同样条件下样本 A 为什么成、样本 B 为什么败',
     cards: [
-      'demo:TextColumnConverge',
-      'demo:VersusSlam',
-      'demo:TextColumnConverge',
+      'arch-versus-slam',
+      'arch-split-panels',
+      'arch-matrix-grid',
     ],
   },
   identity: {
@@ -128,9 +130,9 @@ export const NARRATIVE_MODELS = {
     label: '身份型',
     skeleton: '从实物/证书/配料表出发核验白牌、代工或真实成分',
     cards: [
-      'demo:ScanBracketSweep',
-      'demo:ReticleLockOn',
-      'demo:ExplodedView',
+      'arch-scan-lock',
+      'arch-loupe-zoom',
+      'arch-iso-layers',
     ],
   },
 };
@@ -409,11 +411,10 @@ const TIER_ORDER = ['T1', 'T2', 'T3', 'T4'];
 function countUniqueVerifiedSources(cand) {
   const seen = new Set();
   const addUrl = (u) => {
-    const clean = String(u || '')
-      .trim()
-      .toLowerCase()
-      .replace(/\/+$/, '');
-    if (clean && /^https?:\/\//i.test(clean)) seen.add(clean);
+    const raw = String(u || '').trim();
+    if (!raw || !/^https?:\/\//i.test(raw)) return;
+    const canon = normalizeCanonicalUrl(raw);
+    if (canon) seen.add(canon);
   };
   let anchorCount = 0;
   const factClaims = Array.isArray(cand?.factClaims) ? cand.factClaims : [];
@@ -599,8 +600,8 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2', options = {}) {
     const compact = Boolean(options.compact);
     const closingPoint =
       closingMode === 'consumer_yardstick'
-        ? `给普通人一把可直接拿去核验的 1–2 个硬指标标尺，落脚到独有观点（不硬凑 3 条营销号口诀）。`
-        : `给出未来 6–18 个月可追踪的 1–2 个硬核验证锚点与主理人冷思考，不硬凑口诀清单。`;
+        ? `给普通人 1 条在柜台前就能直接照做的取舍铁律（买 A 不买 B，因为 C），不带英文缩写和行业术语，不让观众去“查口碑”“看账单”。`
+        : `给出未来 6–18 个月可追踪的 1 个硬核验证锚点与主理人冷思考，不硬凑口诀清单。`;
     const closingVisual =
       closingMode === 'consumer_yardstick'
         ? `硬指标检验标尺卡（纯阅读 ≥4s）+ 减法字标定版`
@@ -656,7 +657,7 @@ export function buildScriptBeatsForTier(cand, tierId = 'T2', options = {}) {
       },
       {
         act: '04 卡脖子死结与现实代价（145–200s）',
-        writablePoint: `不和稀泥找补：直指这项技术/模式真正卡脖子的物理、成本或商业死结，以及谁在为此买单（${cand?.missingEvidenceNote ? `待补边界：${cand.missingEvidenceNote}` : '证据口径内嵌事实'}）。`,
+        writablePoint: `不和稀泥找补：直指这项技术/模式真正卡脖子的物理、成本或商业死结，以及谁在为此买单（风控备注留在合规台账，绝不硬塞免责台词）。`,
         visualPlan: `现实代价对照卡 + 实拍过桥证据`,
         recommendedSubShotRoles: ['evidence_video', 'bridge_data'],
       },

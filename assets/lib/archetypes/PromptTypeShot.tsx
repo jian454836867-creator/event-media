@@ -41,7 +41,7 @@ export const PromptTypeShot: React.FC<PromptTypeShotProps> = (props) => {
   const sent = frame >= sendFrame;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="PromptTypeShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={130}>
         <div
           style={{
@@ -50,7 +50,7 @@ export const PromptTypeShot: React.FC<PromptTypeShotProps> = (props) => {
             borderRadius: 24,
             background: tokens.paperBg,
             border: `2px solid ${sent ? tokens.accent : tokens.surfaceBorder}`,
-            boxShadow: '0 26px 68px rgba(0,0,0,0.46)',
+            boxShadow: tokens.shadowLg,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
@@ -105,8 +105,8 @@ export const PromptTypeShot: React.FC<PromptTypeShotProps> = (props) => {
               style={{
                 padding: '12px 32px',
                 borderRadius: 14,
-                background: sent ? tokens.accent : '#1D1D1F',
-                color: sent ? tokens.accentInk : '#FFFFFF',
+                background: sent ? tokens.accent : tokens.darkPanelBg,
+                color: sent ? tokens.accentInk : tokens.darkPanelText,
                 fontSize: 28,
                 fontWeight: 900,
               }}

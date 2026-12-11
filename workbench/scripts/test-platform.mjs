@@ -682,3 +682,21 @@ test("exportLibraryPlugin /archive-current returns 409 when archive gate QA repo
   assert.equal(res.status, 409);
   assert.match(String(res.body?.error || ""), /归档被门禁拦截/);
 });
+
+test("deleteSavedFinal removes 定稿.json from archived finals while preserving exported mp4 and topic files", async (t) => {
+  const { deleteSavedFinal, listArchivedFinals } = await import("./render-queue.mjs");
+  const { wb: wbDir, addFilm } = exportHarness(t);
+  const { topic } = addFilm("删除测试选题");
+  const mp4Path = path.join(topic.dir, "成片", "4K_30fps.mp4");
+  fs.mkdirSync(path.dirname(mp4Path), { recursive: true });
+  fs.writeFileSync(mp4Path, "fake-mp4");
+
+  assert.equal(listArchivedFinals(wbDir).length, 1);
+  const removed = deleteSavedFinal(wbDir, topic.id);
+  assert.deepEqual(removed, { topicId: topic.id, deleted: true });
+  assert.equal(listArchivedFinals(wbDir).length, 0);
+  assert.equal(fs.existsSync(path.join(topic.dir, "定稿.json")), false);
+  assert.equal(fs.existsSync(mp4Path), true);
+  assert.equal(fs.existsSync(path.join(topic.dir, "选题.json")), true);
+  assert.equal(deleteSavedFinal(wbDir, topic.id), null);
+});

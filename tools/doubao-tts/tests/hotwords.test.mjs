@@ -26,7 +26,8 @@ function fixture(t) {
     const dir = path.join(root, name);
     mkdirSync(dir);
     write(path.join(dir, 'script.json'), {
-      segments: [{ id: 'S01', display_text: '单于参观 API 中心。', tts_text: '单于参观 API 中心。' }],
+      schema_version: 2,
+      segments: [{ id: 'S01', display_text: '单于参观 API 中心。', tts_text: '单于参观 API 中心。', fact_ids: ['F01'] }],
     });
     return dir;
   }
@@ -115,9 +116,10 @@ test('detects digit-prefixed tech terms (3D/4K) and blocks cross-segment substri
   const dir = mkdtempSync(path.join(os.tmpdir(), 'hotwords-bypass-'));
   try {
     const script = {
+      schema_version: 2,
       segments: [
-        { id: 'S01', display_text: '单于出发。', tts_text: '单于出发。' },
-        { id: 'S02', display_text: '查看名单。', tts_text: '查看名单。' },
+        { id: 'S01', display_text: '单于出发。', tts_text: '单于出发。', fact_ids: ['F01'] },
+        { id: 'S02', display_text: '查看名单。', tts_text: '查看名单。', fact_ids: ['F02'] },
       ],
     };
     writeFileSync(path.join(dir, 'script.json'), JSON.stringify(script));
@@ -145,7 +147,8 @@ test('hotwords scan preserves cleared_terms on script edit, pronunciation-guard 
   write(master, { entries: { 单于: '蝉鱼', Claude: '克劳德' } });
   const dir = episode('03');
   write(path.join(dir, 'script.json'), {
-    segments: [{ id: 'S01', display_text: 'Claude Code 和 API 现场演示。', tts_text: 'Claude Code 和 API 现场演示。' }],
+    schema_version: 2,
+    segments: [{ id: 'S01', display_text: 'Claude Code 和 API 现场演示。', tts_text: 'Claude Code 和 API 现场演示。', fact_ids: ['F01'] }],
   });
   run('scan', dir);
   const pronPath = path.join(dir, 'pronunciation.json');

@@ -1,7 +1,10 @@
 import React from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
+import { ARCHETYPE_THEME_PRESETS } from "@lib/themeTokens";
 import type { CardDef } from "./types";
 import { FONT_STACK, lerp, power2Out, power3Out, power4Out, tw } from "./shared";
+
+const LIGHT_UI = ARCHETYPE_THEME_PRESETS["light-ui"];
 
 // text-basic · 通用文字卡 —— 工作台原生卡：内容/字号/颜色/入场动画全部属性化
 const FPS = 30;
@@ -121,15 +124,15 @@ const TextBasic: React.FC<Props> = ({
 export const textBasicCard: CardDef = {
   id: "text-basic",
   name: "通用文字",
-  category: "工作台",
+  category: "工作台基础",
   trackKind: "overlay",
   durationInFrames: 120,
-  accent: "#0a84ff",
+  accent: LIGHT_UI.info,
   component: TextBasic as React.ComponentType<Record<string, unknown>>,
   schema: [
     { type: "textarea", key: "content", label: "文字内容", default: "Type your text here" },
     { type: "slider", key: "fontSize", label: "字号", default: 64, min: 16, max: 180, step: 1, unit: "px" },
-    { type: "color", key: "color", label: "文字颜色", default: "#1d1d1f" },
+    { type: "color", key: "color", label: "文字颜色", default: LIGHT_UI.paperInk },
     {
       type: "select", key: "fontWeight", label: "字重", default: "700",
       options: [
@@ -161,7 +164,7 @@ export const textBasicCard: CardDef = {
     },
     { type: "slider", key: "delay", label: "入场延迟", default: 0.3, min: 0, max: 3, step: 0.05, unit: "s" },
     { type: "slider", key: "animDur", label: "动画时长", default: 0.4, min: 0.1, max: 2, step: 0.05, unit: "s" },
-    { type: "color", key: "bg", label: "背景色", default: "#ffffff" },
+    { type: "color", key: "bg", label: "背景色", default: LIGHT_UI.paperBg },
     { type: "boolean", key: "transparentBg", label: "透明背景", default: false },
   ],
 };

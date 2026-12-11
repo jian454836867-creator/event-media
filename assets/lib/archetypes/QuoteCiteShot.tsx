@@ -98,7 +98,7 @@ export const QuoteCiteShot: React.FC<QuoteCiteShotProps> = (props) => {
   };
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="QuoteCiteShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={112}>
         <div
           style={{
@@ -107,8 +107,8 @@ export const QuoteCiteShot: React.FC<QuoteCiteShotProps> = (props) => {
             borderRadius: 26,
             background: tokens.paperBg,
             color: tokens.paperInk,
-            border: `2px solid rgba(15,23,42,0.10)`,
-            boxShadow: '0 28px 72px rgba(0,0,0,0.48)',
+            border: `2px solid color-mix(in srgb, ${tokens.paperInk} 10%, transparent)`,
+            boxShadow: tokens.shadowLg,
             padding: '48px 64px 40px',
             display: 'flex',
             flexDirection: 'column',
@@ -154,7 +154,7 @@ export const QuoteCiteShot: React.FC<QuoteCiteShotProps> = (props) => {
               justifyContent: 'space-between',
               gap: 24,
               paddingTop: 22,
-              borderTop: '2px solid rgba(15,23,42,0.08)',
+              borderTop: `2px solid color-mix(in srgb, ${tokens.paperInk} 8%, transparent)`,
               flexShrink: 0,
             }}
           >

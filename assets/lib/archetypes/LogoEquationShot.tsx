@@ -44,7 +44,7 @@ export const LogoEquationShot: React.FC<LogoEquationShotProps> = (props) => {
     borderRadius: 24,
     background: isResult ? tokens.accent : isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
     border: isResult ? `3px solid ${tokens.accent}` : `1.5px solid ${tokens.surfaceBorder}`,
-    boxShadow: isResult ? '0 24px 64px rgba(0,0,0,0.50)' : '0 18px 46px rgba(0,0,0,0.34)',
+    boxShadow: isResult ? tokens.shadowLg : tokens.shadowMd,
     padding: '44px 32px',
     display: 'flex',
     flexDirection: 'column',
@@ -58,7 +58,7 @@ export const LogoEquationShot: React.FC<LogoEquationShotProps> = (props) => {
   });
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="LogoEquationShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 38 }}>
           <div

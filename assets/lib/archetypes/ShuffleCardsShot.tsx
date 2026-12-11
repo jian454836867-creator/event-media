@@ -38,7 +38,7 @@ export const ShuffleCardsShot: React.FC<ShuffleCardsShotProps> = (props) => {
   const oldDim = interpolate(winP, [0, 1], [1, 0.38]);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="ShuffleCardsShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
         <div
           style={{
@@ -66,13 +66,13 @@ export const ShuffleCardsShot: React.FC<ShuffleCardsShotProps> = (props) => {
                 key={`old-${idx}`}
                 style={{
                   borderRadius: 18,
-                  background: '#26272E',
-                  border: '1.5px solid rgba(255,255,255,0.14)',
+                  background: tokens.darkPanelAltBg,
+                  border: `1.5px solid ${tokens.darkPanelBorder}`,
                   padding: '24px 20px',
                   textAlign: 'center',
                   fontSize: 32,
                   fontWeight: 800,
-                  color: '#D4D4D8',
+                  color: tokens.darkPanelText,
                   textDecoration: winP > 0.4 ? 'line-through' : 'none',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
@@ -91,7 +91,7 @@ export const ShuffleCardsShot: React.FC<ShuffleCardsShotProps> = (props) => {
               borderRadius: 26,
               background: tokens.preferLightSurface ? tokens.surfaceBg : tokens.surfaceAltBg,
               border: `4px solid ${tokens.accent}`,
-              boxShadow: '0 28px 72px rgba(0,0,0,0.52)',
+              boxShadow: tokens.shadowLg,
               padding: '42px 52px',
               display: 'flex',
               flexDirection: 'column',

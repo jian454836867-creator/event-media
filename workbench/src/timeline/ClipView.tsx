@@ -4,7 +4,14 @@ import type { ClipData, SubShotRole, TrackData } from "../types";
 import { CARDS } from "../cards/registry";
 import { useStore } from "../store";
 import { cardName, tx } from "../i18n";
-import { canPlaceClip, locksOverlap, snapToLane, trackForTiming } from "../track-policy";
+import {
+  canPlaceClip,
+  locksOverlap,
+  longestOtherTrackEnd,
+  snapToLane,
+  snapTrimDelta,
+  trackForTiming,
+} from "../track-policy";
 
 const SUB_SHOT_ROLE_META: Record<SubShotRole, { label: string; color: string; minSec: number }> = {
   evidence_video: { label: "证据视频", color: "#10b981", minSec: 3.5 },
@@ -14,6 +21,7 @@ const SUB_SHOT_ROLE_META: Record<SubShotRole, { label: string; color: string; mi
 };
 
 const SNAP_PX = 6;
+const TRIM_SNAP_PX = 8;
 
 /** 吸附候选：其他 clip 的首尾 + 播放头（帧） */
 const collectSnaps = (excludeClipId: string): number[] => {
@@ -146,14 +154,25 @@ export const ClipView: React.FC<{
         }
       }
     }
+    const otherTracksLongestEnd = rollSibling
+      ? 0
+      : longestOtherTrackEnd(useStore.getState().project.tracks, track.id);
     let next: Pick<ClipData, "start" | "duration" | "inOffset"> | null = null;
     let rollDelta = 0;
     watchPointer(e.pointerId, (ev) => {
-      const df = Math.round((ev.clientX - startX) / ppf);
+      const rawDf = Math.round((ev.clientX - startX) / ppf);
       const minDur = Math.min(2, clip.duration);
-      const delta = side === "left"
-        ? Math.min(Math.max(df, minLeft), Math.max(0, clip.duration - minDur))
-        : Math.min(Math.max(df, minDur - clip.duration), maxRight);
+      const delta = snapTrimDelta({
+        side,
+        clipStart: clip.start,
+        clipDuration: clip.duration,
+        rawDelta: rawDf,
+        minLeft,
+        maxRight,
+        minDur,
+        targetFrame: otherTracksLongestEnd,
+        tolerance: TRIM_SNAP_PX / ppf,
+      });
       rollDelta = delta;
       next = side === "left"
         ? {

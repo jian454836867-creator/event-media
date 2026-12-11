@@ -36,7 +36,7 @@ export const ChipsBurstShot: React.FC<ChipsBurstShotProps> = (props) => {
   const isLightCard = tokens.preferLightSurface;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="ChipsBurstShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
         <div
           style={{
@@ -69,7 +69,7 @@ export const ChipsBurstShot: React.FC<ChipsBurstShotProps> = (props) => {
                     isHi && hiP > 0.25
                       ? `2.5px solid ${tokens.accent}`
                       : `1.5px solid ${tokens.surfaceBorder}`,
-                  boxShadow: isHi && hiP > 0.25 ? '0 16px 38px rgba(0,0,0,0.42)' : '0 8px 22px rgba(0,0,0,0.22)',
+                  boxShadow: isHi && hiP > 0.25 ? tokens.shadowMd : tokens.shadowSm,
                   color:
                     isHi && hiP > 0.25
                       ? tokens.accentInk

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../..');
 
-function isExecutableFile(filePath) {
+export function isExecutableFile(filePath) {
+  if (!filePath) return false;
   try {
     const stat = fs.statSync(filePath);
     if (!stat.isFile()) return false;

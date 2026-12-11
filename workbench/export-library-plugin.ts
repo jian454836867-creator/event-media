@@ -7,7 +7,7 @@ import { buildSrtFromCaptions } from "../tools/narration/prepare.mjs";
 import { evaluateArchiveGate } from "../tools/qa/archive-gate.mjs";
 import { writeFileAtomic } from "../tools/shared/fs-clean.mjs";
 import { activeFilmId, archiveFilm, linkFilmProject, markFilmFinalized, resolveProjectRoot, unmarkFilmFinalized } from "./scripts/film-delivery.mjs";
-import { createRenderQueue, listArchivedFinals, listFinals, readExportHistory, readSavedFinalByTopic, saveFinal } from "./scripts/render-queue.mjs";
+import { createRenderQueue, deleteSavedFinal, listArchivedFinals, listFinals, readExportHistory, readSavedFinalByTopic, saveFinal } from "./scripts/render-queue.mjs";
 import { createTopic, getTopic, topicsRoot } from "./scripts/topics.mjs";
 import type { ProjectRuntime } from "./film-library-plugin.ts";
 
@@ -206,6 +206,19 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 }
                 try { unmarkFilmFinalized(root, found.film.id); } catch { /* non-fatal */ }
                 return send(200, { topicId, filmId: found.film.id, project: found.saved.project, switching: false });
+              }
+              if (route === "/delete-final") {
+                if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });
+                const topicId = typeof data.topicId === "string" ? data.topicId.trim() : "";
+                if (!topicId) return send(400, { error: "缺少 topicId" });
+                const removed = deleteSavedFinal(root, topicId);
+                if (!removed) return send(404, { error: "找不到该选题的定稿记录" });
+                return send(200, {
+                  deleted: true,
+                  topicId,
+                  saved: listFinals(root),
+                  archived: listArchivedFinals(root),
+                });
               }
               if (route === "/render-direct") {
                 if (runtime.switching || queue.isRunning()) return send(409, { error: "工程正在切换或已有渲染任务" });

@@ -1,7 +1,10 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from "remotion";
+import { ARCHETYPE_THEME_PRESETS } from "@lib/themeTokens";
 import type { CardDef } from "../types";
 import { DigitRoll } from "./digit-roll";
+
+const LIGHT_UI = ARCHETYPE_THEME_PRESETS["light-ui"];
 
 // 字卡 · Ink Press —— 参数化版（源出 template/src/aifl/PaperTitleCard.tsx，动效逐字同式）
 // 开放：文案（*词* 标强调）、副标、数字副标、纸底/墨色/琥珀色、字号、下划线宽。
@@ -121,19 +124,19 @@ const TitleCard: React.FC<Props> = ({
 export const titleCardCard: CardDef = {
   id: "inkpress-title-card",
   name: "字卡 · Ink Press",
-  category: "工作台",
+  category: "工作台基础",
   durationInFrames: 55,
-  accent: "#b5651d",
+  accent: LIGHT_UI.accent,
   durationProp: "duration",
   component: TitleCard as React.ComponentType<Record<string, unknown>>,
-  summary: "衬线大字逐词压印入场，*词* 标琥珀斜体强调，下划线生长；尾 8 帧淡出",
+  summary: "衬线大字逐词压印入场，*词* 标强调，下划线生长；尾 8 帧淡出",
   schema: [
     { type: "textarea", key: "text", label: "文案（*词* = 强调）", default: "All your team’s research, *one* place to go." },
     { type: "text", key: "sub", label: "副标（等宽小字）", default: "" },
     { type: "text", key: "subDigits", label: "副标滚动数字", default: "" },
-    { type: "color", key: "bg", label: "纸底", default: "#f7f4ee" },
-    { type: "color", key: "ink", label: "墨色", default: "#1c1a17" },
-    { type: "color", key: "accent", label: "强调色", default: "#b5651d" },
+    { type: "color", key: "bg", label: "纸底", default: LIGHT_UI.paperBg },
+    { type: "color", key: "ink", label: "墨色", default: LIGHT_UI.paperInk },
+    { type: "color", key: "accent", label: "强调色", default: LIGHT_UI.accent },
     { type: "slider", key: "fontSize", label: "字号", default: 116, min: 60, max: 160, step: 1, unit: "px" },
     { type: "slider", key: "underlineWidth", label: "下划线宽", default: 220, min: 0, max: 600, step: 10, unit: "px" },
   ],

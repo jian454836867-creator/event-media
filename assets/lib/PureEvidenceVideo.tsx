@@ -3,6 +3,7 @@ import { AbsoluteFill, OffthreadVideo, Sequence, interpolate, useCurrentFrame, u
 import { ChannelBadge } from './ChannelBadge';
 import { SourceCredit } from './SourceCredit';
 import { VerticalEmbed } from './VerticalEmbed';
+import { mediaPremountFrames } from './helpers/mediaPremount';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
 import { computeLoopSchedule } from './helpers/subshotMetrics';
 
@@ -101,7 +102,8 @@ export const PureEvidenceVideo: React.FC<PureEvidenceVideoProps> = ({
   verticalCropBottomPct = 10,
   verticalFrameWidth = 540,
 }) => {
-  const { durationInFrames: compDuration } = useVideoConfig();
+  const { durationInFrames: compDuration, fps } = useVideoConfig();
+  const premountFor = mediaPremountFrames(fps);
   const resolvedSrc = resolveAssetSrc(src);
   if (!resolvedSrc) return null;
 
@@ -132,7 +134,7 @@ export const PureEvidenceVideo: React.FC<PureEvidenceVideoProps> = ({
         />
       ) : schedule.canLoop ? (
         schedule.passes.map((pass) => (
-          <Sequence key={pass.index} from={pass.from} durationInFrames={pass.durationInFrames} layout="none">
+          <Sequence key={pass.index} from={pass.from} durationInFrames={pass.durationInFrames} premountFor={premountFor}>
             <LandscapeLoopPass
               src={resolvedSrc}
               muted={muted}

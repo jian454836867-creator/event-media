@@ -33,7 +33,7 @@ export const LuggageTagShot: React.FC<LuggageTagShotProps> = (props) => {
   const tokens = resolveArchetypeTheme(theme);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="LuggageTagShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="grid-3card" top={168} bottom={180} padX={96} gap={32}>
         {tags.map((tag, idx) => {
           const t = Math.max(0, frame - tag.revealFrame);
@@ -64,7 +64,7 @@ export const LuggageTagShot: React.FC<LuggageTagShotProps> = (props) => {
                   borderRadius: 24,
                   background: tokens.paperBg,
                   border: `2.5px solid ${idx === 1 ? tokens.accent : tokens.surfaceBorder}`,
-                  boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
+                  boxShadow: tokens.shadowLg,
                   padding: '32px 30px',
                   display: 'flex',
                   flexDirection: 'column',
@@ -77,7 +77,7 @@ export const LuggageTagShot: React.FC<LuggageTagShotProps> = (props) => {
                   <span style={{ fontSize: 28, fontWeight: 900, color: tokens.info, fontFamily: tokens.monoFamily }}>
                     {tag.code}
                   </span>
-                  <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', background: '#1D1D1F' }} />
+                  <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', background: tokens.canvasBg }} />
                 </div>
                 <div style={{ fontSize: 40, fontWeight: 900, color: tokens.paperInk, lineHeight: 1.25 }}>
                   {tag.title}

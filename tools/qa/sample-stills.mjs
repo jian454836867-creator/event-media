@@ -18,20 +18,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { isJunkFile, purgeJunkFiles } from '../shared/fs-clean.mjs';
-import { getLatestSrcMtimeMs } from './archive-gate.mjs';
+import { getLatestPublicMtimeMs, getLatestSrcMtimeMs } from './archive-gate.mjs';
 import { buildHfLayoutReport, parseHfAuditBrowserLog } from './hf-layout-gate.mjs';
+import { findEntryPoint } from './shared-qa-utils.mjs';
+
+export { getLatestPublicMtimeMs };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
 const WORKBENCH_ROOT = path.join(REPO_ROOT, 'workbench');
-
-function findEntryPoint(srcDir) {
-  for (const name of ['index.ts', 'index.tsx', 'Root.tsx']) {
-    const p = path.join(srcDir, name);
-    if (fs.existsSync(p)) return p;
-  }
-  return null;
-}
 
 /** 3D 翻转/动效过渡态标准采样帧（严格取 0.7 * dur，规避 0.5 * dur 侧立 90° 死点） */
 export function computeTransitionSampleFrame(at, dur) {
@@ -106,32 +101,6 @@ export function buildDefaultTargets(narrationPlan, assetCoverage = null) {
   return targets;
 }
 
-export function getLatestPublicMtimeMs(publicDir) {
-  let latest = 0;
-  if (!publicDir || !fs.existsSync(publicDir)) return latest;
-  const walk = (cur) => {
-    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
-      if (ent.name.startsWith('.') || isJunkFile(ent.name)) continue;
-      const full = path.join(cur, ent.name);
-      try {
-        if (ent.isDirectory()) walk(full);
-        else {
-          const mt = fs.statSync(full).mtimeMs;
-          if (mt > latest) latest = mt;
-        }
-      } catch {
-        /* ignore broken symlinks */
-      }
-    }
-  };
-  try {
-    walk(publicDir);
-  } catch {
-    /* ignore */
-  }
-  return latest;
-}
-
 export function isBuildCacheReusable(buildDir, projDir, srcDir, publicDir) {
   const buildIndex = path.join(buildDir, 'index.html');
   if (!fs.existsSync(buildIndex)) return false;
@@ -183,7 +152,7 @@ export async function renderEpisodeQaStills(
   if (canReuseBuild) {
     serveUrl = buildDir;
   } else {
-    const entryPoint = findEntryPoint(srcDir);
+    const entryPoint = findEntryPoint(projDir);
     if (!entryPoint) {
       throw new Error(`找不到打包目录 ${buildDir}，且 ${srcDir} 下无 index.ts(x) / Root.tsx 入口`);
     }

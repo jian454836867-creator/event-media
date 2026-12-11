@@ -178,7 +178,7 @@ const SYSTEM_PROMPT = `你是百万播放深度数据科普视频总编。请把
 硬性工作原则：
 1. 绝不复读新闻！必须把 72h 热点表象与学术/历史/结构机制结合，形成一句反常识、可辩护的独有观点（uniqueThesis），并为下游写稿/分镜铺好 4 幕推进骨架（scriptBeats：每幕明确写什么 + 演什么画面）。
 2. 概括现有讨论 → 提出一个可继续深挖的具体问题 → 明确利益相关人群 → 指出当前还缺哪份关键一手材料（缺关键成本/合同原件时必须收窄切口到公开可查证的硬指标，严禁定性“暴利/骗局/黑幕”）。
-3. 无法核实的热度严禁编造数字；所有数字必须来自给定一手资料，仅有二手转述需单独标明 epistemicGrade。
+3. 无法核实的热度严禁编造数字；所有数字必须来自给定一手资料，仅有二手转述需单独标明 epistemicGrade。每条 factClaim 只聚焦 1 个核心主张、最多 4 个精确数字，必须保留真实 publisher 与报道/事件 date，严禁写成“X（年份）与 Y 指出”的报幕前缀；如有单台/单人人民币或时间实账，单独填入 perUnitAccount。
 4. openingContrast 严禁使用空话黑名单（如“先别急”“贵出来的钱去了哪”“我们把公开资料摊开看”），首句直接抛出具象事实与数字反差。
 5. narrativeType 只能从 ledger / cost / rule / process / contrast / identity 六选一。
 6. 严格输出 8 个平台差异化标题（JSON 键名固定）：
@@ -335,9 +335,11 @@ function buildFactClaimsFromSignal(rawItem) {
 
   claims.push({
     factId: 'F01',
-    claim: `${rawItem.publisher || '公开一手来源'}（${rawItem.year || rawItem.date || '近期'}）：${String(rawItem.quote || rawItem.title).slice(0, 180)}`,
+    claim: String(rawItem.quote || rawItem.title).slice(0, 180),
+    publisher: String(rawItem.publisher || '公开一手来源').trim(),
+    date: String(rawItem.date || rawItem.publishedAt || rawItem.year || '').trim(),
     epistemicGrade: inferEpistemicGrade({ url: rawItem.url, publisher: rawItem.publisher, claim: rawItem.quote }),
-    anchors: primaryNums.slice(0, 6),
+    anchors: primaryNums.slice(0, 4),
     sourceUrl: rawItem.url,
   });
 
@@ -347,9 +349,11 @@ function buildFactClaimsFromSignal(rawItem) {
     const exNums = ex.numbers?.length ? ex.numbers : extractExactNumbersFromText(`${ex.title || ''} ${ex.quote || ''}`);
     claims.push({
       factId: `F${String(claims.length + 1).padStart(2, '0')}`,
-      claim: `${ex.publisher || '交叉信源'}（${ex.year || ex.date || '公开记录'}）：${String(ex.quote || ex.title || '').slice(0, 180)}`,
+      claim: String(ex.quote || ex.title || '').slice(0, 180),
+      publisher: String(ex.publisher || '交叉信源').trim(),
+      date: String(ex.date || ex.publishedAt || ex.year || '').trim(),
       epistemicGrade: inferEpistemicGrade({ url: ex.url, publisher: ex.publisher, claim: ex.quote }),
-      anchors: exNums.slice(0, 6),
+      anchors: exNums.slice(0, 4),
       sourceUrl: ex.url,
     });
     if (claims.length >= 4) break;
@@ -359,7 +363,9 @@ function buildFactClaimsFromSignal(rawItem) {
   if (claims.length < 2 && primaryNums.length >= 2) {
     claims.push({
       factId: 'F02',
-      claim: `同源一手正文对照锚点：${rawItem.title}（实测/披露关键数值 ${primaryNums.slice(0, 3).join(' / ')}）`,
+      claim: `${rawItem.title}（实测/披露关键数值 ${primaryNums.slice(0, 3).join(' / ')}）`,
+      publisher: String(rawItem.publisher || '公开一手来源').trim(),
+      date: String(rawItem.date || rawItem.publishedAt || rawItem.year || '').trim(),
       epistemicGrade: inferEpistemicGrade({ url: rawItem.url, publisher: rawItem.publisher, claim: rawItem.title }),
       anchors: primaryNums.slice(1, 5),
       sourceUrl: rawItem.url,
@@ -561,8 +567,10 @@ export async function curateSignal(rawItem, track, { index = 0, llmConfig = null
       if (countChars(llmCand.openingContrast) >= 12 && countChars(llmCand.viewerTakeaway) >= 8) {
         return llmCand;
       }
-    } catch {
-      // LLM 偶发超时或解析失败时自动平滑降级到确定性中文引擎，不中断发现流程
+      console.warn(`[llm-curate] LLM 输出未达最小字数门禁，降级至确定性引擎（track=${track?.id || 'unknown'}）`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[llm-curate] LLM 策展失败，降级至确定性引擎（track=${track?.id || 'unknown'}）：${msg}`);
     }
   }
   return curateCandidateDeterministic(rawItem, track, index);

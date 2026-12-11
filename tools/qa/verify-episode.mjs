@@ -23,6 +23,12 @@ import { findCueMatchInTimeline } from '../cue-sync/build-cues.mjs';
 import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { isJunkFile, purgeJunkFiles, readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
+import {
+  buildStageReceipt,
+  computePublicMediaFingerprint,
+  computeTreeHash,
+  writeStageReceipt,
+} from '../shared/provenance-kernel.mjs';
 import { resolveSegmentParentId } from '../shared/investigation-rules.mjs';
 import { getLatestPublicMtimeMs, getLatestSrcMtimeMs } from './archive-gate.mjs';
 import {
@@ -1133,9 +1139,20 @@ export async function verifyEpisode(targetDir, options = {}) {
   const cleanTarget = topicDir || projectDir;
   const cleaned = purgeJunkFiles(cleanTarget);
 
+  const srcTreeHash = computeTreeHash(srcDir);
+  const publicMediaHash = computePublicMediaFingerprint(path.join(projectDir, 'public'));
+  const provenance = buildStageReceipt({
+    stageId: 'verify_episode',
+    topicId: topicDir ? path.basename(topicDir) : path.basename(projectDir),
+    inputs: { srcTreeHash, publicMediaHash },
+    metrics: { blockerCount: blockers.length, stillsCount: Number(stills?.count || 0) },
+    ok: blockers.length === 0,
+  });
+
   const result = {
     ok: blockers.length === 0,
     checkedAt: new Date().toISOString(),
+    provenance,
     topicDir,
     projectDir,
     srcDir,
@@ -1153,6 +1170,11 @@ export async function verifyEpisode(targetDir, options = {}) {
   };
 
   if (topicDir && fs.existsSync(path.join(topicDir, '文案'))) {
+    try {
+      writeStageReceipt(topicDir, provenance);
+    } catch {
+      /* ignore */
+    }
     const reviewDir = path.join(topicDir, '文案', 'review');
     fs.mkdirSync(reviewDir, { recursive: true });
     if (hfLayoutFullReport) {

@@ -528,6 +528,942 @@
       "name": "波浪翻面",
       "nameEn": "grid-wave-flip",
       "category": "界面登场与陈列"
+    },
+    {
+      "stem": "Basic3DScene",
+      "path": "v2/camera/basic-3d-scene/Basic3DScene",
+      "duration": 225,
+      "name": "空间步进演示",
+      "nameEn": "basic-3d-scene",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "CursorFlyover",
+      "path": "v2/camera/cursor-flyover/CursorFlyover",
+      "duration": 240,
+      "name": "四角巡览指点",
+      "nameEn": "cursor-flyover",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "GrazeFaceTour",
+      "path": "v2/camera/graze-face-tour/GrazeFaceTour",
+      "duration": 150,
+      "name": "贴面游走",
+      "nameEn": "graze-face-tour",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "OverheadTabletopDrop",
+      "path": "v2/camera/overhead-camera-moves/OverheadTabletopDrop",
+      "duration": 140,
+      "name": "俯视桌面扎落",
+      "nameEn": "overhead-tabletop-drop",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "TiltReveal",
+      "path": "v2/camera/overhead-camera-moves/TiltReveal",
+      "duration": 120,
+      "name": "俯仰揭示",
+      "nameEn": "tilt-reveal",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "DroneDiveLanding",
+      "path": "v2/camera/space-camera-moves/DroneDiveLanding",
+      "duration": 105,
+      "name": "无人机俯冲落点",
+      "nameEn": "drone-dive-landing",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "SteepTiltGlide",
+      "path": "v2/camera/steep-tilt-glide/SteepTiltGlide",
+      "duration": 120,
+      "name": "侧立透视滑行",
+      "nameEn": "steep-tilt-glide",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "PullBackIsolation",
+      "path": "v2/camera/tension-camera-moves/PullBackIsolation",
+      "duration": 150,
+      "name": "拉远孤立",
+      "nameEn": "pull-back-isolation",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "Terminal3D",
+      "path": "v2/camera/terminal-3d/Terminal3D",
+      "duration": 246,
+      "name": "终端空间飞行",
+      "nameEn": "terminal-3d",
+      "category": "运镜与空间"
+    },
+    {
+      "stem": "AxisRescaleShockV2",
+      "path": "v2/data/chart-live-moves/AxisRescaleShockV2",
+      "duration": 168,
+      "name": "坐标轴爆表重标",
+      "nameEn": "axis-rescale-shock",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "OscilloscopeStreamV2",
+      "path": "v2/data/chart-live-moves/OscilloscopeStreamV2",
+      "duration": 165,
+      "name": "示波流线",
+      "nameEn": "oscilloscope-stream",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "UnitDotSwarmRegroupV2",
+      "path": "v2/data/chart-live-moves/UnitDotSwarmRegroupV2",
+      "duration": 192,
+      "name": "点阵重组",
+      "nameEn": "unit-dot-swarm-regroup",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "NeedleSweepSelftest",
+      "path": "v2/data/gauge-readout-moves/NeedleSweepSelftest",
+      "duration": 140,
+      "name": "满弧扫针自检",
+      "nameEn": "needle-sweep-selftest",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "TapeScrollFixedPointer",
+      "path": "v2/data/gauge-readout-moves/TapeScrollFixedPointer",
+      "duration": 150,
+      "name": "滚带定针",
+      "nameEn": "tape-scroll-fixed-pointer",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "BrakeReticleLock",
+      "path": "v2/data/scroll-brake-moves/BrakeReticleLock",
+      "duration": 150,
+      "name": "刹停准星锁定",
+      "nameEn": "brake-reticle-lock",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "ChangelogScrollBrake",
+      "path": "v2/data/scroll-brake-moves/ChangelogScrollBrake",
+      "duration": 150,
+      "name": "更新日志滚动刹停",
+      "nameEn": "changelog-scroll-brake",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "TimelineTravel",
+      "path": "v2/data/timeline-travel/TimelineTravel",
+      "duration": 160,
+      "name": "时间线穿行",
+      "nameEn": "timeline-travel",
+      "category": "数据与指标"
+    },
+    {
+      "stem": "AssembleThenTypeFlyin",
+      "path": "v2/effects/assemble-then-type-flyin/AssembleThenTypeFlyin",
+      "duration": 168,
+      "name": "骨架装配落字",
+      "nameEn": "assemble-then-type-flyin",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "AuroraBloomBgFlip",
+      "path": "v2/effects/aurora-bloom-bg-flip/AuroraBloomBgFlip",
+      "duration": 156,
+      "name": "极光升腾反黑",
+      "nameEn": "aurora-bloom-bg-flip",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "BrandFrameSnap",
+      "path": "v2/effects/brand-frame-snap/BrandFrameSnap",
+      "duration": 140,
+      "name": "品牌画框硬切",
+      "nameEn": "brand-frame-snap",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "ReticleLockOn",
+      "path": "v2/effects/fui-hud-moves/ReticleLockOn",
+      "duration": 90,
+      "name": "准星锁定",
+      "nameEn": "reticle-lock-on",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "FlylineArc",
+      "path": "v2/effects/glow-flyline-moves/FlylineArc",
+      "duration": 140,
+      "name": "飞线连接",
+      "nameEn": "flyline-arc",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "GlowOrbAmbient",
+      "path": "v2/effects/glow-flyline-moves/GlowOrbAmbient",
+      "duration": 170,
+      "name": "暗场光斑呼吸",
+      "nameEn": "glow-orb-ambient",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "OrbFlylineRelay",
+      "path": "v2/effects/glow-flyline-moves/OrbFlylineRelay",
+      "duration": 165,
+      "name": "光斑飞线接力",
+      "nameEn": "orb-flyline-relay",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "AttentionBounce",
+      "path": "v2/effects/icon-performance-moves/AttentionBounce",
+      "duration": 156,
+      "name": "注意力弹跳",
+      "nameEn": "attention-bounce",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "AnimeImpact",
+      "path": "v2/effects/impact-feedback/AnimeImpact",
+      "duration": 120,
+      "name": "动漫打击帧",
+      "nameEn": "anime-impact",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "HitCounter",
+      "path": "v2/effects/impact-feedback/HitCounter",
+      "duration": 176,
+      "name": "连招计数",
+      "nameEn": "hit-counter",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "SheenSweepRetry",
+      "path": "v2/effects/light-play-moves/SheenSweepRetry",
+      "duration": 150,
+      "name": "单点扫光",
+      "nameEn": "sheen-sweep",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "SpotlightSweepReveal",
+      "path": "v2/effects/light-play-moves/SpotlightSweepReveal",
+      "duration": 170,
+      "name": "聚光扫字",
+      "nameEn": "spotlight-sweep",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "RadialRipplePhoneChips",
+      "path": "v2/effects/radial-ripple-phone-chips/RadialRipplePhoneChips",
+      "duration": 168,
+      "name": "同心波纹手机",
+      "nameEn": "radial-ripple-phone-chips",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "RisoMisregistrationHit",
+      "path": "v2/effects/riso-print-hits/RisoMisregistrationHit",
+      "duration": 120,
+      "name": "套印错位单发",
+      "nameEn": "misregistration-hit",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "ScanBracketSweep",
+      "path": "v2/effects/scan-bracket-sweep/ScanBracketSweep",
+      "duration": 150,
+      "name": "取景括号扫描",
+      "nameEn": "scan-bracket-sweep",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "ScanlineAnnotateFocus",
+      "path": "v2/effects/scanline-annotate-focus/ScanlineAnnotateFocus",
+      "duration": 150,
+      "name": "扫描取景标注",
+      "nameEn": "scanline-annotate-focus",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "ScanlineAssembleFlyin",
+      "path": "v2/effects/scanline-assemble-flyin/ScanlineAssembleFlyin",
+      "duration": 156,
+      "name": "扫描装配飞入",
+      "nameEn": "scanline-assemble-flyin",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "ImpactBurstKit",
+      "path": "v2/effects/slam-entrance-moves/ImpactBurstKit",
+      "duration": 140,
+      "name": "冲击爆点套件",
+      "nameEn": "impact-burst-kit",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "KanadaPerspectiveSnap",
+      "path": "v2/effects/slam-entrance-moves/KanadaPerspectiveSnap",
+      "duration": 120,
+      "name": "金田式透视甩正",
+      "nameEn": "kanada-perspective-snap",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "ScoreSlam",
+      "path": "v2/effects/slam-entrance-moves/ScoreSlam",
+      "duration": 135,
+      "name": "比分砸入",
+      "nameEn": "score-slam",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "CornerSpotlightReveal",
+      "path": "v2/effects/spotlight-sweep-moves/CornerSpotlightReveal",
+      "duration": 130,
+      "name": "角落匀速显影",
+      "nameEn": "corner-spotlight-reveal",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "GlowWakeSleepPanel",
+      "path": "v2/effects/spotlight-sweep-moves/GlowWakeSleepPanel",
+      "duration": 140,
+      "name": "醒睡扫过",
+      "nameEn": "glow-wake-sleep-panel",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "SlideSpotlightPan",
+      "path": "v2/effects/spotlight-sweep-moves/SlideSpotlightPan",
+      "duration": 132,
+      "name": "贴边泛光横摇",
+      "nameEn": "slide-spotlight-pan",
+      "category": "光效与强调"
+    },
+    {
+      "stem": "AutolayoutGapDial",
+      "path": "v2/interaction/autolayout-gap-dial/AutolayoutGapDial",
+      "duration": 150,
+      "name": "间距拨盘布局",
+      "nameEn": "autolayout-gap-dial",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "DiagramCascadeBuild",
+      "path": "v2/interaction/canvas-materialize-moves/DiagramCascadeBuild",
+      "duration": 180,
+      "name": "级联生成树",
+      "nameEn": "diagram-cascade",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "PanelToCanvasMaterialize",
+      "path": "v2/interaction/canvas-materialize-moves/PanelToCanvasMaterialize",
+      "duration": 150,
+      "name": "行倒卡上画布",
+      "nameEn": "panel-to-canvas",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "ChipGridSingleSelectBlackout",
+      "path": "v2/interaction/chip-grid-single-select-blackout/ChipGridSingleSelectBlackout",
+      "duration": 165,
+      "name": "灰闪单选反黑",
+      "nameEn": "chip-grid-single-select-blackout",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "CursorCastEnsemble",
+      "path": "v2/interaction/collab-cursor-moves/CursorCastEnsemble",
+      "duration": 156,
+      "name": "五光标群演",
+      "nameEn": "cast-ensemble",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "GlassPillDictationTyping",
+      "path": "v2/interaction/glass-pill-dictation-typing/GlassPillDictationTyping",
+      "duration": 100,
+      "name": "玻璃胶囊听写",
+      "nameEn": "glass-pill-dictation-typing",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "HashtagToPillMaterialize",
+      "path": "v2/interaction/hashtag-to-pill-materialize/HashtagToPillMaterialize",
+      "duration": 120,
+      "name": "话题词实体化",
+      "nameEn": "hashtag-to-pill-materialize",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "PickerCarouselFeatureCycle",
+      "path": "v2/interaction/picker-carousel-feature-cycle/PickerCarouselFeatureCycle",
+      "duration": 108,
+      "name": "药丸吸附轮播",
+      "nameEn": "picker-carousel-feature-cycle",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "SegmentedThumbHero",
+      "path": "v2/interaction/segmented-thumb-hero/SegmentedThumbHero",
+      "duration": 110,
+      "name": "分段控件特写",
+      "nameEn": "segmented-thumb-hero",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "PaletteThemeRipple",
+      "path": "v2/interaction/theme-switch-moves/PaletteThemeRipple",
+      "duration": 156,
+      "name": "调色板主题涟漪",
+      "nameEn": "palette-theme-ripple",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "ThemeSweepToggle",
+      "path": "v2/interaction/theme-switch-moves/ThemeSweepToggle",
+      "duration": 140,
+      "name": "主题斜扫切换",
+      "nameEn": "theme-sweep-toggle",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "TypeAndFilter",
+      "path": "v2/interaction/type-and-filter/TypeAndFilter",
+      "duration": 73,
+      "name": "打字筛选",
+      "nameEn": "type-and-filter",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "VoiceWaveformLive",
+      "path": "v2/interaction/voice-waveform-live/VoiceWaveformLive",
+      "duration": 172,
+      "name": "实时声纹",
+      "nameEn": "voice-waveform-live",
+      "category": "交互与功能演示"
+    },
+    {
+      "stem": "CraneRiseReveal",
+      "path": "v2/opening/crane-rise-reveal/CraneRiseReveal",
+      "duration": 165,
+      "name": "吊臂升起揭示",
+      "nameEn": "crane-rise-reveal",
+      "category": "开场与品牌"
+    },
+    {
+      "stem": "IconFieldColorize",
+      "path": "v2/opening/icon-field-colorize/IconFieldColorize",
+      "duration": 170,
+      "name": "图标点阵翻色",
+      "nameEn": "icon-field-colorize",
+      "category": "开场与品牌"
+    },
+    {
+      "stem": "MagicianCardFlourish",
+      "path": "v2/opening/magician-card-flourish/MagicianCardFlourish",
+      "duration": 156,
+      "name": "魔术卡弹射",
+      "nameEn": "magician-card-flourish",
+      "category": "开场与品牌"
+    },
+    {
+      "stem": "OrbitRingTitleOpen",
+      "path": "v2/opening/orbit-ring-title-open/OrbitRingTitleOpen",
+      "duration": 150,
+      "name": "环形卡阵标题开场",
+      "nameEn": "orbit-ring-title-open",
+      "category": "开场与品牌"
+    },
+    {
+      "stem": "SpotlightHeroCard",
+      "path": "v2/opening/spotlight-hero-card/SpotlightHeroCard",
+      "duration": 172,
+      "name": "聚光主角卡",
+      "nameEn": "spotlight-hero-card",
+      "category": "开场与品牌"
+    },
+    {
+      "stem": "GrainDissolve",
+      "path": "v2/outro/grain-dissolve/GrainDissolve",
+      "duration": 60,
+      "name": "文字砂化凝聚",
+      "nameEn": "grain-dissolve",
+      "category": "收尾"
+    },
+    {
+      "stem": "LogoShrinkWordmarkLockup",
+      "path": "v2/outro/logo-shrink-wordmark-lockup/LogoShrinkWordmarkLockup",
+      "duration": 132,
+      "name": "图标收束落位",
+      "nameEn": "logo-shrink-wordmark-lockup",
+      "category": "收尾"
+    },
+    {
+      "stem": "NeonTripleMarquee",
+      "path": "v2/outro/neon-triple-marquee/NeonTripleMarquee",
+      "duration": 150,
+      "name": "三行霓虹跑马灯",
+      "nameEn": "neon-triple-marquee",
+      "category": "收尾"
+    },
+    {
+      "stem": "OutroGroupPhotoLaunch",
+      "path": "v2/outro/outro-group-photo-launch/OutroGroupPhotoLaunch",
+      "duration": 145,
+      "name": "发布会合影收场",
+      "nameEn": "outro-group-photo-launch",
+      "category": "收尾"
+    },
+    {
+      "stem": "UiStripAwayOutro",
+      "path": "v2/outro/ui-strip-away-outro/UiStripAwayOutro",
+      "duration": 144,
+      "name": "减法收尾",
+      "nameEn": "ui-strip-away-outro",
+      "category": "收尾"
+    },
+    {
+      "stem": "IconFlipBloomLogo",
+      "path": "v2/outro/ui-to-brand-morph/IconFlipBloomLogo",
+      "duration": 130,
+      "name": "图标翻扁绽放",
+      "nameEn": "icon-flip-bloom",
+      "category": "收尾"
+    },
+    {
+      "stem": "InputMorphsIntoLogo",
+      "path": "v2/outro/ui-to-brand-morph/InputMorphsIntoLogo",
+      "duration": 168,
+      "name": "输入框集结成标",
+      "nameEn": "input-morph-assemble",
+      "category": "收尾"
+    },
+    {
+      "stem": "PaparazziFlash",
+      "path": "v2/rhythm/beat-cut-moves/PaparazziFlash",
+      "duration": 140,
+      "name": "连闪定格",
+      "nameEn": "paparazzi-flash",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "BeatStepListThemeCycle",
+      "path": "v2/rhythm/beat-step-list-theme-cycle/BeatStepListThemeCycle",
+      "duration": 140,
+      "name": "节拍列表换色",
+      "nameEn": "beat-step-list-theme-cycle",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "ComicPanelSplit",
+      "path": "v2/rhythm/panel-grid-moves/ComicPanelSplit",
+      "duration": 156,
+      "name": "漫画分镜切屏",
+      "nameEn": "comic-panel-split",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "QuadSplitParallelScenes",
+      "path": "v2/rhythm/quad-split-parallel-scenes/QuadSplitParallelScenes",
+      "duration": 90,
+      "name": "四宫并行蒙太奇",
+      "nameEn": "quad-split-parallel-scenes",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "JumpCutPunchIn",
+      "path": "v2/rhythm/rhythm-interrupt-moves/JumpCutPunchIn",
+      "duration": 135,
+      "name": "跳切递进推近",
+      "nameEn": "jump-cut-punch-in",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "SakugaTimingShift",
+      "path": "v2/rhythm/sakuga-timing-shift/SakugaTimingShift",
+      "duration": 150,
+      "name": "作画式节奏变拍",
+      "nameEn": "sakuga-timing-shift",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "FreezeAnnotateReal",
+      "path": "v2/rhythm/speed-ramp-freeze/FreezeAnnotateReal",
+      "duration": 158,
+      "name": "定格圈注",
+      "nameEn": "freeze-annotate",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "TrailerBumper",
+      "path": "v2/rhythm/trailer-grammar-moves/TrailerBumper",
+      "duration": 140,
+      "name": "预告片冷开场",
+      "nameEn": "trailer-bumper",
+      "category": "节奏与蒙太奇"
+    },
+    {
+      "stem": "BottomPushStackWipe",
+      "path": "v2/transition/bottom-push-stack-wipe/BottomPushStackWipe",
+      "duration": 170,
+      "name": "底推换章",
+      "nameEn": "bottom-push-stack-wipe",
+      "category": "转场"
+    },
+    {
+      "stem": "CardFlipReveal",
+      "path": "v2/transition/card-flip-reveal/CardFlipReveal",
+      "duration": 150,
+      "name": "卡片翻面揭示",
+      "nameEn": "card-flip-reveal",
+      "category": "转场"
+    },
+    {
+      "stem": "CardFlockTumble",
+      "path": "v2/transition/card-flock-tumble/CardFlockTumble",
+      "duration": 135,
+      "name": "卡片翻飞收束",
+      "nameEn": "card-flock-tumble",
+      "category": "转场"
+    },
+    {
+      "stem": "CircleMatchIris",
+      "path": "v2/transition/circle-match-iris/CircleMatchIris",
+      "duration": 165,
+      "name": "圆心匹配光圈切",
+      "nameEn": "circle-match-iris",
+      "category": "转场"
+    },
+    {
+      "stem": "GradientTransition",
+      "path": "v2/transition/gradient-transition/GradientTransition",
+      "duration": 200,
+      "name": "渐变参数变奏",
+      "nameEn": "gradient-transition",
+      "category": "转场"
+    },
+    {
+      "stem": "LineCarryTransition",
+      "path": "v2/transition/line-carry-transition/LineCarryTransition",
+      "duration": 190,
+      "name": "线条接力转场",
+      "nameEn": "line-carry-transition",
+      "category": "转场"
+    },
+    {
+      "stem": "MosaicReframe",
+      "path": "v2/transition/mosaic-reframe/MosaicReframe",
+      "duration": 214,
+      "name": "三段布局重排",
+      "nameEn": "mosaic-reframe",
+      "category": "转场"
+    },
+    {
+      "stem": "BarnDoorSplit",
+      "path": "v2/transition/page-turn-transitions/BarnDoorSplit",
+      "duration": 150,
+      "name": "双门裂开",
+      "nameEn": "barn-door-split",
+      "category": "转场"
+    },
+    {
+      "stem": "PortalWipeV2",
+      "path": "v2/transition/shot-transitions/PortalWipeV2",
+      "duration": 140,
+      "name": "穿窗转场",
+      "nameEn": "mask-wipe",
+      "category": "转场"
+    },
+    {
+      "stem": "WhipBrakeReal",
+      "path": "v2/transition/shot-transitions/WhipBrakeReal",
+      "duration": 130,
+      "name": "甩镜转场",
+      "nameEn": "whip-pan",
+      "category": "转场"
+    },
+    {
+      "stem": "GlitchDisplace",
+      "path": "v2/transition/tear-streak-transitions/GlitchDisplace",
+      "duration": 135,
+      "name": "故障条带错位",
+      "nameEn": "glitch-displace",
+      "category": "转场"
+    },
+    {
+      "stem": "InvisibleCut",
+      "path": "v2/transition/transition-hidden-cut/InvisibleCut",
+      "duration": 110,
+      "name": "前景遮挡隐形切",
+      "nameEn": "invisible-cut",
+      "category": "转场"
+    },
+    {
+      "stem": "LightLeakBurn",
+      "path": "v2/transition/transition-hidden-cut/LightLeakBurn",
+      "duration": 130,
+      "name": "琥珀漏光烧切",
+      "nameEn": "light-leak-burn",
+      "category": "转场"
+    },
+    {
+      "stem": "VersusSlam",
+      "path": "v2/transition/transition-hidden-cut/VersusSlam",
+      "duration": 105,
+      "name": "对撞开屏",
+      "nameEn": "versus-slam",
+      "category": "转场"
+    },
+    {
+      "stem": "LetterformZoom",
+      "path": "v2/transition/transition-travel/LetterformZoom",
+      "duration": 150,
+      "name": "字腔穿越",
+      "nameEn": "letterform-zoom",
+      "category": "转场"
+    },
+    {
+      "stem": "WhiteFlashLogoSimplifyCut",
+      "path": "v2/transition/white-flash-logo-simplify-cut/WhiteFlashLogoSimplifyCut",
+      "duration": 120,
+      "name": "冲白降维切换",
+      "nameEn": "white-flash-logo-simplify-cut",
+      "category": "转场"
+    },
+    {
+      "stem": "BlindsSlice",
+      "path": "v2/transition/wipe-transitions/BlindsSlice",
+      "duration": 132,
+      "name": "百叶窗切条",
+      "nameEn": "blinds-slice",
+      "category": "转场"
+    },
+    {
+      "stem": "BlurSlide",
+      "path": "v2/typography/blur-slide/BlurSlide",
+      "duration": 120,
+      "name": "逐词模糊入场",
+      "nameEn": "blur-slide",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "CountdownArcScatter",
+      "path": "v2/typography/countdown-arc-scatter/CountdownArcScatter",
+      "duration": 100,
+      "name": "表盘数字扫过",
+      "nameEn": "countdown-arc-scatter",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "FlyingWords",
+      "path": "v2/typography/flying-words/FlyingWords",
+      "duration": 180,
+      "name": "词语纵深隧道",
+      "nameEn": "flying-words",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "GlitchCycle",
+      "path": "v2/typography/glitch-cycle/GlitchCycle",
+      "duration": 168,
+      "name": "乱码轮播",
+      "nameEn": "glitch-cycle",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "MarkerUnderlineTitle",
+      "path": "v2/typography/marker-underline-title/MarkerUnderlineTitle",
+      "duration": 75,
+      "name": "马克笔下划线",
+      "nameEn": "marker-underline-title",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "PaperTitleCard",
+      "path": "v2/typography/paper-title-card/PaperTitleCard",
+      "duration": 55,
+      "name": "纸张标题卡",
+      "nameEn": "paper-title-card",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "TitleDemoteToLabel",
+      "path": "v2/typography/title-demote-to-label/TitleDemoteToLabel",
+      "duration": 246,
+      "name": "标题降格标签",
+      "nameEn": "title-demote-to-label",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "TypewriterErrorRetype",
+      "path": "v2/typography/typewriter-moves/TypewriterErrorRetype",
+      "duration": 160,
+      "name": "误删重打",
+      "nameEn": "error-retype",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "VerticalWordRollBlurCycle",
+      "path": "v2/typography/vertical-word-roll-blur-cycle/VerticalWordRollBlurCycle",
+      "duration": 150,
+      "name": "竖向词条滚轮",
+      "nameEn": "vertical-word-roll-blur-cycle",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "WordRelayFilmstrip",
+      "path": "v2/typography/word-relay-filmstrip/WordRelayFilmstrip",
+      "duration": 180,
+      "name": "胶片词接力",
+      "nameEn": "word-relay-filmstrip",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "BezierSourceConvergeMerge",
+      "path": "v2/ui-entrance/bezier-source-converge-merge/BezierSourceConvergeMerge",
+      "duration": 168,
+      "name": "曲线汇流吞并",
+      "nameEn": "bezier-source-converge-merge",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "CardStack",
+      "path": "v2/ui-entrance/card-stack/CardStack",
+      "duration": 150,
+      "name": "牌堆扇展",
+      "nameEn": "card-stack",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "Carousel3D",
+      "path": "v2/ui-entrance/carousel-3d/Carousel3D",
+      "duration": 168,
+      "name": "环形画廊",
+      "nameEn": "carousel-3d",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "ClonerDepthEcho",
+      "path": "v2/ui-entrance/cloner-depth-echo/ClonerDepthEcho",
+      "duration": 138,
+      "name": "克隆纵深回响",
+      "nameEn": "cloner-depth-echo",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "DeckDealFlyin",
+      "path": "v2/ui-entrance/deck-deal-flyin/DeckDealFlyin",
+      "duration": 150,
+      "name": "发牌飞入",
+      "nameEn": "deck-deal-flyin",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "DocParkLeftPillDeal",
+      "path": "v2/ui-entrance/doc-park-left-pill-deal/DocParkLeftPillDeal",
+      "duration": 174,
+      "name": "文档驻留发牌",
+      "nameEn": "doc-park-left-pill-deal",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "DocumentTypewriterReveal",
+      "path": "v2/ui-entrance/document-typewriter-reveal/DocumentTypewriterReveal",
+      "duration": 150,
+      "name": "文档打字揭示",
+      "nameEn": "document-typewriter-reveal",
+      "category": "文字与字卡"
+    },
+    {
+      "stem": "ContactShadowLift",
+      "path": "v2/ui-entrance/element-body-moves/ContactShadowLift",
+      "duration": 150,
+      "name": "接触阴影抬升",
+      "nameEn": "contact-shadow-lift",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "IntegrationHubMap",
+      "path": "v2/ui-entrance/integration-hub-map/IntegrationHubMap",
+      "duration": 150,
+      "name": "集成星图",
+      "nameEn": "integration-hub-map",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "ListReveal",
+      "path": "v2/ui-entrance/list-reveal/ListReveal",
+      "duration": 120,
+      "name": "逐项找位",
+      "nameEn": "list-reveal",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "ListStackPress",
+      "path": "v2/ui-entrance/list-stack-press/ListStackPress",
+      "duration": 88,
+      "name": "列表堆叠压弹",
+      "nameEn": "list-stack-press",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "NeonFrameForerunOrbit",
+      "path": "v2/ui-entrance/neon-frame-orbit-drop/NeonFrameForerunOrbit",
+      "duration": 140,
+      "name": "霓虹框环绕齐落",
+      "nameEn": "neon-frame-orbit-drop",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "PageWaterfallWall",
+      "path": "v2/ui-entrance/page-waterfall-wall/PageWaterfallWall",
+      "duration": 150,
+      "name": "页面瀑布墙",
+      "nameEn": "page-waterfall-wall",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "ResearchCardStackScroll",
+      "path": "v2/ui-entrance/research-card-stack-scroll/ResearchCardStackScroll",
+      "duration": 144,
+      "name": "论文卡叠压",
+      "nameEn": "research-card-stack-scroll",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "RowEmbed",
+      "path": "v2/ui-entrance/row-embed/RowEmbed",
+      "duration": 68,
+      "name": "行元素嵌入",
+      "nameEn": "row-embed",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "ValueStaggerGradient",
+      "path": "v2/ui-entrance/value-stagger-gradient/ValueStaggerGradient",
+      "duration": 150,
+      "name": "数值梯度铺开",
+      "nameEn": "value-stagger-gradient",
+      "category": "界面登场与陈列"
+    },
+    {
+      "stem": "BentoLightUp",
+      "path": "v2/ui-entrance/wall-reveal-moves/BentoLightUp",
+      "duration": 150,
+      "name": "逐格点亮",
+      "nameEn": "bento-light-up",
+      "category": "界面登场与陈列"
     }
   ]
 }

@@ -1,0 +1,78 @@
+{
+  "description": "Shared Node & Python test vectors for LS08-LS12 listenability gates",
+  "cases": [
+    {
+      "name": "ls08_question_ratio_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS08_QUESTION_RATIO"],
+      "segments": [
+        { "id": "S01", "display_text": "为什么今年手机全涨价了？大家拆开配置表看一眼，其实账面非常清楚。", "fact_ids": [], "fact_exempt": "hook" },
+        { "id": "S02", "display_text": "芯片到底贵了多少钱？一颗旗舰芯片采购价涨到一千二百块钱，直接拉高整机成本。", "fact_ids": ["F01"] },
+        { "id": "S03", "display_text": "内存条为什么也跟着翻倍？上游三大厂把产能挪给算力中心，消费级供应瞬间收紧。", "fact_ids": ["F02"] },
+        { "id": "S04", "display_text": "渠道加价到底占了多少？线下门店为了保住现金流，把出货价往上抬了三百块。", "fact_ids": ["F03"] },
+        { "id": "S05", "display_text": "这一轮调价还会持续多久，供应链排期已经锁到了明年第二季度，短期很难回落。", "fact_ids": ["F04"] },
+        { "id": "S06", "display_text": "消费者手里的预算怎么分配，其实避开首发溢价三个月，就能省下六百块。", "fact_ids": [], "fact_exempt": "bookend" }
+      ]
+    },
+    {
+      "name": "ls09_uniform_pacing_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS09_PACING_VARIANCE"],
+      "segments": [
+        { "id": "S01", "display_text": "今天我们把这份公开财报摊开来算笔实账，先看最核心的成本变化，过去一年上游晶圆代工报价从每片一万二涨到一万五，折合到每一台出厂终端大约多出八十块钱，这部分压力最后全压在整机厂的毛利表里，没有任何缓冲余地，厂家只能通过削减赠品和压缩渠道返点来硬扛过去。", "fact_ids": ["F01"] },
+        { "id": "S02", "display_text": "再看第二块硬支出，高密度闪存颗粒的季度合约价连续三个季度上调，单机二百五十六吉的存储模组采购价多出一百一十块钱，整机厂为了不把零售价推过心理红线，只能把低配版本的出货比例砍掉一半，让更多买家去选高溢价的大容量机型来补齐整盘毛利空间。", "fact_ids": ["F02"] },
+        { "id": "S03", "display_text": "第三块变化来自电池与散热模组，高能量密度硅碳负极电芯良品率还在爬坡期，单块电芯采购价比上一代贵了四十五块钱，再加上更大面积的均热板与中框加工费，整套机身结构件加起来又多吃掉七十块钱，这些零散涨价叠在一起就变成了肉眼可见的售价上浮。", "fact_ids": ["F03"] },
+        { "id": "S04", "display_text": "第四块容易被忽略的是研发摊销，每一代旗舰平台从立项到开模要烧掉数亿元人民币，如果全年出货量达不到八百万台的盈亏线，分摊到每台手机上的固定成本就会直接暴涨一百二十块钱，这也是为什么中小品牌今年几乎不敢轻易押注全新模具的根本原因。", "fact_ids": ["F04"] },
+        { "id": "S05", "display_text": "第五块压力藏在影像传感器里，一英寸大底主摄加上潜望长焦双模组，单机采购价轻松突破五百块钱，为了控制整机重量和厚度，镜片良率损耗还要再吃掉一成预算，所以厂商在中端机型上普遍选择沿用去年的旧主摄，只在算法调校上做常规迭代更新。", "fact_ids": ["F05"] },
+        { "id": "S06", "display_text": "第六块变量是海外物流与关税波动，海运集装箱价格虽然比前年回落不少，但部分新兴市场的进口组件税率上调了五个百分点，逼得头部厂商不得不把组装线搬到当地去建厂，前期厂房折旧和人员培训费算下来，每台海外出货机型又多了三十五块钱隐性开销。", "fact_ids": ["F06"] },
+        { "id": "S07", "display_text": "第七块账在售后与质保准备金里，随着旗舰机屏幕越做越贵，官方碎屏险的赔付成本水涨船高，一块高频调光曲面屏的备件采购价接近九百块钱，厂家必须在每台售出机器的财务模型里提前计提更高的维修拨备，这部分看不见的费用同样要由整机定价来消化。", "fact_ids": ["F07"] },
+        { "id": "S08", "display_text": "最后把这七笔明暗成本全部加总起来，一台标价四千九百九十九块钱的旗舰机，光是硬件与履约刚性增量就已经超过四百五十块钱，留给营销和渠道分成的空间被挤压到历史低点，所以今年想靠等降价捡漏并不容易，选对配置比盲目追新更实在得多。", "fact_ids": ["F08"] }
+      ]
+    },
+    {
+      "name": "ls10_institution_and_translationese_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS10_INSTITUTION_REPEAT", "LS10_TRANSLATIONESE"],
+      "segments": [
+        { "id": "S01", "display_text": "集邦咨询测算显示，今年第一季度内存价格上涨明显，同时集邦报告指出产能依然偏紧。", "fact_ids": ["F01"] },
+        { "id": "S02", "display_text": "集邦进一步披露，服务器订单持续挤占消费级晶圆，以实现利润最大化为目标调整排产。", "fact_ids": ["F02"] },
+        { "id": "S03", "display_text": "集邦最新追踪提到现货价继续走高，集邦预计下季度仍将维持高位。", "fact_ids": ["F03"] }
+      ]
+    },
+    {
+      "name": "ls11_weak_currency_unanchored_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS11_FOREIGN_CURRENCY_UNANCHORED"],
+      "segments": [
+        { "id": "S01", "display_text": "这家存储巨头单季资本开支砸下 11 万亿韩元，全部优先流向高带宽内存产线。", "fact_ids": ["F01"] },
+        { "id": "S02", "display_text": "消费级模组工厂的排期随之被往后推了整整两个季度，交货周期拉长。", "fact_ids": ["F02"] }
+      ]
+    },
+    {
+      "name": "ls12_empty_fact_and_dup_fact_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS12_FACT_GAIN"],
+      "segments": [
+        { "id": "S01", "display_text": "先看第一笔核心账单，单机存储成本比去年贵了一百二十块钱。", "fact_ids": ["F01"] },
+        { "id": "S02", "display_text": "这笔涨价其实并不意外，上游大厂早就释放过控产信号，终端厂家只能被动接受。", "fact_ids": [] },
+        { "id": "S03", "display_text": "所以单机成本涨了一百二十块钱之后，中端机型的利润空间几乎被全部吞噬干净。", "fact_ids": ["F01"] }
+      ]
+    },
+    {
+      "name": "ls10_013ev_translationese_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS10_TRANSLATIONESE"],
+      "segments": [
+        { "id": "S01", "display_text": "材料学前沿期刊的优化模型直接证实，线性算法会严重高估封装产能。", "fact_ids": ["F01"] }
+      ]
+    },
+    {
+      "name": "ls10_linear_growth_colloquial_pass_v2",
+      "schema_version": 2,
+      "expect_block_codes": [],
+      "segments": [
+        { "id": "S01", "display_text": "这几年国产电车的出口量不是线性增长，而是一年直接翻一番，光去年就多卖了一百多万辆。", "fact_ids": ["F01"] }
+      ]
+    }
+  ]
+}

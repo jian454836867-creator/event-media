@@ -34,8 +34,8 @@ export const demoProject = (): ProjectData => {
         kind: "shot",
         clips: [
           clip("inkpress-title-card", 0, 110, { text: "Every shot, *tuned* in one place." }),
-          clip("demo:HitCounter", 110, 352),
-          clip("demo:CrashImpactReal", 462, 252),
+          clip("arch-tally-number", 110, 352, {}, 1),
+          clip("arch-drop-curve", 462, 252, {}, 1),
           clip("inkpress-title-card", 714, 110, { text: "Drag a card. *Tweak* it. Export." }),
         ],
       },

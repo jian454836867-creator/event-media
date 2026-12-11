@@ -4,25 +4,14 @@
  * 任意 Antigravity 会话执行此脚本即可自动刷新最新的端口、CSRF Token 与 Project ID。
  * 环境变量为空时不抹除已持久化的有效配置。
  */
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFileAtomic } from '../shared/fs-clean.mjs';
+import { isExecutableFile } from '../shared/media-bin.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const BRIDGE_FILE = resolve(HERE, '..', '..', 'workbench', '.agy-bridge.json');
-
-function isExecutable(p) {
-  if (!p) return false;
-  try {
-    const st = statSync(p);
-    if (!st.isFile()) return false;
-    accessSync(p, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export function findAgyBin(env = process.env) {
   const pathDirs = String(env.PATH || '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean);
@@ -34,7 +23,7 @@ export function findAgyBin(env = process.env) {
     ...pathDirs.map((d) => join(d, 'agy')),
   ].filter(Boolean);
   for (const p of candidates) {
-    if (isExecutable(p)) return p;
+    if (isExecutableFile(p)) return p;
   }
   return '';
 }
@@ -56,7 +45,7 @@ export function syncAgyBridge(bridgeFile = BRIDGE_FILE, env = process.env, cwd =
   const prevProjectId = String(prev.projectId || '').trim();
   const projectId = isExternalVolume ? prevProjectId : (envProjectId || prevProjectId);
   const detectedBin = findAgyBin(env);
-  const agyBin = detectedBin || (isExecutable(prev.agyBin) ? prev.agyBin : '');
+  const agyBin = detectedBin || (isExecutableFile(prev.agyBin) ? prev.agyBin : '');
 
   const payload = {
     lsAddress,

@@ -9,6 +9,7 @@ const AUDITORS = new Set(['codex', 'antigravity_llm', 'human']);
 
 export const MASTER_PRON_PATH = path.join(CONFIG_DIR, 'master_pronunciation.json');
 export const PRON_USAGE_STATS_PATH = path.join(CONFIG_DIR, '.pronunciation_usage_stats.json');
+export const PRON_DENYLIST_PATH = path.join(CONFIG_DIR, 'pronunciation-denylist.json');
 export const HIGH_FREQ_PROMOTION_THRESHOLD = 2;
 
 export function getMasterPronPath() {
@@ -19,7 +20,36 @@ export function getPronUsageStatsPath() {
   return path.resolve(process.env.EVENT_MEDIA_PRON_STATS_PATH || PRON_USAGE_STATS_PATH);
 }
 
-export function readMasterPronunciationAnchor() {
+export function readPronunciationDenylist() {
+  const raw = readJsonSafe(PRON_DENYLIST_PATH, {}) || {};
+  return {
+    bareAsciiMaxLen: Number(raw.bare_ascii_max_len ?? 2),
+    allow: new Set(Array.isArray(raw.allow) ? raw.allow.map((x) => String(x).trim()) : []),
+    explicit: new Set(Array.isArray(raw.explicit) ? raw.explicit.map((x) => String(x).trim()) : []),
+    cjkSingleChar: new Set(Array.isArray(raw.cjk_single_char) ? raw.cjk_single_char.map((x) => String(x).trim()) : []),
+  };
+}
+
+/**
+ * Check whether a term is denied from global promotion (master_pronunciation.json & tts-user-lexicon.json).
+ * Compound terms such as "GB/T", "16GB", "GB 48093" are NOT denied.
+ */
+export function isTermDeniedFromGlobalPromotion(term) {
+  const clean = String(term || '').trim();
+  if (!clean) return true;
+  const deny = readPronunciationDenylist();
+  if (deny.allow.has(clean)) return false;
+  if (deny.explicit.has(clean)) return true;
+  if (/^[A-Za-z0-9]+$/.test(clean) && clean.length <= deny.bareAsciiMaxLen) return true;
+  if (clean.length === 1 && deny.cjkSingleChar.has(clean)) return true;
+  return false;
+}
+
+/**
+ * Authoritative system master lexicon (ONLY master_pronunciation.json).
+ * Episodes MUST NOT contradict this layer.
+ */
+export function readAuthoritativeMaster() {
   const doc = readJsonSafe(getMasterPronPath(), {}) || {};
   const map = Object.create(null);
   if (doc.entries && typeof doc.entries === 'object' && !Array.isArray(doc.entries)) {
@@ -32,6 +62,31 @@ export function readMasterPronunciationAnchor() {
     if (k.trim() && v.trim() && !map[k.trim()]) map[k.trim()] = v.trim();
   }
   return { doc, map };
+}
+
+/**
+ * Suggested user lexicon (.creator-profile/tts-user-lexicon.json).
+ * Used to pre-fill scan _hits; episode entries / cleared_terms take precedence without blocking.
+ */
+export function readSuggestedUserLexicon(options = {}) {
+  const map = Object.create(null);
+  try {
+    const profDir =
+      options.profileDir || process.env.EVENT_MEDIA_PROFILE_DIR || path.resolve(path.dirname(getMasterPronPath()), '../../.creator-profile');
+    const userLex = readJsonSafe(path.join(profDir, 'tts-user-lexicon.json'), null);
+    if (userLex?.entries && typeof userLex.entries === 'object') {
+      for (const [k, v] of Object.entries(userLex.entries)) {
+        const key = k.trim();
+        const val = typeof v === 'string' ? v.trim() : '';
+        if (key && val && !isTermDeniedFromGlobalPromotion(key)) {
+          map[key] = val;
+        }
+      }
+    }
+  } catch {
+    /* silent resilience */
+  }
+  return { map };
 }
 
 /**
@@ -123,13 +178,15 @@ export function detectSuspiciousScriptTerms(segments) {
 export function validatePronunciationGate(episodeDir, {
   scriptPath = path.join(episodeDir, 'script.json'),
   pronPath = path.join(episodeDir, 'pronunciation.json'),
+  profileDir,
 } = {}) {
   const scriptDoc = readJsonSafe(scriptPath, null);
   const pronDoc = readJsonSafe(pronPath, null);
   validateScript(scriptDoc);
   const blockers = [];
 
-  const { map: masterMap } = readMasterPronunciationAnchor();
+  const { map: masterMap } = readAuthoritativeMaster();
+  const { map: suggestedMap } = readSuggestedUserLexicon({ profileDir });
   const fp = computeScriptAudioFingerprint(scriptDoc, masterMap);
 
   if (!pronDoc || typeof pronDoc !== 'object') {
@@ -201,13 +258,23 @@ export function validatePronunciationGate(episodeDir, {
     }
   }
 
+  const clearedSet = new Set(
+    (Array.isArray(pronDoc.cleared_terms) ? pronDoc.cleared_terms : [])
+      .map((x) => (typeof x === 'string' ? x.trim() : String(x?.term || '').trim()))
+      .filter(Boolean)
+  );
+  const filteredSuggested = Object.create(null);
+  for (const [k, v] of Object.entries(suggestedMap)) {
+    if (!clearedSet.has(k)) filteredSuggested[k] = v;
+  }
+
   return {
     ok: blockers.length === 0,
     blockers,
     script_fingerprint: fp.fingerprint,
     episode_lexicon_hash: currentEpisodeLexiconHash,
     script: scriptDoc,
-    lexicon: { ...currentEpisodeEntries, ...masterMap },
+    lexicon: { ...filteredSuggested, ...currentEpisodeEntries, ...masterMap },
   };
 }
 
@@ -261,7 +328,7 @@ export function verifyAndStampEpisodePronunciation(episodeId) {
     }
   }
 
-  const { doc: masterDoc, map: masterMap } = readMasterPronunciationAnchor();
+  const { doc: masterDoc, map: masterMap } = readAuthoritativeMaster();
   const draftFingerprint = computeScriptAudioFingerprint(scriptDoc, masterMap).fingerprint;
   if (rawPron.script_fingerprint !== draftFingerprint) {
     violations.push({ type: 'STALE_AUDIT', detail: '剧本或全局词表已变更。请重新扫描并复核当期词表' });
@@ -409,6 +476,7 @@ export function verifyAndStampEpisodePronunciation(episodeId) {
 
   for (const [term, spoken] of Object.entries(finalEpisodeMap)) {
     if (masterMap[term]) continue;
+    if (isTermDeniedFromGlobalPromotion(term)) continue;
     const prev = Object.hasOwn(usageStats, term) ? usageStats[term] : null;
     const legacy = Object.fromEntries((prev?.episodes ?? []).map((episode) => [episode, prev.spoken]));
     const readings = { ...(prev?.readings ?? legacy), [canonicalId]: spoken };

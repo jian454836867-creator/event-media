@@ -36,15 +36,15 @@ export const GrowZoomShot: React.FC<GrowZoomShotProps> = (props) => {
   const expandP = interpolate(frame, [expandStart, expandStart + 18], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="GrowZoomShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={110}>
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', gap: 22 }}>
           {/* 上方总览条 */}
           <div
             style={{
               borderRadius: 20,
-              background: '#171921',
-              border: '1.5px solid rgba(255,255,255,0.14)',
+              background: tokens.darkPanelBg,
+              border: `1.5px solid ${tokens.darkPanelBorder}`,
               padding: '18px 28px',
               display: 'grid',
               gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
@@ -58,8 +58,8 @@ export const GrowZoomShot: React.FC<GrowZoomShotProps> = (props) => {
                 style={{
                   borderRadius: 12,
                   padding: '14px 18px',
-                  background: idx === 1 ? tokens.accent : 'rgba(255,255,255,0.06)',
-                  color: idx === 1 ? tokens.accentInk : '#A1A1A6',
+                  background: idx === 1 ? tokens.accent : tokens.darkPanelAltBg,
+                  color: idx === 1 ? tokens.accentInk : tokens.darkPanelMuted,
                   fontSize: 28,
                   fontWeight: 900,
                   textAlign: 'center',
@@ -80,7 +80,7 @@ export const GrowZoomShot: React.FC<GrowZoomShotProps> = (props) => {
               borderRadius: 24,
               background: tokens.paperBg,
               border: `3.5px solid ${tokens.accent}`,
-              boxShadow: '0 26px 68px rgba(0,0,0,0.48)',
+              boxShadow: tokens.shadowLg,
               padding: '40px 52px',
               display: 'flex',
               flexDirection: 'column',

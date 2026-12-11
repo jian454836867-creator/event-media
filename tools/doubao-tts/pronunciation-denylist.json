@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "description": "多义短词与单字多音字禁晋升黑名单（R13）：禁止以下词条自动晋升到 master_pronunciation.json 或 .creator-profile/tts-user-lexicon.json。复合词（如 GB/T、16GB、GB 48093）不受影响。",
+  "bare_ascii_max_len": 2,
+  "allow": [
+    "AI",
+    "KV"
+  ],
+  "explicit": [
+    "GB",
+    "MB",
+    "TB",
+    "KB",
+    "PB",
+    "HR",
+    "BT",
+    "OS",
+    "PC",
+    "TV",
+    "EV",
+    "AR",
+    "VR",
+    "PR",
+    "IP",
+    "ID",
+    "UI",
+    "UX",
+    "QA",
+    "IT",
+    "PM",
+    "OK",
+    "VS",
+    "H1",
+    "H2",
+    "4P",
+    "4K",
+    "8K"
+  ],
+  "cjk_single_char": [
+    "单",
+    "行",
+    "重",
+    "长",
+    "盖",
+    "种",
+    "折",
+    "宁",
+    "处"
+  ]
+}

@@ -103,7 +103,7 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
         const tsCfg = JSON.parse(readFileSync(projTsPath, "utf8"));
         const paths = tsCfg?.compilerOptions?.paths;
         if (paths && Object.keys(paths).length > 0) {
-          console.warn(`[workbench] 警告：工程 tsconfig.json 定义了自定义路径别名（${Object.keys(paths).join(", ")}），工作台仅内置 @proj/@demos 别名`);
+          console.warn(`[workbench] 警告：工程 tsconfig.json 定义了自定义路径别名（${Object.keys(paths).join(", ")}），工作台仅内置 @proj/@demos/@lib 别名`);
         }
       }
     } catch { /* non-fatal diagnostic */ }

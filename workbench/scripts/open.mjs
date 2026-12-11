@@ -80,9 +80,15 @@ if (relink && !managed && (await alive())) {
   );
 }
 let previousSrc = null;
-try { previousSrc = realpathSync(join(wb, "proj")); } catch { /* unlinked */ }
+let activeProjectDir = null;
+try {
+  previousSrc = realpathSync(join(wb, "proj"));
+  const parentDir = resolve(previousSrc, "..");
+  activeProjectDir = parentDir.endsWith("/remotion") ? resolve(parentDir, "..") : parentDir;
+} catch { /* unlinked */ }
 if (positional[0]) {
   const projectDir = resolve(positional[0]);
+  activeProjectDir = projectDir;
   if (!existsSync(projectDir)) die(`工程目录不存在：${projectDir}`, 2);
   const candidates = [join(projectDir, "src"), join(projectDir, "remotion", "src")];
   const srcDir = candidates.find((d) => existsSync(d) && readdirSync(d).some((f) => /^(Root|index|entry|workbench)\.tsx?$/.test(f)));
@@ -172,11 +178,11 @@ if (await alive()) {
 }
 
 // —— 4.5 后台非阻塞预热内置 SSD 预览代理（不阻塞工作台打开，未就绪文件透明回退原画）——
-if (proj && !(delivering && flag("no-open"))) {
+if (activeProjectDir && !(delivering && flag("no-open"))) {
   try {
     const proxyScript = join(wb, "scripts", "gen-preview-proxies.mjs");
     if (existsSync(proxyScript)) {
-      spawn(process.execPath, [proxyScript, proj], {
+      spawn(process.execPath, [proxyScript, activeProjectDir], {
         cwd: wb,
         detached: true,
         stdio: "ignore",

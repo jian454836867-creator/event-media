@@ -9,9 +9,9 @@
 - 每镜头关键静帧（`verify-episode.mjs` / `sample-stills.mjs` 单 Chromium 批量产出至 `out/qa/`）与工程源码（按默认「交付到成片库、不预先整片渲染」流程执行时，不要求提供 MP4，仅需验证 MP4 成片的条目如 A8 双版成片对比/实测削波标注「未渲染阶段跳过，由用户在导出库渲染时勾选」；若用户当次明确要求渲染 MP4，则同时提供最新成片 MP4）；
 - 选题简报（`文案/topic-brief.json`）、一手调研档案（`文案/research-dossier.json`）与立项固化证据快照（`文案/locked-evidence.json`）；
 - 设计规范与分镜表（`design-spec.md`、视觉方向/tokens、功能/论点到镜头卡映射与素材覆盖表 `素材/asset-coverage.json`）；
-- 选用的 Gallery 卡名与具体变体、`gallery/api/library.json` 对应记录及定位到的准确 demo TSX 源码；
-- 最终口播脚本（`文案/script.json`）、字幕与配音质检报告（`文案/review/audio_qa_report.json`）、渲染期 DOM 几何门禁报告（`文案/review/hf-layout-report.json`，机器已硬拦截文字截断/压底栏/小字/3D 坍塌，终审聚焦叙事张力、视觉隐喻准确度与音画情绪契合度）、前置 QA 报告（`文案/review/pre-deliver-qa.json`）与音效清单（`audio-manifest.json`）；
-- 选中的 `references/shots/*.md` 与 `references/aesthetic-rules.md`；
+- 选用的编辑部母版与过场清单（对照单一事实源 `assets/lib/catalog/catalog.ts` 与 `references/editorial-archetypes.md`）；
+- 最终口播脚本（`文案/script.json`）、字幕与配音质检报告（`文案/review/audio_qa_report.json`）、渲染期 DOM 几何与 Props 契约门禁报告（`文案/review/hf-layout-report.json`，机器已硬拦截文字截断/压底栏/小字/3D 坍塌/`HF_PROPS_CONTRACT`，终审聚焦叙事张力、视觉隐喻准确度与音画情绪契合度）、前置 QA 报告（`文案/review/pre-deliver-qa.json`）与音效清单（`audio-manifest.json`）；
+- `references/editorial-archetypes.md` 与 `references/aesthetic-rules.md`；
 - 8 平台交付包（`交付包/package.json`）与数据合规口径。
 
 缺少某项输入时标记“无法验证”，不要自行猜测制作基准。索引、卡片文档、
@@ -23,7 +23,7 @@ demo 源码与 Gallery 参考样片互相冲突时，明确报告冲突来源，
 
 - P1：核心反差命题、受众痛点与独有观点是否清楚；
 - P2：成片是否把篇幅集中在 `topic-brief.json` 确定的核心论点与 T1–T4 2.0 叙事骨架上；
-- P3：画面数字、论文 ID、样本人群、机构名与 `research-dossier.json` / `locked-evidence.json` / `script.json` 是否 100% 零矛盾；
+- P3：画面数字、论文 ID、样本人群、机构名与 `research-dossier.json` / `locked-evidence.json` / `script.json` 是否 100% 零矛盾；**眼耳分流豁免**：凡列入 `文案/vernacular-ledger.json` 的 `visual_only_terms` 且已在对应镜头 `SourceCredit` / `EvidenceShot` 中清晰呈现的，即视为出处闭环，不要求口播念出；
 - P4：是否存在脱离一手证据的夸大定性、营销号硬凑口诀或单列片尾免责泄气幕。
 
 ### F — 论点与画面信息完整性
@@ -93,6 +93,15 @@ demo 源码与 Gallery 参考样片互相冲突时，明确报告冲突来源，
   Remotion 是否读随工程保存的文件，未将测量或热度冒充试听结论。
 - A11（采用豆包旁白时）：`review/audio_qa_report.json` 必须为 `PASS`（交付的 48kHz 单段 WAV 真峰值 `<= -1.0 dBTP`、响度极差 `<= 1.8 LU`），且 `src/narration.generated.json` 中 `estimated` 为空数组（全部镜头具备豆包服务级词轴，无静默字符均分退化）。
 
+### N — 口播听感（独立于镜头/字幕规则）
+
+- N1：通读 `文案/script.json`，核对逗号占比与断句自然度，确认无电报结巴腔、无句号劈断主谓宾/动宾（同步核查 `LS01` / `LS02` 机审结果）；
+- N2：核对数字表达，确认每幕核心账单优先使用单台/单人人民币或时间实账，无连续百分比报菜名、无“X 年 Y 期刊指出”学术报幕腔，且未把预印本平台（如 Research Square / arXiv）当成研究机构念出；
+- N3：核对开场 30 秒时间锚点与事件先后顺序，确认与制作日期一致（无裸念未来日期、无错写“同一天”），且未在开场硬塞风控免责台词；
+- N4：核对收尾建议，确认消费/民生题给出了普通人在柜台前可直接照做的明确取舍铁律（不带英文缩写和“查口碑/看账单”等空泛指令）；
+- N5：核对篇章节奏与设问/机构复读（同步核查 `LS08–LS11` 机审结果与 `文案/review/script-ear-check.json` 盲听签章），确认具备长短段变速、无匀速模具感、无弱体感外币失锚；
+- N6：核对每段事实增益与眼耳分流（同步核查 `LS12` 与 `文案/vernacular-ledger.json`），确认无水词空转段、无 `visual_only_terms` 泄露到口播。
+
 ### Q — 视觉技术质量
 
 完整执行 `aesthetic-rules.md`。至少检查文字锐度、构图、圆角遮罩、3D 纹理
@@ -125,7 +134,7 @@ P1 ✓ 核心反差命题、受众痛点与一手数据锚点清楚。
 
 ## 防重复审核硬规则（严禁死循环）
 
-1. **分级判定**：仅 `[P0 阻断]` 项（数字/出处矛盾、文字压字幕或压角标、严重遮挡/透字/裁切、冻帧、音频 QA 未通过、关键功能缺失）才触发返工；`[P2 建议]` 仅记录备忘，**严禁因 P2 建议触发重渲与复审**。
+1. **分级判定**：仅 `[P0 阻断]` 项（数字/出处矛盾、**口播听感 N1/N3 违例或 LS01–LS07 听感机审阻断**、文字压字幕或压角标、严重遮挡/透字/裁切、冻帧、音频 QA 未通过、关键功能缺失）才触发返工；`[P2 建议]` 仅记录备忘，**严禁因 P2 建议触发重渲与复审**。
 2. **最多 2 轮封顶**：
    - 第 1 轮：全量独立终检；无 `[P0 阻断]` 直接 `PASS` 归档。
    - 第 2 轮（仅当第 1 轮存在 `[P0 阻断]`）：**只做增量复核**——主 Agent 修复 P0 问题并重渲对应静帧后，第 2 轮子代理**只复核被修改过的镜头与对应帧**，不再把未改动镜头从头全审一遍；P0 清零即强制 `PASS` 归档，**严禁开启第 3 轮无限微调**。

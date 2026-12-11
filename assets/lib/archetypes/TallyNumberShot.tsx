@@ -79,7 +79,7 @@ export const TallyNumberShot: React.FC<TallyNumberShotProps> = (props) => {
   const muted = isLightCard ? tokens.paperInkMuted : tokens.textMuted;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="TallyNumberShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={150}>
         <div
           style={{
@@ -88,7 +88,7 @@ export const TallyNumberShot: React.FC<TallyNumberShotProps> = (props) => {
             borderRadius: 26,
             background: cardBg,
             border: `2px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 28px 72px rgba(0,0,0,0.46)',
+            boxShadow: tokens.shadowLg,
             padding: '44px 64px',
             display: 'flex',
             flexDirection: 'column',

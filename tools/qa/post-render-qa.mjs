@@ -102,8 +102,30 @@ export async function runPostRenderQa(mp4Path) {
   const meanVolLine = stderrLines.find((l) => l.includes('mean_volume:'));
   const meanVolumeDb = meanVolLine ? Number(meanVolLine.match(/mean_volume:\s*([-\d.]+)/)?.[1] ?? NaN) : null;
 
-  // ebur128=peak=true summary block prints "True peak:\n    Peak: -1.2 dBFS"
+  // ebur128=peak=true summary block prints Integrated loudness (I:), LRA:, and True peak:
+  let integratedLufs = null;
+  let loudnessRangeLu = null;
   let truePeakDb = null;
+  const intIdx = stderrLines.findIndex((l) => /Integrated loudness:/i.test(l));
+  if (intIdx >= 0) {
+    for (let i = intIdx; i < Math.min(stderrLines.length, intIdx + 4); i += 1) {
+      const m = stderrLines[i].match(/\bI:\s*([-\d.]+)\s*LUFS/i);
+      if (m && Number.isFinite(Number(m[1]))) {
+        integratedLufs = Number(m[1]);
+        break;
+      }
+    }
+  }
+  const lraIdx = stderrLines.findIndex((l) => /Loudness range:/i.test(l));
+  if (lraIdx >= 0) {
+    for (let i = lraIdx; i < Math.min(stderrLines.length, lraIdx + 4); i += 1) {
+      const m = stderrLines[i].match(/\bLRA:\s*([-\d.]+)\s*LU/i);
+      if (m && Number.isFinite(Number(m[1]))) {
+        loudnessRangeLu = Number(m[1]);
+        break;
+      }
+    }
+  }
   const tpIdx = stderrLines.findIndex((l) => /True peak:/i.test(l));
   if (tpIdx >= 0) {
     for (let i = tpIdx; i < Math.min(stderrLines.length, tpIdx + 4); i += 1) {
@@ -178,6 +200,8 @@ export async function runPostRenderQa(mp4Path) {
     sizeMB: Number((Number(meta.format?.size || 0) / 1048576).toFixed(2)),
     maxVolumeDb,
     meanVolumeDb,
+    integratedLufs,
+    loudnessRangeLu,
     truePeakDb,
     audioClipping,
     scanExitCode: scan.status,

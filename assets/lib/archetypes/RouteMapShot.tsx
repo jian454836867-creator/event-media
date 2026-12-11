@@ -57,16 +57,16 @@ export const RouteMapShot: React.FC<RouteMapShotProps> = (props) => {
   }
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="RouteMapShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
             width: '100%',
             height: '100%',
             borderRadius: 24,
-            background: '#0F172A',
-            border: '2px solid rgba(255,255,255,0.14)',
-            boxShadow: '0 26px 68px rgba(0,0,0,0.52)',
+            background: tokens.darkPanelBg,
+            border: `2px solid ${tokens.darkPanelBorder}`,
+            boxShadow: tokens.shadowLg,
             padding: 16,
             boxSizing: 'border-box',
             opacity: cardP,
@@ -90,7 +90,8 @@ export const RouteMapShot: React.FC<RouteMapShotProps> = (props) => {
                   y={d.cy}
                   width="3"
                   height="3"
-                  fill={d.land ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.05)'}
+                  fill={tokens.darkPanelText}
+                  fillOpacity={d.land ? 0.22 : 0.05}
                 />
               ))}
             </g>
@@ -119,12 +120,12 @@ export const RouteMapShot: React.FC<RouteMapShotProps> = (props) => {
                   {p > 0.5 && (
                     <g opacity={interpolate(p, [0.5, 1], [0, 1], CLAMP_OUT)}>
                       <circle cx={dx} cy={dy} r="22" fill={tokens.accent} fillOpacity="0.22" />
-                      <circle cx={dx} cy={dy} r="10" fill={tokens.accent} stroke="#FFFFFF" strokeWidth="3" />
+                      <circle cx={dx} cy={dy} r="10" fill={tokens.accent} stroke={tokens.darkPanelText} strokeWidth="3" />
                       <text
                         x={dx}
                         y={dy - 24}
                         textAnchor="middle"
-                        fill="#FFFFFF"
+                        fill={tokens.darkPanelText}
                         fontSize="30"
                         fontWeight="900"
                         fontFamily={tokens.fontFamily}
@@ -151,12 +152,12 @@ export const RouteMapShot: React.FC<RouteMapShotProps> = (props) => {
 
             {/* 起点标识 */}
             <circle cx={ox} cy={oy} r="24" fill={tokens.info} fillOpacity="0.26" />
-            <circle cx={ox} cy={oy} r="11" fill={tokens.info} stroke="#FFFFFF" strokeWidth="3" />
+            <circle cx={ox} cy={oy} r="11" fill={tokens.info} stroke={tokens.darkPanelText} strokeWidth="3" />
             <text
               x={ox}
               y={oy - 28}
               textAnchor="middle"
-              fill="#FFFFFF"
+              fill={tokens.darkPanelText}
               fontSize="30"
               fontWeight="900"
               fontFamily={tokens.fontFamily}

@@ -153,6 +153,19 @@ export function ExportLibrary() {
       dialog.current?.close();
     }
   };
+  const deleteArchivedFinal = async (topicId: string, title: string) => {
+    if (!window.confirm(`确定从「已定稿 / 已导出」列表中删除「${title}」的定稿记录吗？\n（仅移除定稿记录，不会删除已导出的成片 MP4 与原选题文件）`)) {
+      return;
+    }
+    const res = await post("delete-final", { topicId });
+    setLibrary((previous) => ({
+      ...previous,
+      saved: Array.isArray(res?.saved) ? res.saved : previous.saved,
+      archived: Array.isArray(res?.archived) ? res.archived : previous.archived,
+    }));
+    setSelected((prev) => prev.filter((id) => id !== topicId));
+    setNotice(`已删除「${title}」的定稿记录`);
+  };
   const renderDirect = async () => {
     const current = useStore.getState().project;
     const { batch } = await post("render-direct", { project: current });
@@ -164,7 +177,7 @@ export function ExportLibrary() {
     setLibrary((previous) => ({ ...previous, batch }));
   };
 
-  const canClickSave = canSave || Boolean(lastSavedFilmId);
+  const canClickSave = canSave;
   const saveDisabledHint = !lockedFilmId
     ? "请先在成片库导入正片以锁定当前选题"
     : !sourceMatches
@@ -328,13 +341,24 @@ export function ExportLibrary() {
                           {item.topicId} · {item.exportedAt ? `已导出 ${formatDate.format(new Date(item.exportedAt))}` : `已定稿 ${formatDate.format(new Date(item.savedAt))}`}
                         </span>
                       </span>
-                      <button
-                        className="btn"
-                        disabled={running || busy}
-                        onClick={() => void action(() => reopenForRework(item.topicId))}
-                      >
-                        载入时间轴返工
-                      </button>
+                      <span style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
+                        <button
+                          className="btn"
+                          disabled={running || busy}
+                          onClick={() => void action(() => reopenForRework(item.topicId))}
+                        >
+                          载入时间轴返工
+                        </button>
+                        <button
+                          className="btn"
+                          style={{ color: "#f87171", borderColor: "rgba(248, 113, 113, 0.35)" }}
+                          disabled={running || busy}
+                          title="仅从定稿列表移除记录，不删除已导出成片与原选题工程"
+                          onClick={() => void action(() => deleteArchivedFinal(item.topicId, item.title))}
+                        >
+                          删除
+                        </button>
+                      </span>
                     </div>
                   </li>
                 ))}

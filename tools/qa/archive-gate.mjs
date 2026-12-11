@@ -9,6 +9,13 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import {
+  computePublicMediaFingerprint,
+  computeTopicMetaFingerprint,
+  computeTreeHash,
+  verifyReceiptInputs,
+} from '../shared/provenance-kernel.mjs';
+import { computeSrcFingerprint } from './hf-layout-gate.mjs';
 
 export function getLatestSrcMtimeMs(dir) {
   let latest = 0;
@@ -84,8 +91,12 @@ export function evaluateArchiveGate(projectDir, srcDir) {
   const srcMtime = getLatestSrcMtimeMs(srcDir);
   const publicMtime = getLatestPublicMtimeMs(join(projectDir, 'public'));
   const visualInputMtime = Math.max(srcMtime, publicMtime);
+  const currentSrcTreeHash = computeTreeHash(srcDir);
+  const currentPublicMediaHash = computePublicMediaFingerprint(join(projectDir, 'public'));
+  const currentMetaHash = computeTopicMetaFingerprint(topicDir);
   const metaMtime = getLatestFilesMtimeMs([
     join(topicDir, '文案', 'script.json'),
+    join(topicDir, '文案', 'vernacular-ledger.json'),
     join(topicDir, '文案', 'research-dossier.json'),
     join(topicDir, '文案', 'locked-evidence.json'),
     join(topicDir, '素材', 'asset-coverage.json'),
@@ -94,6 +105,7 @@ export function evaluateArchiveGate(projectDir, srcDir) {
     join(projectDir, 'public', 'audio', 'sfx', 'audio-manifest.json'),
     join(topicDir, '交付包', 'package.json'),
     join(srcDir, 'narration.generated.json'),
+    join(topicDir, '文案', 'review', 'script-ear-check.json'),
     join(topicDir, '文案', 'review', 'audio_qa_report.json'),
   ]);
 
@@ -122,6 +134,20 @@ export function evaluateArchiveGate(projectDir, srcDir) {
       ok: false,
       error: `归档被门禁拦截：前置 QA 报告未通过（blockers=${count}），请修复后重跑 pre-deliver-qa.mjs。`,
     };
+  }
+  if (report.provenance) {
+    const provCheck = verifyReceiptInputs(report.provenance, {
+      srcTreeHash: currentSrcTreeHash,
+      publicMediaHash: currentPublicMediaHash,
+      metaHash: currentMetaHash,
+    });
+    if (!provCheck.fresh) {
+      const keys = provCheck.mismatches.map((m) => m.key).join(', ');
+      return {
+        ok: false,
+        error: `归档被门禁拦截：pre-deliver-qa.json 血缘 SHA-256 指纹已过期（变更维度：${keys}），请重跑 node tools/qa/pre-deliver-qa.mjs "${topicDir}" 刷新报告后再归档。`,
+      };
+    }
   }
   const qaMtime = statSync(qaPath).mtimeMs;
   if (Math.max(visualInputMtime, metaMtime) > qaMtime + 1500) {
@@ -165,6 +191,43 @@ export function evaluateArchiveGate(projectDir, srcDir) {
         `归档被门禁拦截：verify-episode.json 跳过了静帧抽检（禁止使用 --no-stills 绕过视觉验收）。` +
         `请运行完整抽检 node tools/qa/verify-episode.mjs --topic "${topicDir}" 后再归档。`,
     };
+  }
+  if (verifyReport.provenance) {
+    const provCheck = verifyReceiptInputs(verifyReport.provenance, {
+      srcTreeHash: currentSrcTreeHash,
+      publicMediaHash: currentPublicMediaHash,
+    });
+    if (!provCheck.fresh) {
+      const keys = provCheck.mismatches.map((m) => m.key).join(', ');
+      return {
+        ok: false,
+        error: `归档被门禁拦截：verify-episode.json 血缘 SHA-256 指纹已过期（变更维度：${keys}），请重跑 node tools/qa/verify-episode.mjs --topic "${topicDir}" 刷新报告后再归档。`,
+      };
+    }
+  }
+  const hfReportPath = join(topicDir, '文案', 'review', 'hf-layout-report.json');
+  if (existsSync(hfReportPath)) {
+    try {
+      const hfRep = JSON.parse(readFileSync(hfReportPath, 'utf8'));
+      const curFp = computeSrcFingerprint(srcDir);
+      if (hfRep?.ok !== true || (Array.isArray(hfRep?.blockers) && hfRep.blockers.length > 0)) {
+        return {
+          ok: false,
+          error: `归档被门禁拦截：hf-layout-report.json 存在未清零的 DOM 几何阻断项，请修复后重跑 verify-episode.mjs。`,
+        };
+      }
+      if (hfRep?.srcFingerprint && curFp && hfRep.srcFingerprint !== curFp) {
+        return {
+          ok: false,
+          error: `归档被门禁拦截：hf-layout-report.json 源码指纹已过期（报告=${hfRep.srcFingerprint}，当前=${curFp}），请重跑 verify-episode.mjs。`,
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: `归档被门禁拦截：hf-layout-report.json JSON 损坏（${err.message}）。`,
+      };
+    }
   }
   const verifyMtime = statSync(verifyPath).mtimeMs;
   if (visualInputMtime > verifyMtime + 1500) {

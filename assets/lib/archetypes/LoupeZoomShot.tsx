@@ -38,7 +38,7 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
   const ly = interpolate(moveP, [0, 1], [stops[0].yPct, stops[1].yPct]);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="LoupeZoomShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="split-2col" columns="1.25fr 0.75fr" top={168} bottom={180} padX={76} gap={32}>
         {/* 左栏：浅色窗口 + 放大镜环 */}
         <div
@@ -46,7 +46,7 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
             borderRadius: 22,
             background: tokens.paperBg,
             border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: '0 24px 60px rgba(0,0,0,0.44)',
+            boxShadow: tokens.shadowLg,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
@@ -64,9 +64,9 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
             }}
           >
             <div aria-hidden="true" style={{ display: 'flex', gap: 10 }}>
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#FF5F56' }} />
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#FFBD2E' }} />
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#27C93F' }} />
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: tokens.dotRed }} />
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: tokens.dotYellow }} />
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: tokens.dotGreen }} />
             </div>
             <div style={{ fontSize: 26, fontWeight: 700, color: tokens.windowBarInk, fontFamily: tokens.monoFamily }}>
               {windowTitle}
@@ -74,13 +74,13 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
             <div style={{ width: 48 }} />
           </div>
 
-          <div style={{ position: 'relative', flex: 1, background: '#F3F4F6', overflow: 'hidden' }}>
+          <div style={{ position: 'relative', flex: 1, background: `color-mix(in srgb, ${tokens.paperInk} 5%, ${tokens.paperBg})`, overflow: 'hidden' }}>
             <div aria-hidden="true" style={{ padding: 34, display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div style={{ height: 32, width: '58%', borderRadius: 8, background: '#CBD5E1' }} />
-              <div style={{ height: 22, width: '92%', borderRadius: 6, background: '#E2E8F0' }} />
-              <div style={{ height: 120, width: '100%', borderRadius: 12, background: '#FFFFFF', border: '1px solid #CBD5E1' }} />
-              <div style={{ height: 22, width: '80%', borderRadius: 6, background: '#E2E8F0' }} />
-              <div style={{ height: 110, width: '100%', borderRadius: 12, background: '#FFFFFF', border: '1px solid #CBD5E1' }} />
+              <div style={{ height: 32, width: '58%', borderRadius: 8, background: `color-mix(in srgb, ${tokens.paperInk} 22%, transparent)` }} />
+              <div style={{ height: 22, width: '92%', borderRadius: 6, background: `color-mix(in srgb, ${tokens.paperInk} 12%, transparent)` }} />
+              <div style={{ height: 120, width: '100%', borderRadius: 12, background: tokens.paperBg, border: `1px solid color-mix(in srgb, ${tokens.paperInk} 20%, transparent)` }} />
+              <div style={{ height: 22, width: '80%', borderRadius: 6, background: `color-mix(in srgb, ${tokens.paperInk} 12%, transparent)` }} />
+              <div style={{ height: 110, width: '100%', borderRadius: 12, background: tokens.paperBg, border: `1px solid color-mix(in srgb, ${tokens.paperInk} 20%, transparent)` }} />
             </div>
 
             {/* 移动放大镜环 */}
@@ -95,8 +95,8 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
                 transform: 'translate(-50%, -50%)',
                 borderRadius: '50%',
                 border: `7px solid ${tokens.accent}`,
-                background: 'rgba(255, 204, 0, 0.14)',
-                boxShadow: '0 12px 32px rgba(0,0,0,0.34)',
+                background: tokens.accentSoft,
+                boxShadow: tokens.shadowMd,
               }}
             />
           </div>
@@ -107,7 +107,7 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
           <div
             style={{
               borderRadius: 22,
-              background: '#1E1E22',
+              background: tokens.darkPanelAltBg,
               border: `2.5px solid ${tokens.accent}`,
               padding: '38px 36px',
               display: 'flex',
@@ -118,10 +118,10 @@ export const LoupeZoomShot: React.FC<LoupeZoomShotProps> = (props) => {
             <div style={{ fontSize: 26, fontWeight: 900, color: tokens.accent, fontFamily: tokens.monoFamily }}>
               {moveP < 0.5 ? 'LOUPE · 01 / 02' : 'LOUPE · 02 / 02'}
             </div>
-            <div style={{ fontSize: 40, fontWeight: 900, color: '#FFFFFF', lineHeight: 1.25 }}>
+            <div style={{ fontSize: 40, fontWeight: 900, color: tokens.darkPanelText, lineHeight: 1.25 }}>
               {curStop.title}
             </div>
-            <div style={{ fontSize: 30, fontWeight: 600, color: '#A1A1A6', lineHeight: 1.45 }}>
+            <div style={{ fontSize: 30, fontWeight: 600, color: tokens.darkPanelMuted, lineHeight: 1.45 }}>
               {curStop.detail}
             </div>
           </div>

@@ -67,7 +67,7 @@ const serveUrl = await bundle({
     resolve: {
       ...c.resolve,
       symlinks: false,
-      alias: { ...(c.resolve?.alias ?? {}), "@proj": join(wb, "proj"), "@demos": join(wb, "demosrc") },
+      alias: { ...(c.resolve?.alias ?? {}), "@proj": join(wb, "proj"), "@demos": join(wb, "demosrc"), "@lib": join(wb, "libsrc") },
     },
   }),
 });

@@ -19,17 +19,12 @@ import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { ensureHotDir } from '../shared/cache-paths.mjs';
 import { writeFileAtomic } from '../shared/fs-clean.mjs';
 import { resolveMediaBin } from '../shared/media-bin.mjs';
+import { isSandboxNetworkError, SANDBOX_NETWORK_BLOCKED_EXIT_CODE } from '../shared/network-errors.mjs';
+
+export { isSandboxNetworkError, SANDBOX_NETWORK_BLOCKED_EXIT_CODE };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ENV_FILE = join(HERE, '.env');
-export const SANDBOX_NETWORK_BLOCKED_EXIT_CODE = 78;
-
-export function isSandboxNetworkError(err) {
-  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH' || code === 'ECONNREFUSED') return true;
-  const msg = String(err?.message || err || '');
-  return /\b(?:ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ENETUNREACH|ECONNREFUSED)\b/i.test(msg);
-}
 
 export function loadBrollKeys(envFile = DEFAULT_ENV_FILE, env = process.env) {
   const fileVals = {};

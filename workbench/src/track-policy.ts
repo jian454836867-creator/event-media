@@ -75,6 +75,50 @@ export function snapToLane(track: TrackData, clip: ClipTiming, tolerance: number
   return best;
 }
 
+/** 计算除当前轨外所有可见轨道的最晚结束帧（用于裁剪时长时的磁吸目标）。 */
+export function longestOtherTrackEnd(tracks: TrackData[], excludeTrackId: string): number {
+  let maxEnd = 0;
+  for (const track of tracks) {
+    if (track.id === excludeTrackId || track.hidden) continue;
+    for (const clip of track.clips) {
+      maxEnd = Math.max(maxEnd, clip.start + clip.duration);
+    }
+  }
+  return maxEnd;
+}
+
+/** 裁剪片段左右边缘时计算位移量：在容差内优先吸附目标帧，再受限于最小长度与相邻边界。 */
+export function snapTrimDelta(params: {
+  side: "left" | "right";
+  clipStart: number;
+  clipDuration: number;
+  rawDelta: number;
+  minLeft: number;
+  maxRight: number;
+  minDur: number;
+  targetFrame: number;
+  tolerance: number;
+}): number {
+  const { side, clipStart, clipDuration, rawDelta, minLeft, maxRight, minDur, targetFrame, tolerance } = params;
+  let df = rawDelta;
+  if (targetFrame > 0 && tolerance > 0) {
+    if (side === "right") {
+      const rawEnd = clipStart + clipDuration + rawDelta;
+      if (Math.abs(rawEnd - targetFrame) <= tolerance) {
+        df = targetFrame - (clipStart + clipDuration);
+      }
+    } else {
+      const rawStart = clipStart + rawDelta;
+      if (Math.abs(rawStart - targetFrame) <= tolerance) {
+        df = targetFrame - clipStart;
+      }
+    }
+  }
+  return side === "left"
+    ? Math.min(Math.max(df, minLeft), Math.max(0, clipDuration - minDur))
+    : Math.min(Math.max(df, minDur - clipDuration), maxRight);
+}
+
 const LEGACY_NAMES: Record<TrackKind, readonly string[]> = {
   transition: ["转场", "Transitions", "Переходы"],
   caption: ["字幕", "Captions", "Субтитры"],

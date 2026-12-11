@@ -1,22 +1,33 @@
-import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  atomicWriteJson, computeScriptAudioFingerprint, readJsonSafe, segmentId,
-  spokenText, validateScript,
+  atomicWriteJson, computeScriptAudioFingerprint, computeSpokenTextHash, readJsonSafe,
+  resolveScriptSchema, resolveTopicDirName, segmentId, spokenText, validateScript,
 } from './pronunciation-files.mjs';
 import {
   detectSuspiciousScriptTerms, extractEpisodePronEntries, getMasterPronPath,
-  readMasterPronunciationAnchor, validatePronunciationGate,
+  readAuthoritativeMaster, readSuggestedUserLexicon, validatePronunciationGate,
   verifyAndStampEpisodePronunciation,
 } from './pronunciation-guard.mjs';
+import { freezeV0Snapshot } from '../shared/provenance-kernel.mjs';
 
 function scan(episodeDir) {
   const script = readJsonSafe(path.join(episodeDir, 'script.json'), null);
   validateScript(script);
+  resolveScriptSchema(script, resolveTopicDirName(episodeDir));
+  // 冻结首版脚本快照（幂等，只写一次）供 taste-engine 删词差分使用
+  try {
+    const topicDir = path.basename(episodeDir) === '文案' ? path.dirname(episodeDir) : episodeDir;
+    freezeV0Snapshot(topicDir, 'script', { script });
+  } catch (err) {
+    console.error(`[警告 v0-script 快照写入失败] ${err?.message || err}`);
+  }
   const reviewPath = path.join(episodeDir, 'pronunciation.json');
   const previous = readJsonSafe(reviewPath, {});
-  const { map: master } = readMasterPronunciationAnchor();
-  const fingerprint = computeScriptAudioFingerprint(script, master).fingerprint;
+  const { map: authoritativeMaster } = readAuthoritativeMaster();
+  const { map: suggestedLexicon } = readSuggestedUserLexicon();
+  const mergedForScan = { ...suggestedLexicon, ...authoritativeMaster };
+  const fingerprint = computeScriptAudioFingerprint(script, authoritativeMaster).fingerprint;
   if (previous.script_fingerprint === fingerprint) return previous;
 
   const hits = [];
@@ -25,11 +36,19 @@ function scan(episodeDir) {
     const id = segmentId(segment, index);
     const sentences = spokenText(segment).split(/(?<=[。！？!?；;])/).filter((s) => s.trim());
     for (const sentence of sentences) {
-      for (const [term, spoken] of Object.entries(master)) {
-        if (sentence.includes(term)) hits.push({ term, spoken, shot_id: id, sentence_context: sentence });
+      for (const [term, spoken] of Object.entries(mergedForScan)) {
+        if (sentence.includes(term)) {
+          hits.push({
+            term,
+            spoken,
+            source: authoritativeMaster[term] ? 'authoritative_master' : 'suggested_user_lexicon',
+            shot_id: id,
+            sentence_context: sentence,
+          });
+        }
       }
       for (const term of detectSuspiciousScriptTerms([{ tts_text: sentence }])) {
-        if (!Object.keys(master).some((word) => word.includes(term) && sentence.includes(word))) {
+        if (!Object.keys(mergedForScan).some((word) => word.includes(term) && sentence.includes(word))) {
           candidates.push({ term, shot_id: id, sentence_context: sentence });
         }
       }
@@ -96,18 +115,41 @@ function verify(episodeDir) {
 }
 
 try {
-  const [command, directory, scriptPath, pronPath] = process.argv.slice(2);
-  if (!directory || !['scan', 'verify-pronunciation', 'check', 'snapshot'].includes(command)) {
-    throw new Error('用法: node hotwords.mjs scan|verify-pronunciation|check <分期目录>');
+  const [command, target, scriptPath, pronPath] = process.argv.slice(2);
+  if (!target || !['scan', 'verify-pronunciation', 'check', 'snapshot', 'spoken-hash', 'schema-check'].includes(command)) {
+    throw new Error('用法: node hotwords.mjs scan|verify-pronunciation|check|spoken-hash|schema-check <分期目录|script.json>');
   }
-  const episodeDir = path.resolve(directory);
   let result;
-  if (command === 'scan') result = { ok: true, ...scan(episodeDir) };
-  else if (command === 'verify-pronunciation') result = verify(episodeDir);
-  else {
-    const checked = validatePronunciationGate(episodeDir, { scriptPath, pronPath });
-    const { script, lexicon, ...summary } = checked;
-    result = command === 'snapshot' && checked.ok ? { ...summary, script, lexicon } : summary;
+  if (command === 'spoken-hash') {
+    const resolvedTarget = path.resolve(target);
+    const resolvedScript = existsSync(resolvedTarget) && statSync(resolvedTarget).isDirectory()
+      ? path.join(resolvedTarget, 'script.json')
+      : resolvedTarget;
+    const script = readJsonSafe(resolvedScript, null);
+    result = { ok: true, spoken_text_hash: computeSpokenTextHash(script) };
+  } else if (command === 'schema-check') {
+    const resolvedTarget = path.resolve(target);
+    const resolvedScript = scriptPath
+      ? path.resolve(scriptPath)
+      : (existsSync(resolvedTarget) && statSync(resolvedTarget).isDirectory()
+        ? path.join(resolvedTarget, 'script.json')
+        : resolvedTarget);
+    const script = readJsonSafe(resolvedScript, null);
+    if (!script || typeof script !== 'object') {
+      throw new Error(`无法读取剧本文件: ${resolvedScript}`);
+    }
+    const topicDirName = resolveTopicDirName(resolvedTarget);
+    const schemaVersion = resolveScriptSchema(script, topicDirName);
+    result = { ok: true, schema_version: schemaVersion, topic_dir_name: topicDirName };
+  } else {
+    const episodeDir = path.resolve(target);
+    if (command === 'scan') result = { ok: true, ...scan(episodeDir) };
+    else if (command === 'verify-pronunciation') result = verify(episodeDir);
+    else {
+      const checked = validatePronunciationGate(episodeDir, { scriptPath, pronPath });
+      const { script, lexicon, ...summary } = checked;
+      result = command === 'snapshot' && checked.ok ? { ...summary, script, lexicon } : summary;
+    }
   }
   console.log(JSON.stringify(result, null, 2));
   if (!result.ok) process.exitCode = 1;

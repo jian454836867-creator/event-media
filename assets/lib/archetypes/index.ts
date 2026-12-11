@@ -64,8 +64,14 @@ export { PhoneCastShot } from './PhoneCastShot';
 export type { PhoneCastShotProps } from './PhoneCastShot';
 export { PostFeedShot } from './PostFeedShot';
 export type { PostCardSpec, PostFeedShotProps } from './PostFeedShot';
-export { InkStamp, MarkerStroke } from './primitives';
-export type { InkStampProps, MarkerKind, MarkerStrokeProps } from './primitives';
+export { InkStamp, MarkerStroke, SheenSweep, TextReveal } from './primitives';
+export type {
+  InkStampProps,
+  MarkerKind,
+  MarkerStrokeProps,
+  SheenSweepProps,
+  TextRevealProps,
+} from './primitives';
 export { PromptTypeShot } from './PromptTypeShot';
 export type { PromptTypeShotProps } from './PromptTypeShot';
 export { QuoteCiteShot } from './QuoteCiteShot';
@@ -83,7 +89,71 @@ export type { SlideWallShotProps } from './SlideWallShot';
 export { TallyNumberShot } from './TallyNumberShot';
 export type { TallyNumberShotProps } from './TallyNumberShot';
 export { TextSwapShot } from './TextSwapShot';
-export type { TextSwapShotProps } from './TextSwapShot';
+export type { TextSwapMode, TextSwapShotProps } from './TextSwapShot';
+export { AxisRescaleShot } from './AxisRescaleShot';
+export type { AxisRescalePoint, AxisRescaleShotProps } from './AxisRescaleShot';
+export { BarCompareShot } from './BarCompareShot';
+export type { BarCompareBaseline, BarCompareItem, BarCompareShotProps, BarCompareTone } from './BarCompareShot';
+export { CascadeTreeShot } from './CascadeTreeShot';
+export type { CascadeTreeBranchSpec, CascadeTreeRootSpec, CascadeTreeShotProps } from './CascadeTreeShot';
+export { GaugeReadoutShot } from './GaugeReadoutShot';
+export type { GaugeReadoutShotProps, GaugeReadoutTone, GaugeReadoutVariant } from './GaugeReadoutShot';
+export { LiveSignalShot } from './LiveSignalShot';
+export type { LiveSignalShotProps } from './LiveSignalShot';
+export { RelationHubShot } from './RelationHubShot';
+export type { RelationHubCenterSpec, RelationHubSatelliteSpec, RelationHubShotProps, RelationSatelliteTone } from './RelationHubShot';
+export { TimelineTravelShot } from './TimelineTravelShot';
+export type { TimelineTravelShotProps, TimelineTravelStop } from './TimelineTravelShot';
+export { UnitDotsShot } from './UnitDotsShot';
+export type { UnitDotsShotProps, UnitDotsTone } from './UnitDotsShot';
+export { DocPillsShot } from './DocPillsShot';
+export type { DocPillItemSpec, DocPillsShotProps } from './DocPillsShot';
+export { DossierStackShot } from './DossierStackShot';
+export type { DossierCardSpec, DossierStackShotProps } from './DossierStackShot';
+export { FreezeAnnotateShot } from './FreezeAnnotateShot';
+export type { FreezeAnnotateShotProps, FreezeFocusPoint } from './FreezeAnnotateShot';
+export { ScanLockShot } from './ScanLockShot';
+export type { ScanLockBlockSpec, ScanLockShotProps, ScanLockVariant } from './ScanLockShot';
+export { ScrollLockShot } from './ScrollLockShot';
+export type { ScrollLockRowSpec, ScrollLockShotProps } from './ScrollLockShot';
+export { SearchFilterShot } from './SearchFilterShot';
+export type { SearchFilterCandidate, SearchFilterShotProps } from './SearchFilterShot';
+export { VersusSlamShot } from './VersusSlamShot';
+export type { VersusSlamShotProps, VersusSlamSideSpec, VersusSlamTone } from './VersusSlamShot';
+export { VoiceprintShot } from './VoiceprintShot';
+export type { VoiceprintShotProps } from './VoiceprintShot';
+export { FlashCropsShot } from './FlashCropsShot';
+export type { FlashCropsShotProps, FlashCropStage } from './FlashCropsShot';
+export { ImpactSlamShot } from './ImpactSlamShot';
+export type { ImpactSlamHitSpec, ImpactSlamShotProps, ImpactSlamTone } from './ImpactSlamShot';
+export { PullBackRevealShot } from './PullBackRevealShot';
+export type { PullBackContextItem, PullBackRevealShotProps, PullBackRevealVariant } from './PullBackRevealShot';
+export { SpatialTourShot } from './SpatialTourShot';
+export type { SpatialTourShotProps, SpatialTourStopSpec } from './SpatialTourShot';
+export { SplitPanelsShot } from './SplitPanelsShot';
+export type { SplitPanelItem, SplitPanelsShotProps, SplitPanelTone } from './SplitPanelsShot';
+export { TabletopDossierShot } from './TabletopDossierShot';
+export type { TabletopDossierShotProps, TabletopMetricSpec } from './TabletopDossierShot';
+export { TitleDemoteShot } from './TitleDemoteShot';
+export type { TitleDemoteShotProps } from './TitleDemoteShot';
+export { GlitchTearTransition } from './GlitchTearTransition';
+export type { GlitchTearTransitionProps } from './GlitchTearTransition';
+export { IrisMatchBridgeShot } from './IrisMatchBridgeShot';
+export type { IrisMatchBridgeShotProps } from './IrisMatchBridgeShot';
+export { LightBurnTransition } from './LightBurnTransition';
+export type { LightBurnTransitionProps } from './LightBurnTransition';
+export { LineCarryBridgeShot } from './LineCarryBridgeShot';
+export type { LineCarryBridgeShotProps } from './LineCarryBridgeShot';
+export { PanelWipeTransition } from './PanelWipeTransition';
+export type { PanelWipeTransitionProps } from './PanelWipeTransition';
+export { PortalBridgeShot } from './PortalBridgeShot';
+export type { PortalBridgeShotProps } from './PortalBridgeShot';
+export { PushStackBridgeShot } from './PushStackBridgeShot';
+export type { PushStackBridgeShotProps } from './PushStackBridgeShot';
+export { TransitionStage } from './TransitionStage';
+export type { BaseTransitionProps, TransitionStageProps } from './TransitionStage';
+export { WhipCutTransition } from './WhipCutTransition';
+export type { WhipCutTransitionProps } from './WhipCutTransition';
 export type {
   ArchetypeBgSpec,
   ArchetypeHeaderSpec,

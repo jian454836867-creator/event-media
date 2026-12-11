@@ -477,6 +477,29 @@ export const useStore = create<WorkbenchState>((set, get) => ({
             }
           }
         }
+        // BGM / 音效同轨默认联动：不管有几条轨，同一轨道内的所有片段同步音量（BGM 含闪避强度与淡入淡出）
+        if (hit.track.kind === "bgm" || hit.clip.audioRole === "bgm") {
+          const bgmPatch: Record<string, unknown> = {};
+          if (propPatch.volume !== undefined) bgmPatch.volume = propPatch.volume;
+          if (propPatch.duckFloor !== undefined) bgmPatch.duckFloor = propPatch.duckFloor;
+          if (propPatch.fadeInSec !== undefined) bgmPatch.fadeInSec = propPatch.fadeInSec;
+          if (propPatch.fadeOutSec !== undefined) bgmPatch.fadeOutSec = propPatch.fadeOutSec;
+          if (Object.keys(bgmPatch).length > 0) {
+            for (const c of hit.track.clips) {
+              if (c.id !== clipId) {
+                c.props = { ...c.props, ...bgmPatch };
+              }
+            }
+          }
+        } else if (hit.track.kind === "sfx") {
+          if (propPatch.volume !== undefined) {
+            for (const c of hit.track.clips) {
+              if (c.id !== clipId) {
+                c.props = { ...c.props, volume: propPatch.volume };
+              }
+            }
+          }
+        }
         if (s.linkCaptions && isCaptionClip(hit.track, hit.clip)) {
           const sharedPatch: Record<string, unknown> = {};
           for (const [k, v] of Object.entries(propPatch)) {

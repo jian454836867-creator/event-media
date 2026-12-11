@@ -72,24 +72,27 @@ const PropControl: React.FC<{
           </span>
         </span>
       );
-    case "color":
+    case "color": {
+      const rawColor = String(value ?? field.default ?? "#1e40af");
+      const pickerVal = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : "#1e40af";
       return (
         <span className="ctl-row">
           <input
             type="color"
-            value={String(value ?? field.default)}
+            value={pickerVal}
             onFocus={onBegin}
             onChange={(e) => onChange(e.target.value)}
           />
           <input
             type="text"
             className="color-text"
-            value={String(value ?? field.default)}
+            value={rawColor}
             onFocus={onBegin}
             onChange={(e) => onChange(e.target.value)}
           />
         </span>
       );
+    }
     case "select":
       return (
         <select
@@ -209,11 +212,21 @@ export const Inspector: React.FC = () => {
                 已开启全片旁白音量联动：调节当前片段音量会同步更新所有旁白片段。
               </div>
             )}
+            {(track.kind === "bgm" || clip.audioRole === "bgm") && (
+              <div className="dim" style={{ fontSize: 11, marginBottom: 8, lineHeight: 1.4 }}>
+                已开启同轨 BGM 默认联动：调节音量、闪避强度或淡入淡出会同步更新当前轨道的全部片段。
+              </div>
+            )}
+            {track.kind === "sfx" && (
+              <div className="dim" style={{ fontSize: 11, marginBottom: 8, lineHeight: 1.4 }}>
+                已开启同轨音效默认联动：调节音量会同步更新当前轨道的全部片段。
+              </div>
+            )}
             {card.schema.map((field) => (
               <Row key={field.key} label={tx(field.label)}>
                 <PropControl
                   field={field}
-                  value={themedProps(MANIFEST, card, project.themeId, clip.props, project.themeColors)[field.key] ?? field.default}
+                  value={themedProps(MANIFEST, card, project.themeId, clip.props, project.themeColors, project.archetypeTheme)[field.key] ?? field.default}
                   onChange={(v) => updateClipProps(clip.id, { [field.key]: v })}
                   onBegin={begin}
                 />
@@ -222,26 +235,72 @@ export const Inspector: React.FC = () => {
             {(track.kind === "bgm" || clip.audioRole === "bgm") && (() => {
               const duckFloor = typeof clip.props.duckFloor === "number" ? clip.props.duckFloor : 0.45;
               const strength = Math.max(0, Math.min(90, Math.round((1 - duckFloor) * 100)));
+              const fadeInSec =
+                typeof clip.props.fadeInSec === "number" && Number.isFinite(clip.props.fadeInSec)
+                  ? Math.max(0, Math.min(5, clip.props.fadeInSec))
+                  : 0.8;
+              const fadeOutSec =
+                typeof clip.props.fadeOutSec === "number" && Number.isFinite(clip.props.fadeOutSec)
+                  ? Math.max(0, Math.min(5, clip.props.fadeOutSec))
+                  : 0.8;
               return (
-                <Row label="人声闪避强度">
-                  <span className="ctl-row">
-                    <input
-                      type="range"
-                      min={0}
-                      max={90}
-                      step={5}
-                      value={strength}
-                      onPointerDown={begin}
-                      onChange={(e) => {
-                        const pct = Number(e.target.value);
-                        updateClipProps(clip.id, { duckFloor: Number((1 - pct / 100).toFixed(2)) });
-                      }}
-                    />
-                    <span className="ctl-val" style={{ minWidth: 52 }}>
-                      {strength === 0 ? "关闭" : `${strength}%`}
+                <>
+                  <Row label="人声闪避强度">
+                    <span className="ctl-row">
+                      <input
+                        type="range"
+                        min={0}
+                        max={90}
+                        step={5}
+                        value={strength}
+                        onPointerDown={begin}
+                        onChange={(e) => {
+                          const pct = Number(e.target.value);
+                          updateClipProps(clip.id, { duckFloor: Number((1 - pct / 100).toFixed(2)) });
+                        }}
+                      />
+                      <span className="ctl-val" style={{ minWidth: 52 }}>
+                        {strength === 0 ? "关闭" : `${strength}%`}
+                      </span>
                     </span>
-                  </span>
-                </Row>
+                  </Row>
+                  <Row label="淡入时长">
+                    <span className="ctl-row">
+                      <input
+                        type="range"
+                        min={0}
+                        max={5}
+                        step={0.1}
+                        value={fadeInSec}
+                        onPointerDown={begin}
+                        onChange={(e) => {
+                          updateClipProps(clip.id, { fadeInSec: Number(Number(e.target.value).toFixed(1)) });
+                        }}
+                      />
+                      <span className="ctl-val" style={{ minWidth: 52 }}>
+                        {fadeInSec === 0 ? "关闭" : `${fadeInSec.toFixed(1)}s`}
+                      </span>
+                    </span>
+                  </Row>
+                  <Row label="淡出时长">
+                    <span className="ctl-row">
+                      <input
+                        type="range"
+                        min={0}
+                        max={5}
+                        step={0.1}
+                        value={fadeOutSec}
+                        onPointerDown={begin}
+                        onChange={(e) => {
+                          updateClipProps(clip.id, { fadeOutSec: Number(Number(e.target.value).toFixed(1)) });
+                        }}
+                      />
+                      <span className="ctl-val" style={{ minWidth: 52 }}>
+                        {fadeOutSec === 0 ? "关闭" : `${fadeOutSec.toFixed(1)}s`}
+                      </span>
+                    </span>
+                  </Row>
+                </>
               );
             })()}
           </section>
@@ -367,6 +426,7 @@ export const Inspector: React.FC = () => {
           )}
         </section>
 
+        {card?.kind !== "audio" && (
         <section>
           <div className="sec-title">{t("insp.layer")}</div>
           <Row label={t("insp.opacity")}>
@@ -428,6 +488,7 @@ export const Inspector: React.FC = () => {
             </span>
           </Row>
         </section>
+        )}
 
         <section>
           <button className="btn danger" onClick={() => removeClip(clip.id)}>

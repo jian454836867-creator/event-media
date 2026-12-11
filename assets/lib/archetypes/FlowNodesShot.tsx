@@ -40,7 +40,7 @@ export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
   const dashOffset = -(frame * 1.4);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="FlowNodesShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
@@ -79,7 +79,7 @@ export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
                         idx === 2
                           ? `3px solid ${tokens.accent}`
                           : `1.5px solid ${tokens.surfaceBorder}`,
-                      boxShadow: '0 22px 54px rgba(0,0,0,0.42)',
+                      boxShadow: tokens.shadowLg,
                       padding: '32px 28px',
                       display: 'flex',
                       flexDirection: 'column',
@@ -139,7 +139,7 @@ export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
                         style={{
                           padding: '6px 16px',
                           borderRadius: 999,
-                          background: '#1E1E22',
+                          background: tokens.darkPanelAltBg,
                           border: `1.5px solid ${tokens.accent}`,
                           color: tokens.accent,
                           fontSize: 26,
@@ -178,7 +178,7 @@ export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
                 color: tokens.accentInk,
                 fontSize: 32,
                 fontWeight: 900,
-                boxShadow: '0 14px 36px rgba(0,0,0,0.36)',
+                boxShadow: tokens.shadowMd,
               }}
             >
               {takeawayPill}

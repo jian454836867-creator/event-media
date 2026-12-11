@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mapWithConcurrency } from '../shared/async-pool.mjs';
 import { readdirClean, writeFileAtomic } from '../shared/fs-clean.mjs';
 import {
   extractExactNumbersFromText,
@@ -559,17 +560,19 @@ export async function discoverByKeyword({
   const triggers =
     hotItems.length > 0
       ? hotItems
-      : [
-          {
-            title: `${cleanKeyword} 近期公共讨论与价格/规则波动`,
-            publisher: '72h 热点定向追踪',
-            date: now.toISOString().slice(0, 10),
-            publishedAt: now.toISOString(),
-            url: academicPool[0]?.url || 'https://zh.wikipedia.org/',
-            quote: `围绕「${cleanKeyword}」的近 72 小时讨论聚焦现实影响与底层成因`,
-            numbers: academicPool[0]?.numbers?.slice(0, 2) || ['72'],
-          },
-        ];
+      : academicPool.length > 0
+        ? [
+            {
+              title: academicPool[0].title || `${cleanKeyword} 一手实证研究`,
+              publisher: academicPool[0].publisher || '学术一手信源',
+              date: academicPool[0].date || now.toISOString().slice(0, 10),
+              publishedAt: now.toISOString(),
+              url: academicPool[0].url,
+              quote: academicPool[0].quote || academicPool[0].title || '',
+              numbers: academicPool[0].numbers.slice(0, 4),
+            },
+          ]
+        : [];
 
   const state = loadRadarState(stateFile);
   const existingRecords = collectExistingDedupRecords(state, wbRoot);
@@ -680,22 +683,12 @@ export async function discoverTopics({
     }
   }
 
-  const curatedList = new Array(curateTasks.length);
   const curateConcurrency = Math.min(6, Math.max(1, curateTasks.length));
-  let taskCursor = 0;
-  await Promise.all(
-    Array.from({ length: curateConcurrency }, async () => {
-      while (taskCursor < curateTasks.length) {
-        const idx = taskCursor++;
-        const t = curateTasks[idx];
-        curatedList[idx] = {
-          trackId: t.track.id,
-          quota: t.quota,
-          curated: await curateSignal(t.signal, t.track, { index: t.index, llmConfig }),
-        };
-      }
-    }),
-  );
+  const curatedList = await mapWithConcurrency(curateTasks, curateConcurrency, async (t) => ({
+    trackId: t.track.id,
+    quota: t.quota,
+    curated: await curateSignal(t.signal, t.track, { index: t.index, llmConfig }),
+  }));
 
   const survivors = [];
   const rejectedStats = { total: 0, byGate: {} };

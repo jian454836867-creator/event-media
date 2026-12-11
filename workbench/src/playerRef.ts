@@ -9,9 +9,9 @@ export const seekTo = (frame: number) => {
   playerRef.current?.seekTo(Math.max(0, Math.round(frame)));
 };
 
-export const togglePlay = (e?: React.SyntheticEvent) => {
+export const togglePlay = (e?: React.SyntheticEvent | Event) => {
   const p = playerRef.current;
   if (!p) return;
   if (p.isPlaying()) p.pause();
-  else p.play(e);
+  else p.play(e as React.SyntheticEvent | undefined);
 };

@@ -58,7 +58,7 @@ export const PostFeedShot: React.FC<PostFeedShotProps> = (props) => {
   };
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="PostFeedShot" contractProps={props}>
       <ShotFrame
         shotId={shotId}
         layout={posts.length >= 2 ? 'split-2col' : 'single'}
@@ -77,7 +77,7 @@ export const PostFeedShot: React.FC<PostFeedShotProps> = (props) => {
                 background: tokens.paperBg,
                 color: tokens.paperInk,
                 border: `1.5px solid ${tokens.surfaceBorder}`,
-                boxShadow: '0 24px 60px rgba(0,0,0,0.42)',
+                boxShadow: tokens.shadowLg,
                 padding: '38px 40px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -97,7 +97,7 @@ export const PostFeedShot: React.FC<PostFeedShotProps> = (props) => {
                     height: 62,
                     borderRadius: '50%',
                     background: post.avatarColor ?? tokens.info,
-                    color: '#FFFFFF',
+                    color: tokens.maskWhite,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -127,7 +127,7 @@ export const PostFeedShot: React.FC<PostFeedShotProps> = (props) => {
               <div
                 style={{
                   paddingTop: 18,
-                  borderTop: '1.5px solid rgba(0,0,0,0.08)',
+                  borderTop: `1.5px solid color-mix(in srgb, ${tokens.paperInk} 10%, transparent)`,
                   fontSize: 28,
                   fontWeight: 800,
                   color: tokens.info,

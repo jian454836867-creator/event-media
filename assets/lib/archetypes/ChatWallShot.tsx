@@ -37,7 +37,7 @@ export const ChatWallShot: React.FC<ChatWallShotProps> = (props) => {
   const featP = interpolate(frame, [featStart, featStart + 14], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="ChatWallShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
@@ -45,8 +45,8 @@ export const ChatWallShot: React.FC<ChatWallShotProps> = (props) => {
             width: '100%',
             height: '100%',
             borderRadius: 24,
-            background: '#16171C',
-            border: '1.5px solid rgba(255,255,255,0.12)',
+            background: tokens.darkPanelBg,
+            border: `1.5px solid ${tokens.darkPanelBorder}`,
             overflow: 'hidden',
           }}
         >
@@ -101,7 +101,7 @@ export const ChatWallShot: React.FC<ChatWallShotProps> = (props) => {
                 borderRadius: 22,
                 background: tokens.paperBg,
                 border: `3.5px solid ${tokens.accent}`,
-                boxShadow: '0 28px 72px rgba(0,0,0,0.62)',
+                boxShadow: tokens.shadowLg,
                 padding: '40px 50px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -119,7 +119,7 @@ export const ChatWallShot: React.FC<ChatWallShotProps> = (props) => {
                   transform: 'translateX(-50%)',
                   width: 140,
                   height: 18,
-                  background: 'rgba(255, 204, 0, 0.55)',
+                  background: `color-mix(in srgb, ${tokens.accent} 55%, transparent)`,
                 }}
               />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

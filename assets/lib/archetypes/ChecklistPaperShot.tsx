@@ -55,7 +55,7 @@ export const ChecklistPaperShot: React.FC<ChecklistPaperShotProps> = (props) => 
         : tokens.stampColor;
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="ChecklistPaperShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={180}>
         <div
           style={{
@@ -65,7 +65,7 @@ export const ChecklistPaperShot: React.FC<ChecklistPaperShotProps> = (props) => 
             borderRadius: 16,
             background: tokens.paperBg,
             color: tokens.paperInk,
-            boxShadow: '0 28px 72px rgba(0,0,0,0.52)',
+            boxShadow: tokens.shadowLg,
             padding: '32px 52px 26px',
             display: 'flex',
             flexDirection: 'column',
@@ -85,8 +85,8 @@ export const ChecklistPaperShot: React.FC<ChecklistPaperShotProps> = (props) => 
               transform: 'translateX(-50%)',
               width: 168,
               height: 22,
-              background: 'rgba(180, 175, 160, 0.42)',
-              borderBottom: '1px dashed rgba(15, 23, 42, 0.16)',
+              background: tokens.tapeBg,
+              borderBottom: `1px dashed ${tokens.tapeBorder}`,
             }}
           />
 
@@ -133,7 +133,7 @@ export const ChecklistPaperShot: React.FC<ChecklistPaperShotProps> = (props) => 
                     justifyContent: 'space-between',
                     gap: 20,
                     padding: '14px 0',
-                    borderBottom: idx < items.length - 1 ? '1.5px solid rgba(47, 107, 255, 0.15)' : 'none',
+                    borderBottom: idx < items.length - 1 ? `1.5px solid ${tokens.infoSoft}` : 'none',
                     opacity: rowIn,
                   }}
                 >
@@ -146,8 +146,9 @@ export const ChecklistPaperShot: React.FC<ChecklistPaperShotProps> = (props) => 
                         width="36"
                         height="36"
                         rx="8"
-                        fill="#FFFFFF"
-                        stroke="rgba(17,18,20,0.42)"
+                        fill={tokens.paperBg}
+                        stroke={tokens.paperInk}
+                        strokeOpacity={0.42}
                         strokeWidth="2.5"
                       />
                       {isYes && markP > 0.02 && (

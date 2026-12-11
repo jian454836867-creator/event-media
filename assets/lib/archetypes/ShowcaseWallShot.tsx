@@ -34,7 +34,7 @@ export const ShowcaseWallShot: React.FC<ShowcaseWallShotProps> = (props) => {
   const heroP = interpolate(frame, [12, 26], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props} hideHeader>
+    <ArchetypeStage {...props} hideHeader component="ShowcaseWallShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={120} bottom={180} padX={76}>
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: 24 }}>
           {/* 4×2 展示墙背景格 */}
@@ -75,9 +75,9 @@ export const ShowcaseWallShot: React.FC<ShowcaseWallShotProps> = (props) => {
                     flexShrink: 0,
                   }}
                 >
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#FF5F56' }} />
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#FFBD2E' }} />
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#27C93F' }} />
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tokens.dotRed }} />
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tokens.dotYellow }} />
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tokens.dotGreen }} />
                 </div>
                 {tile.imageSrc ? (
                   <Img src={resolveAssetSrc(tile.imageSrc)} style={{ width: '100%', flex: 1, objectFit: 'cover' }} />
@@ -118,9 +118,9 @@ export const ShowcaseWallShot: React.FC<ShowcaseWallShotProps> = (props) => {
             <div
               style={{
                 borderRadius: 26,
-                background: 'rgba(18, 19, 24, 0.92)',
+                background: `color-mix(in srgb, ${tokens.darkPanelBg} 92%, transparent)`,
                 border: `3px solid ${tokens.accent}`,
-                boxShadow: '0 28px 72px rgba(0,0,0,0.65)',
+                boxShadow: tokens.shadowLg,
                 padding: '44px 68px',
                 textAlign: 'center',
                 display: 'flex',
@@ -130,7 +130,7 @@ export const ShowcaseWallShot: React.FC<ShowcaseWallShotProps> = (props) => {
                 transform: `translateY(${((1 - heroP) * 24).toFixed(2)}px)`,
               }}
             >
-              <div style={{ fontSize: 72, fontWeight: 900, color: '#FFFFFF', lineHeight: 1.18 }}>
+              <div style={{ fontSize: 72, fontWeight: 900, color: tokens.darkPanelText, lineHeight: 1.18 }}>
                 {headline}
               </div>
               {subheadline && (

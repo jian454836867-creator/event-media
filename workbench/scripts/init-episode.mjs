@@ -19,8 +19,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
 const ASSETS_LIB_DIR = path.join(REPO_ROOT, 'assets', 'lib');
 
-/** 严禁拷入单集零依赖工程的底座文件/目录黑名单（依赖 three 或 vitest） */
-export const EXCLUDED_LIB_ENTRIES = new Set(['FlatPanel.tsx', 'camera.tsx', '__tests__']);
+/** 严禁拷入单集零依赖工程的底座文件/目录黑名单（依赖 three、vitest 或工作台样例） */
+export const EXCLUDED_LIB_ENTRIES = new Set(['FlatPanel.tsx', 'camera.tsx', '__tests__', 'samples.tsx']);
 
 function writeIfMissing(filePath, content, force = false) {
   if (!force && fs.existsSync(filePath)) return false;
@@ -41,7 +41,7 @@ function copyWhitelistedLib(srcDir, dstDir, copied) {
       copyWhitelistedLib(srcPath, dstPath, copied);
     } else if (
       ent.isFile() &&
-      /\.(ts|tsx|css|ttf|woff2?|otf)$/i.test(ent.name) &&
+      /\.(ts|tsx|css|ttf|woff2?|otf|mp4|png|svg)$/i.test(ent.name) &&
       !/\.test\.tsx?$/i.test(ent.name)
     ) {
       fs.copyFileSync(srcPath, dstPath);
@@ -93,6 +93,7 @@ export function syncEpisodeLib(topicDir, { assetsLibDir = ASSETS_LIB_DIR } = {})
     path.join(libDstDir, 'FlatPanel.tsx'),
     path.join(libDstDir, 'helpers', 'camera.tsx'),
     path.join(libDstDir, 'helpers', '__tests__'),
+    path.join(libDstDir, 'catalog', 'samples.tsx'),
   ]) {
     if (fs.existsSync(banned)) {
       fs.rmSync(banned, { recursive: true, force: true });
@@ -221,6 +222,7 @@ export function initEpisodeProject(topicDir, { force = false, assetsLibDir = ASS
     path.join(libDstDir, 'FlatPanel.tsx'),
     path.join(libDstDir, 'helpers', 'camera.tsx'),
     path.join(libDstDir, 'helpers', '__tests__'),
+    path.join(libDstDir, 'catalog', 'samples.tsx'),
   ]) {
     if (fs.existsSync(banned)) {
       fs.rmSync(banned, { recursive: true, force: true });

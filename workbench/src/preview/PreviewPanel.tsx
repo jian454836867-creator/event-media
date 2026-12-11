@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Player } from "@remotion/player";
-import { MainComposition, TimeRemap } from "./Composition";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Player, type PlayerRef } from "@remotion/player";
+import { PreviewComposition, TimeRemap } from "./Composition";
 import { playerRef, seekTo, togglePlay } from "../playerRef";
 import { projectDuration, useStore } from "../store";
 import { projectEndFrame } from "../types";
@@ -19,7 +19,28 @@ const ItemPreview: React.FC<{ item: NonNullable<PreviewItem>; onClose: () => voi
 }) => {
   const themeId = useStore(s => s.project.themeId);
   const themeColors = useStore(s => s.project.themeColors);
+  const archetypeTheme = useStore(s => s.project.archetypeTheme);
+  const itemPlayerRef = useRef<PlayerRef>(null);
   const t = useT();
+  const isCardVisual = item.kind === "card" && CARDS[item.cardId]?.kind !== "audio";
+
+  // 同步素材库预览 Player 播放态至全局标志，避免 ShotFrame 播放期逐帧测量回流与红框闪现
+  useEffect(() => {
+    if (!isCardVisual) return;
+    const win = window as Window & { __WB_PREVIEW_PLAYING__?: boolean };
+    win.__WB_PREVIEW_PLAYING__ = true;
+    const p = itemPlayerRef.current;
+    const onPlay = () => { win.__WB_PREVIEW_PLAYING__ = true; };
+    const onPause = () => { win.__WB_PREVIEW_PLAYING__ = false; };
+    p?.addEventListener("play", onPlay);
+    p?.addEventListener("pause", onPause);
+    return () => {
+      p?.removeEventListener("play", onPlay);
+      p?.removeEventListener("pause", onPause);
+      win.__WB_PREVIEW_PLAYING__ = useStore.getState().playing;
+    };
+  }, [isCardVisual, item.kind === "card" ? item.cardId : "", themeId, archetypeTheme]);
+
   let body: React.ReactNode = null;
   let title = "";
   if (item.kind === "card") {
@@ -30,7 +51,7 @@ const ItemPreview: React.FC<{ item: NonNullable<PreviewItem>; onClose: () => voi
       const srcFps = cardFps(card);
       const previewFps = Math.max(60, srcFps);
       const ratio = previewFps / srcFps;
-      const cardProps = themedProps(MANIFEST, card, themeId, {}, themeColors);
+      const cardProps = themedProps(MANIFEST, card, themeId, {}, themeColors, archetypeTheme);
       const Comp = card.component;
       const Wrapped: React.FC = () =>
         card.kind === "video" ? (
@@ -42,7 +63,8 @@ const ItemPreview: React.FC<{ item: NonNullable<PreviewItem>; onClose: () => voi
         );
       body = (
         <Player
-          key={`${card.id}:${themeId ?? "default"}`}
+          ref={itemPlayerRef}
+          key={`${card.id}:${themeId ?? "default"}:${archetypeTheme ?? "light-ui"}`}
           component={Wrapped}
           durationInFrames={Math.max(2, Math.round(card.durationInFrames * ratio))}
           compositionWidth={width}
@@ -103,7 +125,9 @@ const Transport: React.FC<{
   quality: PreviewQuality;
   setQuality: (q: PreviewQuality) => void;
   sizeLabel: string;
-}> = ({ duration, contentEnd, fps, loop, setLoop, quality, setQuality, sizeLabel }) => {
+  muted: boolean;
+  setMuted: (b: boolean) => void;
+}> = ({ duration, contentEnd, fps, loop, setLoop, quality, setQuality, sizeLabel, muted, setMuted }) => {
   const playhead = useStore((s) => s.playhead);
   const playing = useStore((s) => s.playing);
   const setPlayhead = useStore((s) => s.setPlayhead);
@@ -145,6 +169,9 @@ const Transport: React.FC<{
     };
   }, [contentEnd, duration, loop, setPlayhead, setPlaying]);
 
+  // 静音只切换合成内 MediaVolumeContext（见 PreviewComposition），严禁调用 Player.mute()
+  const toggleMute = () => setMuted(!muted);
+
   return (
     <div className="transport">
       <button className="btn" title={t("prev.toStart")} onClick={() => seekTo(0)}>
@@ -152,6 +179,14 @@ const Transport: React.FC<{
       </button>
       <button className="btn btn-play" title={t("prev.playPause")} onClick={togglePlay}>
         {playing ? "⏸" : "▶"}
+      </button>
+      <button
+        className="btn"
+        title={muted ? "取消静音" : "静音"}
+        aria-pressed={muted}
+        onClick={toggleMute}
+      >
+        {muted ? "🔇" : "🔊"}
       </button>
       <span className="timecode">
         {fmtFrames(playhead, fps)} <span className="dim">/ {fmtFrames(duration, fps)}</span>
@@ -198,6 +233,7 @@ export const PreviewPanel: React.FC = () => {
   const setPreview = useStore((s) => s.setPreview);
   const playing = useStore((s) => s.playing);
   const [loop, setLoop] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [quality, setQualityState] = useState<PreviewQuality>(() => {
     try {
       const saved = localStorage.getItem(PREVIEW_QUALITY_KEY);
@@ -220,9 +256,10 @@ export const PreviewPanel: React.FC = () => {
   }, [quality]);
 
   useEffect(() => {
+    if (previewItem) return;
     const win = window as Window & { __WB_PREVIEW_PLAYING__?: boolean };
     win.__WB_PREVIEW_PLAYING__ = playing;
-  }, [playing]);
+  }, [playing, previewItem]);
 
   // 首帧挂载前先写入当前画质，避免首个渲染周期漏走代理
   if (typeof window !== "undefined") {
@@ -231,12 +268,12 @@ export const PreviewPanel: React.FC = () => {
       __WB_PREVIEW_PLAYING__?: boolean;
     };
     win.__WB_PREVIEW_QUALITY__ = quality;
-    win.__WB_PREVIEW_PLAYING__ = playing;
+    if (!previewItem) win.__WB_PREVIEW_PLAYING__ = playing;
   }
 
   const contentEnd = projectEndFrame(project);
   const duration = projectDuration(project);
-  const inputProps = useMemo(() => ({ project }), [project]);
+  const inputProps = useMemo(() => ({ project, muted }), [project, muted]);
 
   useEffect(() => {
     if (previewItem) playerRef.current?.pause();
@@ -273,7 +310,7 @@ export const PreviewPanel: React.FC = () => {
       <div className={stageClass} style={previewItem ? { display: "none" } : undefined}>
         <Player
           ref={playerRef}
-          component={MainComposition}
+          component={PreviewComposition}
           inputProps={inputProps}
           durationInFrames={duration}
           compositionWidth={project.width}
@@ -297,6 +334,8 @@ export const PreviewPanel: React.FC = () => {
           quality={quality}
           setQuality={setQuality}
           sizeLabel={`${project.width}×${project.height}`}
+          muted={muted}
+          setMuted={setMuted}
         />
       )}
     </div>

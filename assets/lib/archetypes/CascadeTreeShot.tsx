@@ -1,0 +1,555 @@
+import React, { useId } from 'react';
+import { Easing, interpolate, useCurrentFrame } from 'remotion';
+import { ShotFrame } from '../ShotFrame';
+import { resolveArchetypeTheme } from '../themeTokens';
+import { ArchetypeStage } from './ArchetypeStage';
+import type { BaseArchetypeProps } from './types';
+
+export interface CascadeTreeRootSpec {
+  readonly title: string;
+  readonly tag?: string;
+}
+
+export interface CascadeTreeBranchSpec {
+  readonly title: string;
+  readonly ratio?: string;
+  readonly leaves: readonly string[];
+  readonly revealFrame?: number;
+}
+
+export interface CascadeTreeShotProps extends BaseArchetypeProps {
+  /** 顶层根节点（控股母体 / 核心主体） */
+  readonly root: CascadeTreeRootSpec;
+  /** 中层分支节点（2–3 个分支，每个分支含 1–2 个叶子节点） */
+  readonly branches: readonly CascadeTreeBranchSpec[];
+  /** 底部总结条（可选） */
+  readonly takeaway?: string;
+}
+
+const CLAMP_OUT = {
+  extrapolateLeft: 'clamp',
+  extrapolateRight: 'clamp',
+  easing: Easing.out(Easing.cubic),
+} as const;
+
+const CLAMP_LINEAR = {
+  extrapolateLeft: 'clamp',
+  extrapolateRight: 'clamp',
+} as const;
+
+interface Pt {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface ElbowGeom {
+  readonly d: string;
+  readonly len: number;
+  readonly at: (u: number) => Pt;
+}
+
+/**
+ * 计算圆角正交折线（父底端口 → 下探 → 横移 → 下探到子顶端口）
+ * 同时支持同列直连（dx ≈ 0）并精确按弧长采样，供领跑光点定位。
+ */
+const buildElbowGeom = (x1: number, y1: number, x2: number, y2: number, radius = 18): ElbowGeom => {
+  const dx = x2 - x1;
+  const dy = Math.max(2, y2 - y1);
+  if (Math.abs(dx) < 2) {
+    return {
+      d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+      len: dy,
+      at: (u: number) => ({ x: x1, y: y1 + Math.max(0, Math.min(dy, u)) }),
+    };
+  }
+  const my = y1 + dy * 0.48;
+  const dir = Math.sign(dx);
+  const absDx = Math.abs(dx);
+  const r = Math.max(2, Math.min(radius, absDx / 2, (my - y1) * 0.85, (y2 - my) * 0.85));
+  const sweep1 = dir > 0 ? 0 : 1;
+  const sweep2 = dir > 0 ? 1 : 0;
+  const d = [
+    `M ${x1.toFixed(1)} ${y1.toFixed(1)}`,
+    `L ${x1.toFixed(1)} ${(my - r).toFixed(1)}`,
+    `A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 ${sweep1} ${(x1 + dir * r).toFixed(1)} ${my.toFixed(1)}`,
+    `L ${(x2 - dir * r).toFixed(1)} ${my.toFixed(1)}`,
+    `A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 ${sweep2} ${x2.toFixed(1)} ${(my + r).toFixed(1)}`,
+    `L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+  ].join(' ');
+
+  const s1 = Math.max(0, my - r - y1);
+  const arc = (Math.PI * r) / 2;
+  const horiz = Math.max(0, absDx - 2 * r);
+  const s3 = Math.max(0, y2 - my - r);
+  const len = Math.max(1, s1 + arc + horiz + arc + s3);
+
+  const at = (uRaw: number): Pt => {
+    let u = Math.max(0, Math.min(len, uRaw));
+    if (u <= s1) return { x: x1, y: y1 + u };
+    u -= s1;
+    if (u <= arc) {
+      const th = u / r;
+      return { x: x1 + dir * r * (1 - Math.cos(th)), y: my - r + r * Math.sin(th) };
+    }
+    u -= arc;
+    if (u <= horiz) return { x: x1 + dir * (r + u), y: my };
+    u -= horiz;
+    if (u <= arc) {
+      const th = u / r;
+      return { x: x2 - dir * r + dir * r * Math.sin(th), y: my + r - r * Math.cos(th) };
+    }
+    u -= arc;
+    return { x: x2, y: my + r + Math.min(u, s3) };
+  };
+
+  return { d, len, at };
+};
+
+/**
+ * 受控叙事母版：股权穿透 / 组织级联树状图（CascadeTreeShot）
+ * 编辑部浅色卡片内自顶向下展开：深色根节点率先落座 → 正交圆角折线先行生长 → 中层分支与持股比例药丸错峰弹出 → 底层叶子节点依次到位。
+ */
+export const CascadeTreeShot: React.FC<CascadeTreeShotProps> = (props) => {
+  const { shotId, theme, root, branches, takeaway } = props;
+  const frame = useCurrentFrame();
+  const tokens = resolveArchetypeTheme(theme);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+
+  const isLightCard = tokens.preferLightSurface;
+  const safeBranches = branches.slice(0, 3);
+  const branchCount = Math.max(1, safeBranches.length);
+
+  // 内部图谱坐标系（严格落在 ShotFrame 1768×732 安全区内）
+  const W = 1640;
+  const H = takeaway ? 556 : 624;
+
+  const rootW = 580;
+  const rootH = 104;
+  const rootX = W / 2;
+  const rootTop = 8;
+  const rootBottom = rootTop + rootH;
+
+  const branchTop = takeaway ? 196 : 216;
+  const branchH = takeaway ? 124 : 132;
+  const branchBottom = branchTop + branchH;
+  const branchGap = 32;
+  const branchColW = (W - branchGap * (branchCount - 1)) / branchCount;
+  const branchCardW = Math.min(branchCount === 2 ? 640 : 488, branchColW - 16);
+
+  const leafTop = takeaway ? 412 : 454;
+  const leafH = takeaway ? 124 : 134;
+  const leafGap = 18;
+
+  // 计算分支与叶子几何位置及时间表
+  const branchLayouts = safeBranches.map((branch, bIdx) => {
+    const colLeft = bIdx * (branchColW + branchGap);
+    const cx = colLeft + branchColW / 2;
+    const reveal = branch.revealFrame ?? 22 + bIdx * 12;
+    const safeLeaves = branch.leaves.slice(0, 2);
+    const leafCount = safeLeaves.length;
+    const maxLeafW =
+      leafCount > 1
+        ? (branchColW - leafGap) / 2
+        : Math.min(branchCardW, branchColW - 24);
+    const leafW = Math.max(220, Math.min(340, maxLeafW));
+
+    const leafLayouts = safeLeaves.map((label, lIdx) => {
+      const lx =
+        leafCount === 1
+          ? cx
+          : cx + (lIdx === 0 ? -(leafW / 2 + leafGap / 2) : leafW / 2 + leafGap / 2);
+      const leafReveal = reveal + 18 + lIdx * 7;
+      return {
+        label,
+        cx: lx,
+        width: leafW,
+        reveal: leafReveal,
+        edge: buildElbowGeom(cx, branchBottom + 6, lx, leafTop - 6, 16),
+      };
+    });
+
+    return {
+      branch,
+      cx,
+      width: branchCardW,
+      reveal,
+      edge: buildElbowGeom(rootX, rootBottom + 6, cx, branchTop - 6, 20),
+      leaves: leafLayouts,
+    };
+  });
+
+  const lastLeafReveal = branchLayouts.reduce((acc, b) => {
+    const maxL = b.leaves.reduce((m, l) => Math.max(m, l.reveal), b.reveal);
+    return Math.max(acc, maxL);
+  }, 36);
+
+  const cardIn = interpolate(frame, [0, 10], [0, 1], CLAMP_OUT);
+  const rootIn = interpolate(frame, [4, 16], [0, 1], CLAMP_OUT);
+  const takeawayIn = interpolate(frame, [lastLeafReveal + 8, lastLeafReveal + 20], [0, 1], CLAMP_OUT);
+
+  const firstBranchEdgeStart =
+    branchLayouts.length > 0
+      ? Math.min(...branchLayouts.map((b) => b.reveal - 12))
+      : 10;
+  const rootPortScale = interpolate(
+    frame,
+    [Math.max(4, firstBranchEdgeStart - 4), Math.max(10, firstBranchEdgeStart + 4)],
+    [0, 1],
+    CLAMP_OUT,
+  );
+
+  return (
+    <ArchetypeStage {...props} component="CascadeTreeShot" contractProps={props}>
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            borderRadius: 24,
+            background: isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
+            border: `1.5px solid ${tokens.surfaceBorder}`,
+            boxShadow: tokens.shadowLg,
+            padding: '22px 36px',
+            boxSizing: 'border-box',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            opacity: cardIn,
+          }}
+        >
+          {/* 级联树主体舞台 */}
+          <div
+            style={{
+              position: 'relative',
+              width: W,
+              height: H,
+              flexShrink: 0,
+            }}
+          >
+            {/* 正交圆角折线 SVG 层 */}
+            <svg
+              aria-hidden="true"
+              width={W}
+              height={H}
+              viewBox={`0 0 ${W} ${H}`}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                overflow: 'visible',
+                pointerEvents: 'none',
+              }}
+            >
+              <defs>
+                <radialGradient id={`ct-head-${uid}`}>
+                  <stop offset="0%" stopColor={tokens.maskWhite} stopOpacity="1" />
+                  <stop offset="45%" stopColor={tokens.accent} stopOpacity="0.9" />
+                  <stop offset="100%" stopColor={tokens.accent} stopOpacity="0" />
+                </radialGradient>
+              </defs>
+
+              {/* 根 → 分支折线 */}
+              {branchLayouts.map((b, bIdx) => {
+                const start = Math.max(6, b.reveal - 12);
+                const grow = interpolate(frame, [start, start + 14], [0, 1], CLAMP_OUT);
+                if (grow <= 0) return null;
+                const tip = b.edge.at(grow * b.edge.len);
+                const headOp = 1 - interpolate(frame, [start + 12, start + 18], [0, 1], CLAMP_LINEAR);
+                const portIn = interpolate(frame, [start + 10, start + 16], [0, 1], CLAMP_OUT);
+                return (
+                  <g key={`rb-edge-${bIdx}`}>
+                    <path
+                      d={b.edge.d}
+                      fill="none"
+                      stroke={tokens.accent}
+                      strokeOpacity={0.22}
+                      strokeWidth={10}
+                      strokeLinecap="round"
+                      strokeDasharray={`${b.edge.len} ${b.edge.len}`}
+                      strokeDashoffset={(b.edge.len * (1 - grow)).toFixed(1)}
+                    />
+                    <path
+                      d={b.edge.d}
+                      fill="none"
+                      stroke={tokens.accent}
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                      strokeDasharray={`${b.edge.len} ${b.edge.len}`}
+                      strokeDashoffset={(b.edge.len * (1 - grow)).toFixed(1)}
+                    />
+                    {headOp > 0.01 && (
+                      <circle cx={tip.x} cy={tip.y} r={14} fill={`url(#ct-head-${uid})`} opacity={headOp} />
+                    )}
+                    <circle
+                      cx={b.cx}
+                      cy={branchTop - 6}
+                      r={6 * portIn}
+                      fill={isLightCard ? tokens.surfaceBg : tokens.darkPanelBg}
+                      stroke={tokens.accent}
+                      strokeWidth={3}
+                    />
+                  </g>
+                );
+              })}
+
+              {/* 根底端口 */}
+              {rootPortScale > 0 && (
+                <circle
+                  cx={rootX}
+                  cy={rootBottom + 6}
+                  r={6.5 * rootPortScale}
+                  fill={tokens.darkPanelBg}
+                  stroke={tokens.accent}
+                  strokeWidth={3}
+                />
+              )}
+
+              {/* 分支 → 叶子折线 */}
+              {branchLayouts.map((b, bIdx) => {
+                if (b.leaves.length === 0) return null;
+                const firstLeafEdge = Math.min(...b.leaves.map((l) => l.reveal - 10));
+                const bPort = interpolate(frame, [firstLeafEdge - 3, firstLeafEdge + 4], [0, 1], CLAMP_OUT);
+                return (
+                  <g key={`bl-group-${bIdx}`}>
+                    {bPort > 0 && (
+                      <circle
+                        cx={b.cx}
+                        cy={branchBottom + 6}
+                        r={5.5 * bPort}
+                        fill={isLightCard ? tokens.surfaceBg : tokens.darkPanelBg}
+                        stroke={tokens.info}
+                        strokeWidth={2.5}
+                      />
+                    )}
+                    {b.leaves.map((leaf, lIdx) => {
+                      const start = Math.max(10, leaf.reveal - 10);
+                      const grow = interpolate(frame, [start, start + 12], [0, 1], CLAMP_OUT);
+                      if (grow <= 0) return null;
+                      const tip = leaf.edge.at(grow * leaf.edge.len);
+                      const headOp = 1 - interpolate(frame, [start + 10, start + 16], [0, 1], CLAMP_LINEAR);
+                      const portIn = interpolate(frame, [start + 8, start + 14], [0, 1], CLAMP_OUT);
+                      return (
+                        <g key={`bl-edge-${bIdx}-${lIdx}`}>
+                          <path
+                            d={leaf.edge.d}
+                            fill="none"
+                            stroke={tokens.info}
+                            strokeOpacity={0.18}
+                            strokeWidth={8}
+                            strokeLinecap="round"
+                            strokeDasharray={`${leaf.edge.len} ${leaf.edge.len}`}
+                            strokeDashoffset={(leaf.edge.len * (1 - grow)).toFixed(1)}
+                          />
+                          <path
+                            d={leaf.edge.d}
+                            fill="none"
+                            stroke={tokens.info}
+                            strokeWidth={3}
+                            strokeLinecap="round"
+                            strokeDasharray={`${leaf.edge.len} ${leaf.edge.len}`}
+                            strokeDashoffset={(leaf.edge.len * (1 - grow)).toFixed(1)}
+                          />
+                          {headOp > 0.01 && (
+                            <circle cx={tip.x} cy={tip.y} r={12} fill={`url(#ct-head-${uid})`} opacity={headOp} />
+                          )}
+                          <circle
+                            cx={leaf.cx}
+                            cy={leafTop - 6}
+                            r={5 * portIn}
+                            fill={isLightCard ? tokens.surfaceBg : tokens.darkPanelBg}
+                            stroke={tokens.info}
+                            strokeWidth={2.5}
+                          />
+                        </g>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* 顶层深色根节点 */}
+            <div
+              style={{
+                position: 'absolute',
+                left: rootX - rootW / 2,
+                top: rootTop,
+                width: rootW,
+                height: rootH,
+                borderRadius: 18,
+                background: tokens.darkPanelBg,
+                border: `2.5px solid ${tokens.accent}`,
+                boxShadow: tokens.shadowMd,
+                padding: '0 28px',
+                boxSizing: 'border-box',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 16,
+                opacity: rootIn,
+                transform: `translateY(${((1 - rootIn) * -14).toFixed(2)}px) scale(${(0.92 + 0.08 * rootIn).toFixed(4)})`,
+              }}
+            >
+              {root.tag && (
+                <span
+                  style={{
+                    flexShrink: 0,
+                    padding: '6px 16px',
+                    borderRadius: 999,
+                    background: tokens.accent,
+                    color: tokens.accentInk,
+                    fontSize: 26,
+                    fontWeight: 900,
+                    fontFamily: tokens.monoFamily,
+                    lineHeight: 1.1,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {root.tag}
+                </span>
+              )}
+              <span
+                style={{
+                  fontSize: 34,
+                  fontWeight: 900,
+                  color: tokens.darkPanelText,
+                  lineHeight: 1.2,
+                  textAlign: 'center',
+                }}
+              >
+                {root.title}
+              </span>
+            </div>
+
+            {/* 中层分支节点 */}
+            {branchLayouts.map((b, bIdx) => {
+              const pop = interpolate(frame, [b.reveal, b.reveal + 14], [0, 1], CLAMP_OUT);
+              return (
+                <div
+                  key={`branch-${bIdx}`}
+                  style={{
+                    position: 'absolute',
+                    left: b.cx - b.width / 2,
+                    top: branchTop,
+                    width: b.width,
+                    height: branchH,
+                    borderRadius: 18,
+                    background: isLightCard ? tokens.surfaceAltBg : tokens.darkPanelAltBg,
+                    border: `2px solid ${tokens.accent}`,
+                    boxShadow: tokens.shadowSm,
+                    padding: '14px 22px',
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    opacity: pop,
+                    transform: `translateY(${((1 - pop) * -14).toFixed(2)}px) scale(${(0.9 + 0.1 * pop).toFixed(4)})`,
+                    transformOrigin: '50% 0%',
+                  }}
+                >
+                  {b.branch.ratio && (
+                    <span
+                      style={{
+                        padding: '4px 16px',
+                        borderRadius: 999,
+                        background: tokens.accentSoft,
+                        border: `1.5px solid ${tokens.accent}`,
+                        color: isLightCard ? tokens.paperInk : tokens.accent,
+                        fontSize: 26,
+                        fontWeight: 900,
+                        fontFamily: tokens.monoFamily,
+                        lineHeight: 1.15,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {b.branch.ratio}
+                    </span>
+                  )}
+                  <div
+                    style={{
+                      fontSize: 30,
+                      fontWeight: 900,
+                      color: isLightCard ? tokens.paperInk : tokens.textPrimary,
+                      lineHeight: 1.22,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {b.branch.title}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* 底层叶子节点 */}
+            {branchLayouts.map((b, bIdx) =>
+              b.leaves.map((leaf, lIdx) => {
+                const pop = interpolate(frame, [leaf.reveal, leaf.reveal + 12], [0, 1], CLAMP_OUT);
+                return (
+                  <div
+                    key={`leaf-${bIdx}-${lIdx}`}
+                    style={{
+                      position: 'absolute',
+                      left: leaf.cx - leaf.width / 2,
+                      top: leafTop,
+                      width: leaf.width,
+                      height: leafH,
+                      borderRadius: 16,
+                      background: isLightCard ? tokens.paperBg : tokens.darkPanelBg,
+                      border: `1.5px solid ${tokens.info}`,
+                      boxShadow: tokens.shadowSm,
+                      padding: '14px 16px',
+                      boxSizing: 'border-box',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: pop,
+                      transform: `translateY(${((1 - pop) * -12).toFixed(2)}px) scale(${(0.9 + 0.1 * pop).toFixed(4)})`,
+                      transformOrigin: '50% 0%',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 26,
+                        fontWeight: 800,
+                        color: isLightCard ? tokens.paperInk : tokens.textPrimary,
+                        lineHeight: 1.28,
+                        textAlign: 'center',
+                      }}
+                    >
+                      {leaf.label}
+                    </div>
+                  </div>
+                );
+              }),
+            )}
+          </div>
+
+          {/* 底部结论条 */}
+          {takeaway && (
+            <div
+              style={{
+                padding: '12px 32px',
+                borderRadius: 999,
+                background: tokens.darkPanelBg,
+                border: `1.5px solid ${tokens.accent}`,
+                color: tokens.darkPanelText,
+                fontSize: 28,
+                fontWeight: 800,
+                lineHeight: 1.2,
+                boxShadow: tokens.shadowSm,
+                opacity: takeawayIn,
+                transform: `translateY(${((1 - takeawayIn) * 12).toFixed(2)}px)`,
+              }}
+            >
+              {takeaway}
+            </div>
+          )}
+        </div>
+      </ShotFrame>
+    </ArchetypeStage>
+  );
+};
+
+CascadeTreeShot.displayName = 'CascadeTreeShot';

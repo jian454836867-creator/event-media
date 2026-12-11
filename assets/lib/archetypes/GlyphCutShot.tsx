@@ -33,7 +33,7 @@ export const GlyphCutShot: React.FC<GlyphCutShotProps> = (props) => {
   const shift = (frame * 3) % 400;
 
   return (
-    <ArchetypeStage {...props} hideHeader>
+    <ArchetypeStage {...props} component="GlyphCutShot" contractProps={props} hideHeader>
       <ShotFrame shotId={shotId} layout="split-2col" columns="0.95fr 1.05fr" top={130} bottom={180} padX={96} gap={36}>
         {/* 左栏：巨型汉字 SVG 镂空开窗 */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: p }}>
@@ -41,7 +41,7 @@ export const GlyphCutShot: React.FC<GlyphCutShotProps> = (props) => {
             <defs>
               <linearGradient id={`glyphFlow-${shotId}`} x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0%" stopColor={tokens.accent} />
-                <stop offset="50%" stopColor="#FF7A45" />
+                <stop offset="50%" stopColor={tokens.warn} />
                 <stop offset="100%" stopColor={tokens.info} />
               </linearGradient>
               <pattern
@@ -52,7 +52,7 @@ export const GlyphCutShot: React.FC<GlyphCutShotProps> = (props) => {
                 patternTransform={`translate(${shift}, 0) rotate(35)`}
               >
                 <rect width="40" height="40" fill={`url(#glyphFlow-${shotId})`} />
-                <rect width="14" height="40" fill="rgba(255,255,255,0.22)" />
+                <rect width="14" height="40" fill={tokens.maskWhite} fillOpacity="0.22" />
               </pattern>
             </defs>
             <text
@@ -62,7 +62,8 @@ export const GlyphCutShot: React.FC<GlyphCutShotProps> = (props) => {
               fontSize={glyph.length > 1 ? '320' : '460'}
               fontWeight="900"
               fill={`url(#glyphStripe-${shotId})`}
-              stroke="rgba(255,255,255,0.28)"
+              stroke={tokens.maskWhite}
+              strokeOpacity="0.28"
               strokeWidth="4"
               fontFamily={tokens.fontFamily}
             >
@@ -79,7 +80,7 @@ export const GlyphCutShot: React.FC<GlyphCutShotProps> = (props) => {
               borderRadius: 24,
               background: tokens.preferLightSurface ? tokens.paperBg : tokens.surfaceAltBg,
               border: `3px solid ${tokens.accent}`,
-              boxShadow: '0 26px 68px rgba(0,0,0,0.52)',
+              boxShadow: tokens.shadowLg,
               padding: '44px 48px',
               display: 'flex',
               flexDirection: 'column',

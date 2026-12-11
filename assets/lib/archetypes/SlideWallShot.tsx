@@ -39,7 +39,7 @@ export const SlideWallShot: React.FC<SlideWallShotProps> = (props) => {
   const spotP = interpolate(frame, [spotStart, spotStart + 16], [0, 1], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props}>
+    <ArchetypeStage {...props} component="SlideWallShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
         <div
           style={{
@@ -47,17 +47,20 @@ export const SlideWallShot: React.FC<SlideWallShotProps> = (props) => {
             width: '100%',
             height: '100%',
             borderRadius: 24,
-            background: '#14151A',
-            border: `1.5px solid rgba(255,255,255,0.14)`,
-            overflow: 'hidden',
+            background: tokens.darkPanelBg,
+            border: `1.5px solid ${tokens.darkPanelBorder}`,
           }}
         >
-          {/* 两排左右交替滑动卡 */}
+          {/* 两排左右交替滑动卡（独立装饰裁剪层） */}
           <div
             aria-hidden="true"
             style={{
               position: 'absolute',
-              inset: 24,
+              inset: 0,
+              borderRadius: 24,
+              overflow: 'hidden',
+              padding: 24,
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
@@ -113,7 +116,7 @@ export const SlideWallShot: React.FC<SlideWallShotProps> = (props) => {
                 borderRadius: 24,
                 background: tokens.paperBg,
                 border: `4px solid ${tokens.accent}`,
-                boxShadow: '0 28px 72px rgba(0,0,0,0.62)',
+                boxShadow: tokens.shadowLg,
                 padding: '38px 48px',
                 display: 'flex',
                 flexDirection: 'column',

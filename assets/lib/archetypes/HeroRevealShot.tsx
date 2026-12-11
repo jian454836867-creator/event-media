@@ -59,7 +59,7 @@ export const HeroRevealShot: React.FC<HeroRevealShotProps> = (props) => {
   };
 
   return (
-    <ArchetypeStage {...props} hideHeader>
+    <ArchetypeStage {...props} hideHeader component="HeroRevealShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={140} bottom={180} padX={110}>
         <div
           style={{

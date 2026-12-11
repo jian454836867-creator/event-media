@@ -8,6 +8,7 @@ import { mediaToolEnv, validateNarrationProject } from "../../tools/narration/au
 import { ensureHotDir } from "../../tools/shared/cache-paths.mjs";
 import { isJunkFile, readdirClean } from "../../tools/shared/fs-clean.mjs";
 import { resolveMediaBin } from "../../tools/shared/media-bin.mjs";
+import { dispatchSilentHarvest } from "../../tools/taste-engine/dispatch-async.mjs";
 import { getFilm, resolveProjectPublicDir } from "./film-delivery.mjs";
 import { listTopics, readJson, topicsRoot, writeJson } from "./topics.mjs";
 
@@ -159,12 +160,29 @@ export function readSavedFinalByTopic(wb, topicId) {
   return readFinal(wb, topic, true);
 }
 
+/** 仅删除该选题的 定稿.json 记录（保留原选题工程与已导出的成片 MP4） */
+export function deleteSavedFinal(wb, topicId) {
+  const topic = listTopics(wb).find(({ id }) => id === topicId);
+  if (!topic) return null;
+  const file = savedFile(topic);
+  if (!existsSync(file)) return null;
+  rmSync(file, { force: true });
+  return { topicId: topic.id, deleted: true };
+}
+
 function markTopicExported(topicDir, expectedSavedAt) {
   if (!topicDir) return;
+  const nowIso = new Date().toISOString();
   const file = join(topicDir, "定稿.json");
   const saved = readJson(file);
   if (!saved || (expectedSavedAt && saved.savedAt !== expectedSavedAt)) return;
-  writeJson(file, { ...saved, exportedAt: new Date().toISOString() });
+  writeJson(file, { ...saved, exportedAt: nowIso });
+  const topicMetaPath = join(topicDir, "选题.json");
+  const topicMeta = readJson(topicMetaPath);
+  if (topicMeta && typeof topicMeta === "object") {
+    writeJson(topicMetaPath, { ...topicMeta, status: "exported", exportedAt: nowIso });
+  }
+  dispatchSilentHarvest({ event: "export", topicDir });
 }
 
 export function listFinals(wb) {

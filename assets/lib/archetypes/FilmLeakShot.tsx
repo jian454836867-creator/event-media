@@ -33,7 +33,7 @@ export const FilmLeakShot: React.FC<FilmLeakShotProps> = (props) => {
   const leakShift = interpolate(frame, [0, 60], [-80, 120], CLAMP_OUT);
 
   return (
-    <ArchetypeStage {...props} hideHeader>
+    <ArchetypeStage {...props} component="FilmLeakShot" contractProps={props} hideHeader>
       <ShotFrame shotId={shotId} layout="single" top={130} bottom={180} padX={96}>
         <div
           style={{
@@ -41,8 +41,8 @@ export const FilmLeakShot: React.FC<FilmLeakShotProps> = (props) => {
             width: '100%',
             height: '100%',
             borderRadius: 24,
-            background: '#120D0A',
-            border: '2px solid rgba(255, 146, 68, 0.35)',
+            background: tokens.darkPanelBg,
+            border: `2px solid ${tokens.leakWarm}`,
             overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',
@@ -58,7 +58,7 @@ export const FilmLeakShot: React.FC<FilmLeakShotProps> = (props) => {
             style={{
               position: 'absolute',
               inset: 0,
-              background: `radial-gradient(ellipse 52% 85% at calc(18% + ${leakShift}px) 46%, rgba(255, 122, 42, 0.38) 0%, rgba(255, 68, 24, 0.12) 45%, transparent 72%)`,
+              background: `radial-gradient(ellipse 52% 85% at calc(18% + ${leakShift}px) 46%, ${tokens.leakWarm} 0%, ${tokens.leakGlow} 45%, transparent 72%)`,
               pointerEvents: 'none',
             }}
           />
@@ -66,19 +66,19 @@ export const FilmLeakShot: React.FC<FilmLeakShotProps> = (props) => {
           {/* 顶部齿孔条 */}
           <div aria-hidden="true" style={{ display: 'flex', justifyContent: 'space-between', opacity: 0.32 }}>
             {Array.from({ length: 14 }, (_, i) => (
-              <span key={`t-${i}`} style={{ width: 28, height: 14, borderRadius: 3, background: '#F5EFE6' }} />
+              <span key={`t-${i}`} style={{ width: 28, height: 14, borderRadius: 3, background: tokens.darkPanelText }} />
             ))}
           </div>
 
           {/* 居中正文 */}
           <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 22 }}>
-            <div style={{ fontSize: 28, fontWeight: 800, color: '#FF9F43', fontFamily: tokens.monoFamily, letterSpacing: '0.1em' }}>
+            <div style={{ fontSize: 28, fontWeight: 800, color: tokens.warn, fontFamily: tokens.monoFamily, letterSpacing: '0.1em' }}>
               {reelLabel}
             </div>
-            <div style={{ fontSize: 78, fontWeight: 900, color: '#FFF8F0', lineHeight: 1.2 }}>
+            <div style={{ fontSize: 78, fontWeight: 900, color: tokens.darkPanelText, lineHeight: 1.2 }}>
               {headline}
             </div>
-            <div style={{ fontSize: 38, fontStyle: 'italic', fontFamily: tokens.serifFamily, color: '#E2C9B0' }}>
+            <div style={{ fontSize: 38, fontStyle: 'italic', fontFamily: tokens.serifFamily, color: tokens.darkPanelMuted }}>
               {subheadline}
             </div>
           </div>
@@ -86,7 +86,7 @@ export const FilmLeakShot: React.FC<FilmLeakShotProps> = (props) => {
           {/* 底部齿孔条 */}
           <div aria-hidden="true" style={{ display: 'flex', justifyContent: 'space-between', opacity: 0.32 }}>
             {Array.from({ length: 14 }, (_, i) => (
-              <span key={`b-${i}`} style={{ width: 28, height: 14, borderRadius: 3, background: '#F5EFE6' }} />
+              <span key={`b-${i}`} style={{ width: 28, height: 14, borderRadius: 3, background: tokens.darkPanelText }} />
             ))}
           </div>
         </div>

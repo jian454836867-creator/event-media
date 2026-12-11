@@ -1,6 +1,7 @@
-import React from 'react';
-import { AbsoluteFill, useCurrentFrame } from 'remotion';
+import React, { useMemo } from 'react';
+import { AbsoluteFill, getRemotionEnvironment, useCurrentFrame } from 'remotion';
 import '../motionFonts.css';
+import { validateArchetypeProps } from '../catalog/validate.ts';
 import { ChannelBadge } from '../ChannelBadge';
 import { LoopingBgVideo } from '../LoopingBgVideo';
 import { ShotHeader } from '../ShotHeader';
@@ -10,6 +11,10 @@ import type { BaseArchetypeProps } from './types';
 
 export interface ArchetypeStageProps extends BaseArchetypeProps {
   readonly children: React.ReactNode;
+  /** 组件导出名（由母版内部传入，启用 Props 契约预览红条与渲染期 HF_PROPS_CONTRACT 门禁） */
+  readonly component?: string;
+  /** 供契约校验的完整组件 Props（由母版内部传入） */
+  readonly contractProps?: object;
 }
 
 /**
@@ -19,6 +24,7 @@ export interface ArchetypeStageProps extends BaseArchetypeProps {
  * - bridge_data 支持 background.mode === 'looping_video' 低干扰过桥底片
  */
 export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
+  shotId,
   duration,
   header,
   background,
@@ -26,6 +32,8 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
   theme,
   channelName = '事件',
   hideHeader = false,
+  component,
+  contractProps,
   children,
 }) => {
   const frame = useCurrentFrame();
@@ -35,6 +43,13 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
   const wallSecondary = background?.wallSecondary ?? 'SHIJIAN';
   const useBrandWall = tokens.preset === 'light-ui' || tokens.preset === 'zhangfei';
   const tSec = frame / 30;
+  const isRendering = getRemotionEnvironment().isRendering;
+
+  const contractViolations = useMemo(() => {
+    if (!component) return [];
+    const target = contractProps ?? { shotId, duration, header, hideHeader };
+    return validateArchetypeProps(component, target);
+  }, [component, contractProps, shotId, duration, header, hideHeader]);
 
   return (
     <AbsoluteFill
@@ -118,8 +133,7 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  background:
-                    'radial-gradient(circle 1250px at 38% 40%, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.55) 100%)',
+                  background: `radial-gradient(circle 1250px at 38% 40%, ${tokens.vignetteCenter} 0%, ${tokens.vignetteEdge} 100%)`,
                 }}
               />
             </>
@@ -151,9 +165,9 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
               >
                 <defs>
                   <linearGradient id={`floorFade-${tokens.preset}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <stop offset="28%" stopColor="#FFFFFF" stopOpacity="0.65" />
-                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.18" />
+                    <stop offset="0%" stopColor={tokens.maskWhite} stopOpacity="0" />
+                    <stop offset="28%" stopColor={tokens.maskWhite} stopOpacity="0.65" />
+                    <stop offset="100%" stopColor={tokens.maskWhite} stopOpacity="0.18" />
                   </linearGradient>
                   <mask id={`floorMask-${tokens.preset}`}>
                     <rect width="1920" height="340" fill={`url(#floorFade-${tokens.preset})`} />
@@ -196,6 +210,41 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
         />
       )}
       <ChannelBadge name={channelName} theme={tokens.isLight ? 'paper' : 'dark'} />
+
+      {contractViolations.length > 0 && (
+        <div
+          aria-hidden="true"
+          data-hf-contract-violations={JSON.stringify(contractViolations)}
+          style={{ display: 'none' }}
+        />
+      )}
+
+      {!isRendering && contractViolations.length > 0 && (
+        <div
+          data-hf-preview-warning="true"
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 16,
+            right: 160,
+            zIndex: 9999,
+            backgroundColor: tokens.danger,
+            color: tokens.textPrimary,
+            borderRadius: 10,
+            padding: '10px 16px',
+            fontFamily: tokens.monoFamily,
+            fontSize: 16,
+            lineHeight: 1.4,
+            fontWeight: 600,
+            pointerEvents: 'none',
+          }}
+        >
+          <div>[Props 契约违例 · {contractViolations.length} 项]</div>
+          {contractViolations.slice(0, 3).map((v, idx) => (
+            <div key={`cv-${idx}`}>{v.detail}</div>
+          ))}
+        </div>
+      )}
     </AbsoluteFill>
   );
 };
