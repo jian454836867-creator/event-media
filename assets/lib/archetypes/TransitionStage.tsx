@@ -1,6 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { AbsoluteFill, getRemotionEnvironment } from 'remotion';
 import { validateArchetypeProps } from '../catalog/validate.ts';
+import { isWorkbenchLivePlaying } from '../helpers/resolveAssetSrc';
 import { resolveArchetypeTheme, type ArchetypeThemePreset, type ArchetypeThemeTokens } from '../themeTokens';
 
 export interface BaseTransitionProps {
@@ -34,11 +35,22 @@ export const TransitionStage: React.FC<TransitionStageProps> = ({
 }) => {
   const tokens = resolveArchetypeTheme(theme);
   const isRendering = getRemotionEnvironment().isRendering;
+  const livePlaying = isWorkbenchLivePlaying(isRendering);
+  const validationCacheRef = useRef<{
+    key: string;
+    violations: ReturnType<typeof validateArchetypeProps>;
+  } | null>(null);
+  const cacheKey = `${component}\0${shotId}\0${duration}`;
 
   const contractViolations = useMemo(() => {
+    if (livePlaying && validationCacheRef.current?.key === cacheKey) {
+      return validationCacheRef.current.violations;
+    }
     const target = contractProps ?? { shotId, duration };
-    return validateArchetypeProps(component, target);
-  }, [component, contractProps, shotId, duration]);
+    const violations = validateArchetypeProps(component, target);
+    validationCacheRef.current = { key: cacheKey, violations };
+    return violations;
+  }, [component, contractProps, shotId, duration, livePlaying, cacheKey]);
 
   return (
     <AbsoluteFill

@@ -13,7 +13,7 @@
 // - 落位："5" 在回弹落定的同一刻起飞（不留静置），20f 不对称 in-out 平移 + 112→150px 放大到
 //   标题首字符槽；其余数字原地失焦淡出（不位移，不和 "5" 抢戏），刻度/指针同步退场。
 // - 标题「5 min to install」150px，逐词 blur 淡入（窗重叠 = 一句话），末词 install 转朱红是全片
-//   唯一的颜色事件；下方 mono 34px 命令行 `$ npx skills add Vincentwei1021/video-shotcraft`（README 里的真实安装命令）补一句产品事实。
+//   唯一的颜色事件；下方 mono 34px 命令行补一句产品事实。
 // - 瑞士网格框：顶部发丝线 + 左标签 SETUP TIME / 右侧 video-shotcraft 字标，全程 0.6% 极缓推近。
 //
 // 时间表（30fps，共 100f）：
@@ -208,7 +208,7 @@ export const CountdownArcScatter: React.FC = () => {
             fontFamily: FONT.mono, fontSize: 34, color: L.ink2, letterSpacing: '0.01em', padding: '14px 30px',
             border: `1.5px solid ${alpha(L.ink, 0.18)}`, borderRadius: 12, background: alpha('#ffffff', 0.35),
           }}>
-            <span style={{ color: L.accent }}>$</span> npx skills add Vincentwei1021/video-shotcraft
+            <span style={{ color: L.accent }}>$</span> git clone event-media
           </div>
         </div>
       </AbsoluteFill>

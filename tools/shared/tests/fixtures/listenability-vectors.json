@@ -1,23 +1,26 @@
 {
-  "description": "Shared Node & Python test vectors for LS08-LS12 listenability gates",
+  "description": "Shared Node & Python test vectors for LS08-LS18 listenability & rhythm gates",
   "cases": [
     {
-      "name": "ls08_question_ratio_block_v2",
+      "name": "ls16_question_quota_block_v2",
       "schema_version": 2,
-      "expect_block_codes": ["LS08_QUESTION_RATIO"],
+      "durationTier": "T2",
+      "expect_block_codes": [],
+      "expect_warn_codes": ["LS16_TIER_QUESTION_QUOTA"],
       "segments": [
-        { "id": "S01", "display_text": "为什么今年手机全涨价了？大家拆开配置表看一眼，其实账面非常清楚。", "fact_ids": [], "fact_exempt": "hook" },
-        { "id": "S02", "display_text": "芯片到底贵了多少钱？一颗旗舰芯片采购价涨到一千二百块钱，直接拉高整机成本。", "fact_ids": ["F01"] },
-        { "id": "S03", "display_text": "内存条为什么也跟着翻倍？上游三大厂把产能挪给算力中心，消费级供应瞬间收紧。", "fact_ids": ["F02"] },
-        { "id": "S04", "display_text": "渠道加价到底占了多少？线下门店为了保住现金流，把出货价往上抬了三百块。", "fact_ids": ["F03"] },
-        { "id": "S05", "display_text": "这一轮调价还会持续多久，供应链排期已经锁到了明年第二季度，短期很难回落。", "fact_ids": ["F04"] },
-        { "id": "S06", "display_text": "消费者手里的预算怎么分配，其实避开首发溢价三个月，就能省下六百块。", "fact_ids": [], "fact_exempt": "bookend" }
+        { "id": "S01", "altitude": "concrete", "display_text": "为什么今年手机全涨价了？大家拆开配置表看一眼，其实账面非常清楚。", "fact_ids": [], "fact_exempt": "hook" },
+        { "id": "S02", "altitude": "concrete", "display_text": "芯片到底贵了多少钱？一颗旗舰芯片涨到一千二，直接拉高整机成本。", "fact_ids": ["F01"] },
+        { "id": "S03", "altitude": "abstract", "display_text": "内存条为什么也翻倍？上游把产能挪给算力中心，消费级供应瞬间收紧。", "fact_ids": ["F02"] },
+        { "id": "S04", "altitude": "concrete", "display_text": "渠道加价占了多少？线下门店为了保住现金流，把出货价往上抬了三百块。", "fact_ids": ["F03"] },
+        { "id": "S05", "altitude": "abstract", "display_text": "这轮调价会持续多久，供应链排期锁到明年二季度，短期很难回落。", "fact_ids": ["F04"] },
+        { "id": "S06", "altitude": "concrete", "display_text": "手里的预算怎么花，避开首发溢价三个月，就能省下六百块。", "fact_ids": [], "fact_exempt": "bookend" }
       ]
     },
     {
       "name": "ls09_uniform_pacing_block_v2",
       "schema_version": 2,
-      "expect_block_codes": ["LS09_PACING_VARIANCE"],
+      "expect_block_codes": [],
+      "expect_warn_codes": ["LS09_PACING_VARIANCE"],
       "segments": [
         { "id": "S01", "display_text": "今天我们把这份公开财报摊开来算笔实账，先看最核心的成本变化，过去一年上游晶圆代工报价从每片一万二涨到一万五，折合到每一台出厂终端大约多出八十块钱，这部分压力最后全压在整机厂的毛利表里，没有任何缓冲余地，厂家只能通过削减赠品和压缩渠道返点来硬扛过去。", "fact_ids": ["F01"] },
         { "id": "S02", "display_text": "再看第二块硬支出，高密度闪存颗粒的季度合约价连续三个季度上调，单机二百五十六吉的存储模组采购价多出一百一十块钱，整机厂为了不把零售价推过心理红线，只能把低配版本的出货比例砍掉一半，让更多买家去选高溢价的大容量机型来补齐整盘毛利空间。", "fact_ids": ["F02"] },
@@ -32,7 +35,8 @@
     {
       "name": "ls10_institution_and_translationese_block_v2",
       "schema_version": 2,
-      "expect_block_codes": ["LS10_INSTITUTION_REPEAT", "LS10_TRANSLATIONESE"],
+      "expect_block_codes": ["LS10_TRANSLATIONESE"],
+      "expect_warn_codes": ["LS10_INSTITUTION_REPEAT"],
       "segments": [
         { "id": "S01", "display_text": "集邦咨询测算显示，今年第一季度内存价格上涨明显，同时集邦报告指出产能依然偏紧。", "fact_ids": ["F01"] },
         { "id": "S02", "display_text": "集邦进一步披露，服务器订单持续挤占消费级晶圆，以实现利润最大化为目标调整排产。", "fact_ids": ["F02"] },
@@ -71,7 +75,88 @@
       "schema_version": 2,
       "expect_block_codes": [],
       "segments": [
-        { "id": "S01", "display_text": "这几年国产电车的出口量不是线性增长，而是一年直接翻一番，光去年就多卖了一百多万辆。", "fact_ids": ["F01"] }
+        { "id": "S01", "altitude": "concrete", "display_text": "这几年国产电车出口量不是线性增长，而是一年翻一番，去年多卖了一百多万辆。", "fact_ids": ["F01"] }
+      ]
+    },
+    {
+      "name": "ls13_imperative_checklist_ending_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": ["LS13_IMPERATIVE_CHECKLIST_ENDING"],
+      "segments": [
+        { "id": "S01", "altitude": "concrete", "display_text": "昨天去菜市场买虾，摊主直接报价比上周涨了十块。", "fact_ids": ["F01"] },
+        { "id": "S02", "altitude": "concrete", "display_text": "记住这三条铁律，买之前一看产地二看冰衣，千万别踩坑。", "fact_ids": [], "fact_exempt": "bookend" }
+      ]
+    },
+    {
+      "name": "ls14_abstract_tunnel_and_opening_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": [],
+      "expect_warn_codes": ["LS14_COGNITIVE_ALTITUDE_TUNNEL"],
+      "segments": [
+        { "id": "S01", "altitude": "abstract", "display_text": "我们先看宏观定价机制，核心变量是边际供给弹性，受上游产能约束。", "fact_ids": ["F01"] },
+        { "id": "S02", "altitude": "abstract", "display_text": "再看第二层传导路径，资本开支周期错配，导致现货价格剧烈波动。", "fact_ids": ["F02"] },
+        { "id": "S03", "altitude": "abstract", "display_text": "第三层是库存周期共振，渠道备货节奏放大，形成周期性供需缺口。", "fact_ids": ["F03"] }
+      ]
+    },
+    {
+      "name": "ls15_long_clause_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": [],
+      "expect_warn_codes": ["LS15_CLAUSE_RHYTHM_BUDGET"],
+      "segments": [
+        { "id": "S01", "altitude": "concrete", "display_text": "上游晶圆厂把原本分配给消费级存储颗粒的先进产线全部调去生产算力高带宽内存，导致现货价暴涨。", "fact_ids": ["F01"] },
+        { "id": "S02", "altitude": "concrete", "display_text": "单机采购成本多出一百八十块，毛利被压低。", "fact_ids": ["F02"] },
+        { "id": "S03", "altitude": "concrete", "display_text": "渠道不敢压货，出货节奏明显放慢。", "fact_ids": ["F03"] },
+        { "id": "S04", "altitude": "concrete", "display_text": "最后这部分差价，慢慢落在零售标价里。", "fact_ids": ["F04"] }
+      ]
+    },
+    {
+      "name": "ls16_pseudo_question_block_v2",
+      "schema_version": 2,
+      "expect_block_codes": [],
+      "expect_warn_codes": ["LS16_TIER_QUESTION_QUOTA"],
+      "segments": [
+        { "id": "S01", "altitude": "concrete", "display_text": "那接下来这套算法是怎么运作的呢？拆开看其实很直接。", "fact_ids": ["F01"] }
+      ]
+    },
+    {
+      "name": "ls17_low_silence_and_no_hammer_block_v2",
+      "schema_version": 2,
+      "durationTier": "T3",
+      "expect_block_codes": [],
+      "expect_warn_codes": ["LS17_SILENCE_AND_HAMMER_QUOTA"],
+      "segments": [
+        { "id": "S01", "altitude": "concrete", "gap_before_s": 0, "display_text": "上游单颗存储芯片涨了四十块钱，封装测试费涨了二十块钱，整机出厂成本直接多出一百块，渠道商根本扛不住这波涨幅，最后只能转嫁给买家。", "fact_ids": ["F01"] },
+        { "id": "S02", "altitude": "concrete", "gap_before_s": 0, "display_text": "去年年底产线排期就已经排满，大厂把九成产能划给服务器，留给普通手机和相机的份额不到一成，现货市场立刻开始抢货，报价一周跳一次。", "fact_ids": ["F02"] },
+        { "id": "S03", "altitude": "concrete", "gap_before_s": 0, "display_text": "中游模组厂拿到货以后，为了对冲下一季度的涨价风险，干脆把安全库存拉高两倍，账面资金压力变大，出货价自然跟着往上抬一截。", "fact_ids": ["F03"] },
+        { "id": "S04", "altitude": "concrete", "gap_before_s": 0, "display_text": "下游整机厂夹在中间最难受，标价涨多了没人买，不涨价每卖一台就亏五十块，只能偷偷把低配版停产，逼着买家加钱上高配。", "fact_ids": ["F04"] },
+        { "id": "S05", "altitude": "concrete", "gap_before_s": 0, "display_text": "零售端的数据更直观，上个月同款配置比半年前贵了三百块，赠品也缩水一半，等降价的买家越等越贵，成交周期直接拉长。", "fact_ids": ["F05"] },
+        { "id": "S06", "altitude": "concrete", "gap_before_s": 0, "display_text": "这一轮涨价不是某一家厂商拍脑袋，而是算力抢产能的连锁反应，只要上游扩产还没落地，终端价格就很难回到去年的水平。", "fact_ids": ["F06"] }
+      ]
+    },
+    {
+      "name": "control_tag_isolated_tail_block_v2",
+      "schema_version": 2,
+      "durationTier": "T3",
+      "expect_block_codes": ["CONTROL_TAG_ISOLATED_TAIL"],
+      "expect_warn_codes": [],
+      "segments": [
+        {
+          "id": "S01",
+          "actId": "CH01",
+          "altitude": "concrete",
+          "fact_ids": ["F01"],
+          "display_text": "昨天村里自建低层农房，图集发了却没有强制审图，更没有强制验收。纸面8度悬空。",
+          "tts_text": "昨天村里自建低层农房，图集发了却没有强制审图，更没有强制验收。[beat=1300ms] 纸面8度悬空。"
+        },
+        {
+          "id": "S02",
+          "actId": "CH02",
+          "altitude": "concrete",
+          "fact_ids": ["F02"],
+          "display_text": "把时间往回拨三年，积石山地震把农村房屋是怎么出事的查了个底朝天。",
+          "tts_text": "把时间往回拨三年，积石山地震把农村房屋是怎么出事的查了个底朝天。"
+        }
       ]
     }
   ]

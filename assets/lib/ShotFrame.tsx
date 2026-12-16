@@ -1,5 +1,6 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getRemotionEnvironment } from 'remotion';
+import { isWorkbenchLivePlaying } from './helpers/resolveAssetSrc';
 import { useHyperFramesAuditProbe } from './HyperFramesLayoutProbe';
 
 export type ShotFrameLayout = 'single' | 'split-2col' | 'grid-3card' | 'tree-flow';
@@ -112,26 +113,28 @@ export const ShotFrame: React.FC<ShotFrameProps> = ({
     isRendering = true;
   }
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (isRendering) return;
     // 连续播放期跳过逐帧 DOM 盒模型测量，并清除既有红框，零主线程回流
-    if (
-      typeof window !== 'undefined' &&
-      (window as Window & { __WB_PREVIEW_PLAYING__?: boolean }).__WB_PREVIEW_PLAYING__ === true
-    ) {
+    if (isWorkbenchLivePlaying(isRendering)) {
       setPreviewOverflowPx((prev) => (prev === 0 ? prev : 0));
       return;
     }
-    const el = rootRef.current;
-    if (!el) return;
-    let maxOverflow = measureStaticOverflowPx(el);
-    for (const child of Array.from(el.children)) {
-      if (!(child instanceof HTMLElement)) continue;
-      if (child.getAttribute('data-hf-preview-warning') === 'true') continue;
-      maxOverflow = Math.max(maxOverflow, measureStaticOverflowPx(child));
-    }
-    const next = maxOverflow > 2 ? Math.round(maxOverflow) : 0;
-    setPreviewOverflowPx((prev) => (prev === next ? prev : next));
+    // 暂停/拖拽时间轴期采用 120ms 静置防抖：拖拽滑块过程中自动取消上一帧定时器，消除每帧同步回流与 getComputedStyle 阻塞；停稳后立即精准显影真实溢出红框
+    const timer = window.setTimeout(() => {
+      if (isWorkbenchLivePlaying(isRendering)) return;
+      const el = rootRef.current;
+      if (!el) return;
+      let maxOverflow = measureStaticOverflowPx(el);
+      for (const child of Array.from(el.children)) {
+        if (!(child instanceof HTMLElement)) continue;
+        if (child.getAttribute('data-hf-preview-warning') === 'true') continue;
+        maxOverflow = Math.max(maxOverflow, measureStaticOverflowPx(child));
+      }
+      const next = maxOverflow > 2 ? Math.round(maxOverflow) : 0;
+      setPreviewOverflowPx((prev) => (prev === next ? prev : next));
+    }, 120);
+    return () => window.clearTimeout(timer);
   });
 
   const showPreviewWarning = !isRendering && previewOverflowPx > 0;

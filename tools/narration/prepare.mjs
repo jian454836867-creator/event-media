@@ -8,8 +8,10 @@ import { buildChaptersFromNarration } from '../../workbench/scripts/cover-packag
 import { probeAudio, pcmLevels } from './audio-assets.mjs';
 import { buildSubtitleCuesForShot } from './subtitle-splitter.mjs';
 import {
+  DEFAULT_CONTRACT_LOCK,
   PARENT_SHOT_DURATION_TOLERANCE_SEC,
   PARENT_SHOT_MAX_DURATION_SEC,
+  isLegacyContractExempt,
 } from '../shared/investigation-rules.mjs';
 import { freezeV0Snapshot } from '../shared/provenance-kernel.mjs';
 
@@ -100,10 +102,13 @@ function atomicWriteText(target, text) {
   }
 }
 
-export const DEFAULT_OUTRO_HOLD_SEC = 2.0;
+export const DEFAULT_OUTRO_HOLD_SEC = DEFAULT_CONTRACT_LOCK.defaultOutroHoldSec;
+export const DEFAULT_CONTRACT_FPS = DEFAULT_CONTRACT_LOCK.defaultFps;
 
-export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(episodeDir, 'cache'), options = {}) {
-  if (!Number.isFinite(fps) || fps < 1 || fps > 120) throw new Error('fps 必须在 1 至 120 之间');
+export function prepareNarration(episodeDir, filmDir, fps = DEFAULT_CONTRACT_FPS, cacheDir = path.join(episodeDir, 'cache'), options = {}) {
+  if (Number(fps) !== DEFAULT_CONTRACT_FPS) {
+    throw new Error(`[默认契约死锁] fps 必须锁定为 ${DEFAULT_CONTRACT_FPS}（当前收到 ${fps}）`);
+  }
   const srcDir = path.join(filmDir, 'src');
   if (!existsSync(srcDir) || !statSync(srcDir).isDirectory()) {
     throw new Error(`找不到成片工程的 src 目录：${srcDir}（请先初始化 Remotion 工程再执行 prepare.mjs）`);
@@ -114,11 +119,15 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
   if (!report || report.scriptFingerprint !== approved.script_fingerprint || report.lexiconHash !== approved.episode_lexicon_hash) {
     throw new Error('找不到与当前定稿和词表匹配的完整合成记录，请先跑完批量配音');
   }
-  if (options.expectedVoiceId && report.voiceId && report.voiceId !== options.expectedVoiceId) {
-    throw new Error(`合成音色已变更（缓存为 ${report.voiceId}，当前要求 ${options.expectedVoiceId}），请重新跑批量配音`);
+  const topicId = path.basename(episodeDir) === '文案' ? path.basename(path.dirname(episodeDir)) : path.basename(episodeDir);
+  const exempt = isLegacyContractExempt(topicId);
+  const expectedVoiceId = options.expectedVoiceId ?? (exempt ? undefined : DEFAULT_CONTRACT_LOCK.defaultVoiceId);
+  const expectedSpeedPct = options.expectedSpeedPct ?? (exempt ? undefined : DEFAULT_CONTRACT_LOCK.defaultSpeedPct);
+  if (expectedVoiceId && report.voiceId && report.voiceId !== expectedVoiceId) {
+    throw new Error(`合成音色偏离只读默认契约（缓存为 ${report.voiceId}，契约锁定 ${expectedVoiceId}），请修正 script.json 并重新合成`);
   }
-  if (options.expectedSpeedPct !== undefined && report.speedPct !== undefined && Number(report.speedPct) !== Number(options.expectedSpeedPct)) {
-    throw new Error(`合成语速已变更（缓存为 ${report.speedPct}，当前要求 ${options.expectedSpeedPct}），请重新跑批量配音`);
+  if (expectedSpeedPct !== undefined && report.speedPct !== undefined && Number(report.speedPct) !== Number(expectedSpeedPct)) {
+    throw new Error(`合成语速偏离只读默认契约（缓存为 ${report.speedPct}，契约锁定 ${expectedSpeedPct}），请修正 script.json 并重新合成`);
   }
 
   let cursor = 0;
@@ -152,6 +161,20 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
     const duration = end - from;
     if (!alignment.words?.length) throw new Error(`镜头 ${id} 缺少旁白对齐数据`);
     if (alignment.timing_source !== 'service_word_alignment') estimated.push(id);
+
+    // 将上一镜声明的 hold_after_s（由引擎计入本段前序空档并记录在 alignment.hold_before_s）划归上一镜画面窗口，
+    // 确保旁白轨、字幕轨与 cueMap 绝对帧 100% 一致且窗口内零字幕、BGM 侧链自然回升。
+    const holdBeforeSec = Math.max(0, Number(alignment.hold_before_s || 0));
+    if (index > 0 && holdBeforeSec > 0 && shots.length > 0) {
+      const requestedHoldFrames = Math.round(holdBeforeSec * fps);
+      const grantedHoldFrames = Math.min(requestedHoldFrames, Math.max(0, from - cursor));
+      if (grantedHoldFrames > 0) {
+        shots[shots.length - 1].duration += grantedHoldFrames;
+        shots[shots.length - 1].holdAfterFrames = grantedHoldFrames;
+        cursor += grantedHoldFrames;
+      }
+    }
+
     const file = `narration/${id}-${checksum.slice(0, 16)}.wav`;
     const precomputedLevels =
       Array.isArray(alignment.voice_levels_60fps) && alignment.voice_levels_60fps.length > 0 && fps === 60
@@ -182,33 +205,41 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
       from: cursor,
       duration: end - cursor,
     });
-    for (const caption of buildSubtitleCuesForShot({ alignment, shotId: id, fps, startFrame: from, durationFrames: duration })) {
+    const latestDisplayText = String(segment?.display_text ?? segment?.text ?? '').trim() || undefined;
+    for (const caption of buildSubtitleCuesForShot({ displayText: latestDisplayText, alignment, shotId: id, fps, startFrame: from, durationFrames: duration })) {
       captions.push({ id: `narration-${id}-${caption.start_frame}`, from: caption.start_frame,
         duration: caption.end_frame - caption.start_frame, text: caption.text });
     }
     cursor = end;
   }
 
-  if (estimated.length > 0 && !options.allowEstimatedAlignment) {
+  if (estimated.length > 0) {
     throw new Error(
-      `以下镜头缺少豆包服务级词轴（已退化为字符估算）：${estimated.join(', ')}。` +
-      `请重新合成或确认无误后显式传 --allow-estimated-alignment 放行`,
+      `以下镜头缺少豆包服务级词轴（已退化为字符估算）：${estimated.join(', ')}。严禁跳过词级对齐，请重新合成`,
     );
   }
 
   const maxAllowedDurSec = PARENT_SHOT_MAX_DURATION_SEC + PARENT_SHOT_DURATION_TOLERANCE_SEC;
-  const over28s = shots.filter((s) => Number(s.duration || 0) / fps > maxAllowedDurSec);
-  if (over28s.length > 0 && !options.allowOver28s) {
-    const desc = over28s.map((s) => `${s.id}(${(s.duration / fps).toFixed(1)}s)`).join(', ');
+  const over28s = shots.filter((s) => {
+    const holdFrames = Number(s.holdAfterFrames || 0);
+    const spokenSec = Math.max(0, Number(s.duration || 0) - holdFrames) / fps;
+    return spokenSec > maxAllowedDurSec;
+  });
+  if (over28s.length > 0) {
+    const desc = over28s.map((s) => {
+      const holdFrames = Number(s.holdAfterFrames || 0);
+      const spokenSec = Math.max(0, Number(s.duration || 0) - holdFrames) / fps;
+      return holdFrames > 0
+        ? `${s.id}(纯配音${spokenSec.toFixed(1)}s/含留白${(s.duration / fps).toFixed(1)}s)`
+        : `${s.id}(${(s.duration / fps).toFixed(1)}s)`;
+    }).join(', ');
     throw new Error(
-      `以下母分镜实测配音时长超过 ${PARENT_SHOT_MAX_DURATION_SEC}s 硬上限：${desc}。` +
-      `请在 文案/script.json 中拆分为两个母分镜后重新合成（应急调试可加 --allow-over-28s）`,
+      `以下母分镜实测配音时长超过 ${PARENT_SHOT_MAX_DURATION_SEC}s 硬上限：${desc}。请在 文案/script.json 中拆分为两个母分镜后重新合成`,
     );
   }
 
-  // 在校验完母分镜语音时长后，为末镜追加片尾呼吸留白（默认 2.0s），防止最后一个字刚落音就突然黑屏截断
-  const rawOutroHold = options.outroHoldSec !== undefined ? Number(options.outroHoldSec) : DEFAULT_OUTRO_HOLD_SEC;
-  const outroHoldSec = Number.isFinite(rawOutroHold) ? Math.max(0, Math.min(5.0, rawOutroHold)) : DEFAULT_OUTRO_HOLD_SEC;
+  // 在校验完母分镜语音时长后，为末镜追加片尾呼吸留白（只读契约锁定 2.0s）
+  const outroHoldSec = DEFAULT_OUTRO_HOLD_SEC;
   const outroHoldFrames = Math.round(outroHoldSec * fps);
   if (shots.length > 0 && outroHoldFrames > 0) {
     shots[shots.length - 1].duration += outroHoldFrames;
@@ -303,27 +334,19 @@ export function prepareNarration(episodeDir, filmDir, fps, cacheDir = path.join(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const argv = process.argv.slice(2);
-    const allowEstimatedAlignment = argv.includes('--allow-estimated-alignment');
-    const allowOver28s = argv.includes('--allow-over-28s');
-    let outroHoldSec = DEFAULT_OUTRO_HOLD_SEC;
-    const positional = [];
-    for (let i = 0; i < argv.length; i += 1) {
-      if (argv[i] === '--outro-hold-sec' && argv[i + 1] !== undefined) {
-        outroHoldSec = Number(argv[++i]);
-      } else if (!argv[i].startsWith('--')) {
-        positional.push(argv[i]);
-      }
+    const bannedFlag = argv.find((a) => a.startsWith('--'));
+    if (bannedFlag) {
+      throw new Error(`[默认契约死锁] prepare.mjs 已废除一切 CLI 覆盖与豁免参数（禁止传入 ${bannedFlag}）`);
     }
-    const [episode, film, fps = '30', cache] = positional;
+    const [episode, film, fps = String(DEFAULT_CONTRACT_FPS), cache] = argv;
     if (!episode || !film) {
-      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [fps] [合成缓存] [--allow-estimated-alignment] [--allow-over-28s] [--outro-hold-sec 2.0]');
+      throw new Error('用法：node tools/narration/prepare.mjs <分期目录> <成片工程> [30] [合成缓存]');
     }
     const plan = prepareNarration(
       path.resolve(episode),
       path.resolve(film),
       Number(fps),
       cache && path.resolve(cache),
-      { allowEstimatedAlignment, allowOver28s, outroHoldSec },
     );
     console.log(JSON.stringify({ fps: plan.fps, total: plan.total, outroHoldSec: plan.outroHoldSec, shots: plan.shots.length,
       captions: plan.captions.length, estimated: plan.estimated }));

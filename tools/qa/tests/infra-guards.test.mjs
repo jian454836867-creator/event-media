@@ -6,17 +6,25 @@ import test from 'node:test';
 
 import { computeSourceCreditLayout } from '../../../assets/lib/helpers/subshotMetrics.ts';
 import {
+  DEFAULT_CAPTURE_CONCURRENCY,
   SANDBOX_NETWORK_BLOCKED_EXIT_CODE,
   computeCaptureClip,
   detectBlockedPage,
   isSandboxNetworkError,
+  parseCaptureCliArgs,
 } from '../../evidence-capture/capture.mjs';
 import { purgeJunkFiles } from '../../shared/fs-clean.mjs';
-import { syncAgyBridge } from '../../topic-radar/sync-bridge.mjs';
+import {
+  extractArchetypeComponentsFromTsx,
+  validateLockedEvidenceConsumption,
+  validateVisualMotifFidelity,
+} from '../../shared/investigation-rules.mjs';
+import { syncAgyBridge } from '../../shared/sync-bridge.mjs';
 import { buildChaptersFromNarration } from '../../../workbench/scripts/cover-package.mjs';
 import { buildChaptersFromShots, formatChaptersTxt } from '../../narration/prepare.mjs';
 import {
   checkAudioQaReport,
+  checkEvidenceVideoSourceLicense,
   checkLockedEvidencePreserved,
   checkSubShotDurationSync,
   checkTopicRootStructure,
@@ -105,9 +113,18 @@ test('pre-deliver-qa: extractReferencedVisualAssets & checkAudioQaReport (Doubao
   const refs = extractReferencedVisualAssets(`
     const v = staticFile('broll/robot_arm.mp4');
     const bg = <PureEvidenceVideo src="media/ev_factory.mp4" durationInFrames={120} />;
+    const arch = <VersusSlamShot background={{ mode: 'looping_video', videoSrc: 'raw/lab_flame.mp4' }} />;
+    const wall = <ShowcaseWallShot tiles={[{ label: 'A', imageSrc: 'evidence/F01.png' }]} />;
+    const col = <CollageStage backdropSrc="raw/backdrop.jpg" />;
     const sfx = staticFile('audio/sfx/click.wav');
   `);
-  assert.deepEqual(refs.sort(), ['broll/robot_arm.mp4', 'media/ev_factory.mp4']);
+  assert.deepEqual(refs.sort(), [
+    'broll/robot_arm.mp4',
+    'evidence/F01.png',
+    'media/ev_factory.mp4',
+    'raw/backdrop.jpg',
+    'raw/lab_flame.mp4',
+  ]);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-audio-'));
   try {
@@ -280,9 +297,111 @@ test('pre-deliver-qa: missing audio_qa_report blocks investigation, visual capti
     assert.equal(lockRes.ok, false);
     assert.equal(lockRes.missingUrls.length, 1);
     assert.equal(lockBlockers.length, 1);
+
+    // 5) hook_lead 舆情切口在 vernacular-ledger.json 显式声明 superseded_by 指向有效一手原件时允许合法溯源升级
+    fs.writeFileSync(
+      path.join(tmp, '文案', 'locked-evidence.json'),
+      JSON.stringify({
+        facts: [
+          { fact_id: 'F01', url: 'https://www.zhihu.com/question/261209981', evidenceRole: 'hook_lead' },
+        ],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, '文案', 'research-dossier.json'),
+      JSON.stringify({
+        facts: [{ fact_id: 'F02', url: 'https://arxiv.org/abs/2612.09981', evidenceRole: 'primary_doc' }],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmp, '文案', 'vernacular-ledger.json'),
+      JSON.stringify({
+        facts: [{ fact_id: 'F01', superseded_by: 'F02', plain_conclusion: '已溯源至一手预印本' }],
+      }),
+      'utf8',
+    );
+    const upgradeBlockers = [];
+    const upgradeRes = checkLockedEvidencePreserved(tmp, upgradeBlockers);
+    assert.equal(upgradeRes.ok, true);
+    assert.equal(upgradeBlockers.length, 0);
+    assert.equal(upgradeRes.upgradedHookLeadUrls.length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('upstream fidelity SSOT: blocks zombie locked evidence & degraded visual motifs, passes when honored', () => {
+  const lockedSnapshot = {
+    facts: [
+      {
+        fact_id: 'F01',
+        url: 'https://arxiv.org/abs/2612.09981',
+        evidenceRole: 'primary_doc',
+        origin: 'conflict_lens_verified',
+      },
+    ],
+  };
+  const dossier = {
+    facts: [
+      { fact_id: 'F01', url: 'https://arxiv.org/abs/2612.09981' },
+      { fact_id: 'F02', url: 'https://www.sec.gov/ixviewer/2026-10k' },
+    ],
+  };
+
+  // Zombie lock: F01 in ledger, but script.json only cites F02 without superseded_by
+  const zombieRes = validateLockedEvidenceConsumption({
+    lockedSnapshot,
+    dossier,
+    ledger: { facts: [{ fact_id: 'F01' }, { fact_id: 'F02' }] },
+    scriptData: { segments: [{ id: 'S01', fact_ids: ['F02'] }] },
+  });
+  assert.equal(zombieRes.ok, false);
+  assert.ok(zombieRes.blockers.some((b) => b.includes('僵尸锁库未引用')));
+
+  // Honored directly in script.json
+  const honoredRes = validateLockedEvidenceConsumption({
+    lockedSnapshot,
+    dossier,
+    ledger: { facts: [{ fact_id: 'F01' }, { fact_id: 'F02' }] },
+    scriptData: { segments: [{ id: 'S01', fact_ids: ['F01', 'F02'] }] },
+  });
+  assert.equal(honoredRes.ok, true);
+
+  // Visual motif fidelity: blocks EditorialListShot-only degradation when data_contrast + system_breakdown required
+  const brief = {
+    durationTier: 'T3',
+    visualMotifs: [
+      { archetype: 'data_contrast', climaxSceneDescription: '双轴剪刀差' },
+      { archetype: 'system_breakdown', climaxSceneDescription: '三层黑盒剖面' },
+    ],
+  };
+  const lazyTsx = `
+    import { EditorialListShot, MarkerStatementShot } from '../lib/archetypes';
+    export const Shot02 = () => <EditorialListShot shotId="S02" duration={210} />;
+  `;
+  const extractedLazy = extractArchetypeComponentsFromTsx(lazyTsx);
+  const motifBad = validateVisualMotifFidelity({
+    topicBrief: brief,
+    usedArchetypeComponents: extractedLazy,
+    durationTier: 'T3',
+  });
+  assert.equal(motifBad.ok, false);
+  assert.deepEqual(motifBad.missingFamilies, ['data_contrast', 'system_breakdown']);
+
+  const faithfulTsx = `
+    import { DivergeCurveShot, IsoLayersShot } from '../lib/archetypes';
+    export const Shot02 = () => <DivergeCurveShot shotId="S02" duration={240} />;
+    export const Shot05 = () => <IsoLayersShot shotId="S05" duration={270} />;
+  `;
+  const motifGood = validateVisualMotifFidelity({
+    topicBrief: brief,
+    usedArchetypeComponents: extractArchetypeComponentsFromTsx(faithfulTsx),
+    durationTier: 'T3',
+  });
+  assert.equal(motifGood.ok, true);
+  assert.deepEqual(motifGood.matchedFamilies, ['data_contrast', 'system_breakdown']);
 });
 
 test('pre-deliver-qa: missing publish package blocks investigation, component-scoped evidence_video check avoids sibling false positives, and public/narration audio_qa_report path works', () => {
@@ -339,4 +458,72 @@ test('pre-deliver-qa: missing publish package blocks investigation, component-sc
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('capture.mjs: default concurrency is 2 and CLI --concurrency parses cleanly', () => {
+  assert.equal(DEFAULT_CAPTURE_CONCURRENCY, 2);
+  const parsedDefault = parseCaptureCliArgs(['项目输出/015EV', '--ids', 'F01,F02']);
+  assert.equal(parsedDefault.topicDir, '项目输出/015EV');
+  assert.deepEqual(parsedDefault.options.ids, ['F01', 'F02']);
+  assert.equal(parsedDefault.options.concurrency, undefined);
+
+  const parsedCustom = parseCaptureCliArgs(['项目输出/015EV', '--concurrency', '4', '--limit', '6']);
+  assert.equal(parsedCustom.options.concurrency, 4);
+  assert.equal(parsedCustom.options.limit, 6);
+});
+
+test('pre-deliver-qa: checkEvidenceVideoSourceLicense blocks platform/CC BY-SA drift and passes valid credits', () => {
+  const wikimediaSeg = {
+    id: 'S03-A',
+    shotRole: 'evidence_video',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Factory_line.webm',
+    sourceNote: 'Wikimedia Commons · CC BY-SA 4.0',
+  };
+
+  // 1) Wikimedia CC BY-SA 错标 Pixabay -> 阻断
+  const b1 = [];
+  const hit1 = checkEvidenceVideoSourceLicense(
+    wikimediaSeg,
+    `<PureEvidenceVideo src="raw/ev02.mp4" source="Pixabay · 实拍" duration={150} />`,
+    '工程/src/shots/Shot03A.tsx',
+    b1,
+  );
+  assert.ok(hit1);
+  assert.equal(b1.length, 1);
+  assert.match(b1[0], /Wikimedia/);
+  assert.match(b1[0], /CC BY-SA 4\.0/);
+
+  // 2) 标了 Wikimedia 但漏 CC BY-SA 4.0 -> 阻断
+  const b2 = [];
+  const hit2 = checkEvidenceVideoSourceLicense(
+    wikimediaSeg,
+    `<PureEvidenceVideo src="raw/ev02.mp4" source="Wikimedia Commons · 工厂实拍" duration={150} />`,
+    '工程/src/shots/Shot03A.tsx',
+    b2,
+  );
+  assert.ok(hit2);
+  assert.equal(b2.length, 1);
+  assert.match(b2[0], /CC BY-SA 4\.0/);
+
+  // 3) 平台与许可都匹配 -> 放行
+  const b3 = [];
+  const hit3 = checkEvidenceVideoSourceLicense(
+    wikimediaSeg,
+    `<PureEvidenceVideo src="raw/ev02.mp4" source="Wikimedia Commons · CC BY-SA 4.0" duration={150} />`,
+    '工程/src/shots/Shot03A.tsx',
+    b3,
+  );
+  assert.equal(hit3, null);
+  assert.equal(b3.length, 0);
+
+  // 4) CinematicHook（无 PureEvidenceVideo）-> 跳过不误报
+  const b4 = [];
+  const hit4 = checkEvidenceVideoSourceLicense(
+    wikimediaSeg,
+    `<CinematicHook src={staticFile('raw/ev01.mp4')} title="开场" />`,
+    '工程/src/shots/Shot01A.tsx',
+    b4,
+  );
+  assert.equal(hit4, null);
+  assert.equal(b4.length, 0);
 });

@@ -4,6 +4,7 @@ import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import type { ArchetypeThemeTokens } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export type VersusSlamTone = 'danger' | 'info' | 'accent' | 'positive';
@@ -52,24 +53,21 @@ const CLAMP_LINEAR = {
 function resolveToneColors(
   tone: VersusSlamTone,
   tokens: ArchetypeThemeTokens,
-): { main: string; soft: string } {
+): { main: string; soft: string; glow: string } {
   switch (tone) {
     case 'danger':
-      return { main: tokens.danger, soft: tokens.dangerSoft };
+      return { main: tokens.danger, soft: tokens.dangerSoft, glow: tokens.dangerGlow };
     case 'info':
-      return { main: tokens.info, soft: tokens.infoSoft };
+      return { main: tokens.info, soft: tokens.infoSoft, glow: tokens.infoGlow };
     case 'accent':
-      return { main: tokens.accent, soft: tokens.accentSoft };
+      return { main: tokens.accent, soft: tokens.accentSoft, glow: tokens.accentGlow };
     case 'positive':
-      return { main: tokens.positive, soft: tokens.positiveSoft };
+      return { main: tokens.positive, soft: tokens.positiveSoft, glow: tokens.positiveGlow };
   }
 }
 
 /**
- * 受控叙事母版：双卡对撞对比（VersusSlamShot）
- * 官方并排双卡对比方案（替代禁用的滑杆拉帘）：
- * 左右两张完全独立的编辑部纸卡从画侧加速对冲并在 impactFrame 锁位，
- * 中央 VS 徽章阻尼微弹 10 帧内归零定格，底部可选 verdict 总结药丸。
+ * 受控叙事母版：Optical Bento 3.0 左黑钛警示负向舱 × 右光学纸正向实测舱 + 中央精密金属 VS 徽章 + 底部结论横舱（VersusSlamShot）
  */
 export const VersusSlamShot: React.FC<VersusSlamShotProps> = (props) => {
   const {
@@ -86,197 +84,301 @@ export const VersusSlamShot: React.FC<VersusSlamShotProps> = (props) => {
   const tokens = resolveArchetypeTheme(theme);
 
   const safeImpact = Math.max(6, impactFrame);
-  const slamP = interpolate(frame, [0, safeImpact], [0, 1], CLAMP_IN);
+  const rushStart = Math.max(0, safeImpact - 12);
+  const slamP = interpolate(frame, [rushStart, safeImpact], [0, 1], CLAMP_IN);
   const since = frame - safeImpact;
 
-  // 撞击后 10 帧内阻尼归零的微回弹（10 帧后严格为 0，绝无持续抖动）
   const bounceDecay = since >= 0 && since < 10 ? Math.max(0, 1 - since / 10) : 0;
-  const recoilPx = since >= 0 ? Math.sin(since * 1.9) * 6 * bounceDecay : 0;
+  const postOffset = since >= 0 ? Math.cos(since * 1.15) * 18 * bounceDecay : 0;
 
-  const leftTranslateX = since < 0 ? (1 - slamP) * -220 : -recoilPx;
-  const rightTranslateX = since < 0 ? (1 - slamP) * 220 : recoilPx;
-  const cardOpacity = interpolate(frame, [0, Math.min(6, safeImpact)], [0, 1], CLAMP_LINEAR);
+  const leftTranslateX = since < 0 ? -360 + slamP * 378 : postOffset;
+  const rightTranslateX = since < 0 ? 360 - slamP * 378 : -postOffset;
+  const cardOpacity = interpolate(frame, [rushStart, Math.min(rushStart + 4, safeImpact)], [0, 1], CLAMP_LINEAR);
 
-  // 中央 VS 徽章：在 impactFrame 压出，严格保持 scale <= 1.12（合规 <= 1.15 红线）并在 10 帧内归零
-  const badgeOpacity = interpolate(frame, [safeImpact - 1, safeImpact + 3], [0, 1], CLAMP_LINEAR);
-  const badgeScale = since < 0 ? 0.88 : 1 + 0.12 * Math.cos(since * 1.6) * bounceDecay;
+  // 严格限制文本祖先 scale <= 1.09（合规 <= 1.12 红线）且下限 >= 0.96
+  const badgeOpacity = interpolate(frame, [safeImpact - 1, safeImpact + 2], [0, 1], CLAMP_LINEAR);
+  const badgeScale = since < 0 ? 0.96 : 1 + 0.09 * Math.cos(since * 1.5) * bounceDecay;
+  const shockP = interpolate(frame, [safeImpact, safeImpact + 12], [0, 1], CLAMP_OUT);
+  const shockOpacity = since >= 0 && since <= 12 ? (1 - shockP) * 0.85 : 0;
+  const shockScale = 0.6 + shockP * 1.35;
 
   const verdictP = interpolate(frame, [safeImpact + 14, safeImpact + 26], [0, 1], CLAMP_OUT);
 
-  const renderCard = (
-    spec: VersusSlamSideSpec,
-    defaultTone: VersusSlamTone,
-    translateX: number,
-    sideKey: 'left' | 'right',
-  ) => {
-    const toneColors = resolveToneColors(spec.tone ?? defaultTone, tokens);
-    const pointDelayOffset = sideKey === 'left' ? 0 : 3;
+  const leftTone = resolveToneColors(left.tone ?? 'danger', tokens);
+  const rightTone = resolveToneColors(right.tone ?? 'positive', tokens);
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
 
-    return (
-      <div
-        style={{
-          minWidth: 0,
-          borderRadius: 24,
-          background: tokens.paperBg,
-          color: tokens.paperInk,
-          border: `3px solid ${toneColors.main}`,
-          boxShadow: tokens.shadowLg,
-          padding: '32px 36px',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 20,
-          opacity: cardOpacity,
-          transform: `translateX(${translateX.toFixed(2)}px)`,
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
-          <span
-            style={{
-              padding: '6px 18px',
-              borderRadius: 999,
-              background: toneColors.soft,
-              border: `1.5px solid ${toneColors.main}`,
-              color: toneColors.main,
-              fontSize: 26,
-              fontWeight: 800,
-              lineHeight: 1.25,
-            }}
-          >
-            {spec.tag}
-          </span>
-        </div>
-
-        <div
-          style={{
-            fontSize: 40,
-            fontWeight: 900,
-            lineHeight: 1.24,
-            color: tokens.paperInk,
-            letterSpacing: '-0.015em',
-          }}
-        >
-          {spec.title}
-        </div>
-
-        <div
-          aria-hidden="true"
-          style={{
-            height: 2,
-            background: `color-mix(in srgb, ${tokens.paperInk} 10%, transparent)`,
-            flexShrink: 0,
-          }}
-        />
-
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-          }}
-        >
-          {spec.points.map((point, idx) => {
-            const pStart = safeImpact + 4 + pointDelayOffset + idx * 4;
-            const pointP = interpolate(frame, [pStart, pStart + 10], [0, 1], CLAMP_OUT);
-            return (
-              <div
-                key={`${sideKey}-pt-${idx}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 14,
-                  opacity: pointP,
-                  transform: `translateY(${((1 - pointP) * 12).toFixed(2)}px)`,
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: 999,
-                    background: toneColors.main,
-                    marginTop: 14,
-                    flexShrink: 0,
-                  }}
-                />
-                <span
-                  style={{
-                    fontSize: 28,
-                    fontWeight: 700,
-                    lineHeight: 1.42,
-                    color: tokens.paperInk,
-                  }}
-                >
-                  {point}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  };
+  const leftTitleSize = left.title.length > 18 ? 31 : 36;
+  const rightTitleSize = right.title.length > 18 ? 31 : 36;
+  const densePoints = Math.max(left.points.length, right.points.length) >= 3 || Boolean(verdict);
 
   return (
     <ArchetypeStage {...props} component="VersusSlamShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={80}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '90%',
+            maxWidth: 1420,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 24,
           }}
         >
+          {/* 主对冲竞技场 */}
           <div
             style={{
-              width: '100%',
+              position: 'relative',
+              minHeight: 0,
+              minWidth: 0,
               display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+              gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
               alignItems: 'stretch',
-              gap: 24,
+              gap: 14,
             }}
           >
-            {renderCard(left, 'danger', leftTranslateX, 'left')}
+            {/* 左舱：TitaniumVault 警示负向舱 */}
+            <TitaniumVault
+              tokens={tokens}
+              topBeamColor={leftTone.main}
+              topBeamGlow={leftTone.glow}
+              glowColor={leftTone.soft}
+              borderColor={leftTone.main}
+              watermark="A"
+              style={{
+                padding: densePoints ? '22px 48px 22px 26px' : '26px 52px 26px 30px',
+                justifyContent: 'flex-start',
+                gap: densePoints ? 14 : 16,
+                opacity: cardOpacity,
+                transform: `translateX(${leftTranslateX.toFixed(2)}px)`,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <BentoPill
+                  tokens={tokens}
+                  icon="cross"
+                  text={left.tag}
+                  bg={leftTone.soft}
+                  fg={leftTone.main}
+                  borderColor={leftTone.main}
+                  style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                />
+              </div>
 
+              <div
+                style={{
+                  fontSize: leftTitleSize,
+                  fontWeight: 900,
+                  lineHeight: 1.24,
+                  color: tokens.darkPanelText,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {left.title}
+              </div>
+
+              <div
+                style={{
+                  minHeight: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  gap: 12,
+                }}
+              >
+                {left.points.map((point, idx) => {
+                  const pStart = safeImpact + 4 + idx * 4;
+                  const pointP = interpolate(frame, [pStart, pStart + 10], [0, 1], CLAMP_OUT);
+                  return (
+                    <div
+                      key={`left-pt-${idx}`}
+                      style={{
+                        padding: densePoints ? '9px 14px' : '12px 16px',
+                        borderRadius: 13,
+                        background: tokens.vaultWellBg,
+                        border: `1px solid ${tokens.vaultWellBorder}`,
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 12,
+                        opacity: pointP,
+                        transform: `translateY(${((1 - pointP) * 10).toFixed(2)}px)`,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 999,
+                          background: leftTone.main,
+                          boxShadow: `0 0 10px ${leftTone.glow}`,
+                          marginTop: 12,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span
+                        style={{
+                          fontSize: 27,
+                          fontWeight: 700,
+                          lineHeight: 1.34,
+                          color: tokens.textSecondary,
+                          minWidth: 0,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {point}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </TitaniumVault>
+
+            {/* 右舱：PaperChamber 正向实测舱 */}
+            <PaperChamber
+              tokens={tokens}
+              dots
+              borderColor={rightTone.main}
+              style={{
+                padding: densePoints ? '22px 26px 22px 48px' : '26px 30px 26px 52px',
+                justifyContent: 'flex-start',
+                gap: densePoints ? 14 : 16,
+                opacity: cardOpacity,
+                transform: `translateX(${rightTranslateX.toFixed(2)}px)`,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <BentoPill
+                  tokens={tokens}
+                  icon="check"
+                  text={right.tag}
+                  bg={rightTone.soft}
+                  fg={rightTone.main}
+                  borderColor={rightTone.main}
+                  style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                />
+              </div>
+
+              <div
+                style={{
+                  fontSize: rightTitleSize,
+                  fontWeight: 900,
+                  lineHeight: 1.24,
+                  color: paperInk,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {right.title}
+              </div>
+
+              <div
+                style={{
+                  minHeight: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  gap: 12,
+                }}
+              >
+                {right.points.map((point, idx) => {
+                  const pStart = safeImpact + 7 + idx * 4;
+                  const pointP = interpolate(frame, [pStart, pStart + 10], [0, 1], CLAMP_OUT);
+                  return (
+                    <div
+                      key={`right-pt-${idx}`}
+                      style={{
+                        padding: densePoints ? '9px 14px' : '12px 16px',
+                        borderRadius: 13,
+                        background: tokens.recessedWellBg,
+                        boxShadow: tokens.recessedWellShadow,
+                        border: `1px solid ${tokens.surfaceBorder}`,
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 12,
+                        opacity: pointP,
+                        transform: `translateY(${((1 - pointP) * 10).toFixed(2)}px)`,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 999,
+                          background: rightTone.main,
+                          marginTop: 12,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span
+                        style={{
+                          fontSize: 27,
+                          fontWeight: 700,
+                          lineHeight: 1.34,
+                          color: paperInk,
+                          minWidth: 0,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {point}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </PaperChamber>
+
+            {/* 中央精密金属 VS 徽章 */}
             <div
               style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                transform: 'translate(-50%, -50%)',
+                zIndex: 5,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                alignSelf: 'center',
-                opacity: badgeOpacity,
-                transform: `scale(${badgeScale.toFixed(4)})`,
+                pointerEvents: 'none',
               }}
             >
+              {shockOpacity > 0.01 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    width: 112,
+                    height: 112,
+                    borderRadius: 999,
+                    border: `4px solid ${tokens.accent}`,
+                    opacity: shockOpacity,
+                    transform: `scale(${shockScale.toFixed(4)})`,
+                  }}
+                />
+              )}
               <div
                 style={{
-                  minWidth: 108,
-                  height: 108,
-                  padding: '0 20px',
+                  position: 'relative',
+                  minWidth: 88,
+                  height: 88,
+                  padding: '0 16px',
                   borderRadius: 999,
-                  background: tokens.darkPanelBg,
-                  border: `4px solid ${tokens.accent}`,
-                  boxShadow: tokens.shadowMd,
+                  background: tokens.vaultGradient,
+                  border: `3.5px solid ${tokens.accent}`,
+                  boxShadow: `${tokens.vaultShadow}, 0 0 24px ${tokens.accentGlow}`,
                   boxSizing: 'border-box',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  opacity: badgeOpacity,
+                  transform: `scale(${badgeScale.toFixed(4)})`,
                 }}
               >
                 <span
                   style={{
-                    fontSize: 38,
+                    fontSize: 34,
                     fontWeight: 900,
                     fontStyle: 'italic',
                     fontFamily: tokens.latinFamily,
@@ -289,48 +391,41 @@ export const VersusSlamShot: React.FC<VersusSlamShotProps> = (props) => {
                 </span>
               </div>
             </div>
-
-            {renderCard(right, 'positive', rightTranslateX, 'right')}
           </div>
 
+          {/* 底部结论横舱 */}
           {verdict && (
-            <div
+            <TitaniumVault
+              tokens={tokens}
+              glowColor={tokens.accentSoft}
+              borderColor={tokens.accent}
+              borderRadius={18}
               style={{
-                padding: '12px 34px',
-                borderRadius: 999,
-                background: tokens.darkPanelBg,
-                border: `2px solid ${tokens.accent}`,
-                boxShadow: tokens.shadowMd,
-                display: 'flex',
+                flexShrink: 0,
+                flexDirection: 'row',
                 alignItems: 'center',
-                gap: 14,
+                justifyContent: 'center',
+                gap: 12,
+                padding: '12px 26px',
                 opacity: verdictP,
-                transform: `translateY(${((1 - verdictP) * 14).toFixed(2)}px)`,
+                transform: `translateY(${((1 - verdictP) * 12).toFixed(2)}px)`,
               }}
             >
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: 999,
-                  background: tokens.accent,
-                  flexShrink: 0,
-                }}
-              />
+              <VectorIcon name="bolt" color={tokens.accent} size={25} />
               <span
                 style={{
-                  fontSize: 28,
+                  fontSize: 27,
                   fontWeight: 800,
                   color: tokens.darkPanelText,
                   lineHeight: 1.3,
+                  wordBreak: 'break-word',
                 }}
               >
                 {verdict}
               </span>
-            </div>
+            </TitaniumVault>
           )}
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

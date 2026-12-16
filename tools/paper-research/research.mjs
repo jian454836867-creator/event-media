@@ -524,6 +524,11 @@ export function buildDossier(topic, queryTerms, rawCandidates, limit = 12) {
       numbers: numbers.slice(0, 20),
       quote: src.quote,
       ...(src.perUnitAccount ? { perUnitAccount: src.perUnitAccount } : {}),
+      ...(src.evidenceRole ? { evidenceRole: src.evidenceRole } : {}),
+      ...(typeof src.mustCiteInScript === 'boolean' ? { mustCiteInScript: src.mustCiteInScript } : {}),
+      ...(typeof src.requiresPrimaryUpgrade === 'boolean'
+        ? { requiresPrimaryUpgrade: src.requiresPrimaryUpgrade }
+        : {}),
       ...(src.locked ? { locked: true } : {}),
       ...(src.origin ? { origin: src.origin } : {}),
       ...(src.lockedAt ? { lockedAt: src.lockedAt } : {}),

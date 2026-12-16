@@ -165,6 +165,8 @@ const canonical = (m: WorkbenchManifest): string => {
   ].join("\n");
 };
 
-/** 「哪一版成片」的稳定标识：存进 ProjectData.source，`?import=project` 用它判断存档是否过期 */
-export const manifestKey = (m: WorkbenchManifest) =>
-  `${m.name}@${m.total}f#${m.revision ?? fnv1a(canonical(m))}`;
+/** 「哪一版成片」的稳定标识：存进 ProjectData.source，`?import=project` 用它判断存档是否过期（即使写了 revision 也纳入内容与音频表哈希，防止配音重合成后沿用过期路径） */
+export const manifestKey = (m: WorkbenchManifest) => {
+  const digest = fnv1a(canonical(m));
+  return `${m.name}@${m.total}f#${m.revision ? `${m.revision}:${digest}` : digest}`;
+};

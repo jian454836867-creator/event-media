@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import { MarkerStroke } from './primitives';
 import type { BaseArchetypeProps } from './types';
 
@@ -51,9 +52,7 @@ function smoothNoise(x: number): number {
 }
 
 /**
- * 受控叙事母版：声纹取证卡（VoiceprintShot）
- * 上方深色录音胶囊展示发言人、时间戳与确定性 SVG 声纹（活跃期脉动，定格帧后平滑阻尼为稳定包络）；
- * 下方浅色编辑部纸卡展示转写原话并支持 MarkerStroke 关键词高亮。
+ * 受控叙事母版：Optical Bento 3.0 黑钛声学监听暗舱 + 镜像渐变声纹频谱 + 高反差证言字幕舱（VoiceprintShot）
  */
 export const VoiceprintShot: React.FC<VoiceprintShotProps> = (props) => {
   const {
@@ -76,30 +75,24 @@ export const VoiceprintShot: React.FC<VoiceprintShotProps> = (props) => {
   const resolvedSettle = Math.max(18, settleFrame ?? defaultSettle);
   const count = Math.max(12, Math.min(80, Math.round(barsCount)));
 
-  // 入场动效
   const capsuleP = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
   const cardP = interpolate(frame, [6, 20], [0, 1], CLAMP_OUT);
 
-  // 活跃系数：resolvedSettle 前为 1，末尾 14 帧平滑阻尼归零，定格后完全静止无抖动
   const activity = 1 - interpolate(frame, [resolvedSettle - 14, resolvedSettle], [0, 1], CLAMP_OUT);
-  // 冻结采样时钟：到达 resolvedSettle 后时钟停驻，确保零无限动画
   const effectiveFrame = Math.min(frame, resolvedSettle);
 
   const svgWidth = 1200;
-  const svgHeight = 108;
+  const svgHeight = 112;
   const midY = svgHeight / 2;
-  const maxBarH = 92;
-  const minBarH = 12;
+  const maxHalfH = 48;
+  const minHalfH = 5;
   const stepX = svgWidth / count;
-  const barW = Math.max(6, Math.min(18, stepX * 0.56));
+  const barW = Math.max(6, Math.min(16, stepX * 0.56));
 
   const bars = Array.from({ length: count }, (_, i) => {
     const ratio = count > 1 ? i / (count - 1) : 0.5;
-    // 中部隆起的自然语音包络
     const arch = Math.pow(Math.sin(ratio * Math.PI), 0.72);
-    // 静态定格时的经典声纹轮廓
     const steadyProfile = 0.28 + 0.72 * smoothNoise(i * 0.62 + 11.3);
-    // 活跃期的确定性滚动音节脉动
     const scrollPhase = effectiveFrame * 0.38 - i * 0.48;
     const liveWave =
       0.32 +
@@ -107,11 +100,10 @@ export const VoiceprintShot: React.FC<VoiceprintShotProps> = (props) => {
       0.26 * (0.5 + 0.5 * Math.sin(scrollPhase * 1.15 + i * 0.35));
 
     const amp = (steadyProfile * (1 - activity) + liveWave * activity) * (0.35 + 0.65 * arch);
-    const barH = Math.max(minBarH, Math.min(maxBarH, minBarH + amp * (maxBarH - minBarH)));
+    const halfH = Math.max(minHalfH, Math.min(maxHalfH, minHalfH + amp * (maxHalfH - minHalfH)));
     const x = i * stepX + (stepX - barW) / 2;
-    const y = midY - barH / 2;
-    const isPeak = barH > maxBarH * 0.56;
-    return { x, y, barH, isPeak };
+    const isPeak = halfH > maxHalfH * 0.56;
+    return { x, halfH, isPeak };
   });
 
   const markStart = Math.max(
@@ -146,38 +138,39 @@ export const VoiceprintShot: React.FC<VoiceprintShotProps> = (props) => {
     );
   };
 
-  const transcriptFontSize = transcript.length > 68 ? 34 : transcript.length > 44 ? 38 : 44;
+  const transcriptFontSize =
+    transcript.length > 88 ? 30 : transcript.length > 64 ? 34 : transcript.length > 42 ? 38 : 42;
   const liveDotOpacity = activity > 0.01 ? 0.55 + 0.45 * Math.sin(effectiveFrame * 0.35) * activity : 1;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const gradUpperId = `vp-up-${shotId}`;
+  const gradLowerId = `vp-lo-${shotId}`;
 
   return (
     <ArchetypeStage {...props} component="VoiceprintShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={80}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '88%',
+            maxWidth: transcript.length <= 28 ? 1240 : 1380,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'stretch',
-            gap: 24,
           }}
         >
-          {/* 顶部深色录音胶囊：发言人 + 时间戳 + 确定性 SVG 声纹 */}
-          <div
+          {/* 上舱：黑钛声学监听暗舱 + 镜像渐变声纹频谱 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            watermark="REC"
             style={{
-              width: '100%',
-              borderRadius: 28,
-              background: tokens.darkPanelBg,
-              border: `2px solid ${tokens.darkPanelBorder}`,
-              boxShadow: tokens.shadowLg,
-              padding: '26px 40px 28px',
-              boxSizing: 'border-box',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 20,
+              padding: '20px 32px',
+              justifyContent: 'center',
+              gap: 14,
               opacity: capsuleP,
-              transform: `translateY(${((1 - capsuleP) * 16).toFixed(2)}px)`,
+              transform: `translateY(${((1 - capsuleP) * 14).toFixed(2)}px)`,
             }}
           >
             <div
@@ -185,139 +178,168 @@ export const VoiceprintShot: React.FC<VoiceprintShotProps> = (props) => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 20,
+                gap: 16,
+                flexWrap: 'wrap',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flexWrap: 'wrap' }}>
                 <span
                   aria-hidden="true"
                   style={{
-                    width: 14,
-                    height: 14,
+                    width: 13,
+                    height: 13,
                     borderRadius: 999,
                     background: tokens.accent,
+                    boxShadow: `0 0 12px ${tokens.accentGlow}`,
                     opacity: interpolate(liveDotOpacity, [0, 1], [0.4, 1], CLAMP_LINEAR),
                     flexShrink: 0,
                   }}
                 />
+                <VectorIcon name="mic" color={tokens.accent} size={26} />
                 <span
                   style={{
-                    fontSize: 30,
+                    fontSize: 31,
                     fontWeight: 900,
                     color: tokens.darkPanelText,
                     lineHeight: 1.2,
+                    wordBreak: 'break-word',
                   }}
                 >
                   {speaker}
                 </span>
                 {roleLabel && (
-                  <span
-                    style={{
-                      fontSize: 26,
-                      fontWeight: 700,
-                      color: tokens.darkPanelMuted,
-                      background: tokens.darkPanelAltBg,
-                      border: `1.5px solid ${tokens.darkPanelBorder}`,
-                      borderRadius: 999,
-                      padding: '4px 18px',
-                      lineHeight: 1.25,
-                    }}
-                  >
-                    {roleLabel}
-                  </span>
+                  <BentoPill
+                    tokens={tokens}
+                    text={roleLabel}
+                    bg={tokens.vaultWellBg}
+                    fg={tokens.textSecondary}
+                    borderColor={tokens.vaultWellBorder}
+                    style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                  />
                 )}
               </div>
 
               {timestamp && (
-                <span
-                  style={{
-                    fontSize: 26,
-                    fontWeight: 800,
-                    fontFamily: tokens.monoFamily,
-                    color: tokens.accent,
-                    fontVariantNumeric: 'tabular-nums',
-                    flexShrink: 0,
-                  }}
-                >
-                  {timestamp}
-                </span>
+                <BentoPill
+                  tokens={tokens}
+                  icon="clock"
+                  text={timestamp}
+                  bg={tokens.accentSoft}
+                  fg={tokens.accent}
+                  borderColor={tokens.accent}
+                  mono
+                />
               )}
             </div>
 
-            <svg
-              aria-hidden="true"
-              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              width="100%"
-              height={svgHeight}
-              preserveAspectRatio="none"
-              style={{ display: 'block', overflow: 'visible' }}
+            {/* 镜像渐变声纹暗槽 */}
+            <div
+              style={{
+                height: 104,
+                borderRadius: 16,
+                background: tokens.darkPanelBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
+                padding: '10px 22px',
+                display: 'flex',
+                alignItems: 'center',
+                boxSizing: 'border-box',
+              }}
             >
-              <line
-                x1={0}
-                y1={midY}
-                x2={svgWidth}
-                y2={midY}
-                stroke={tokens.darkPanelBorder}
-                strokeWidth={2}
-              />
-              {bars.map((bar, i) => (
-                <rect
-                  key={`vp-bar-${i}`}
-                  x={bar.x.toFixed(2)}
-                  y={bar.y.toFixed(2)}
-                  width={barW.toFixed(2)}
-                  height={bar.barH.toFixed(2)}
-                  rx={(barW / 2).toFixed(2)}
-                  fill={
-                    bar.isPeak
-                      ? tokens.accent
-                      : `color-mix(in srgb, ${tokens.accent} 48%, ${tokens.darkPanelMuted})`
-                  }
-                />
-              ))}
-            </svg>
-          </div>
+              <svg
+                aria-hidden="true"
+                viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                width="100%"
+                height="100%"
+                preserveAspectRatio="none"
+                style={{ display: 'block', overflow: 'visible' }}
+              >
+                <defs>
+                  <linearGradient id={gradUpperId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={tokens.accent} />
+                    <stop offset="100%" stopColor={tokens.info} />
+                  </linearGradient>
+                  <linearGradient id={gradLowerId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={tokens.info} stopOpacity={0.72} />
+                    <stop offset="100%" stopColor={tokens.accent} stopOpacity={0.28} />
+                  </linearGradient>
+                </defs>
 
-          {/* 底部浅色纸卡：录音转写正文 + 可选马克笔高亮 */}
-          <div
+                <line
+                  x1={0}
+                  y1={midY}
+                  x2={svgWidth}
+                  y2={midY}
+                  stroke={tokens.vaultWellBorder}
+                  strokeWidth={2}
+                />
+
+                {bars.map((bar, i) => (
+                  <g key={`vp-bar-${i}`}>
+                    <rect
+                      x={bar.x.toFixed(2)}
+                      y={(midY - bar.halfH - 1).toFixed(2)}
+                      width={barW.toFixed(2)}
+                      height={bar.halfH.toFixed(2)}
+                      rx={(barW / 2).toFixed(2)}
+                      fill={bar.isPeak ? `url(#${gradUpperId})` : tokens.darkPanelMuted}
+                      opacity={bar.isPeak ? 1 : 0.62}
+                    />
+                    <rect
+                      x={bar.x.toFixed(2)}
+                      y={(midY + 1).toFixed(2)}
+                      width={barW.toFixed(2)}
+                      height={(bar.halfH * 0.78).toFixed(2)}
+                      rx={(barW / 2).toFixed(2)}
+                      fill={`url(#${gradLowerId})`}
+                      opacity={bar.isPeak ? 0.92 : 0.45}
+                    />
+                  </g>
+                ))}
+              </svg>
+            </div>
+          </TitaniumVault>
+
+          {/* 下舱：高反差证言字幕 PaperChamber */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
-              width: '100%',
-              borderRadius: 26,
-              background: tokens.paperBg,
-              color: tokens.paperInk,
-              border: `2px solid color-mix(in srgb, ${tokens.paperInk} 10%, transparent)`,
-              boxShadow: tokens.shadowLg,
-              padding: '38px 48px',
-              boxSizing: 'border-box',
-              display: 'flex',
-              alignItems: 'stretch',
-              gap: 28,
+              padding: '26px 36px',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 24,
               opacity: cardP,
-              transform: `translateY(${((1 - cardP) * 18).toFixed(2)}px)`,
+              transform: `translateY(${((1 - cardP) * 16).toFixed(2)}px)`,
             }}
           >
             <div
               aria-hidden="true"
               style={{
                 width: 8,
+                alignSelf: 'stretch',
                 borderRadius: 999,
                 background: tokens.accent,
+                boxShadow: `0 0 14px ${tokens.accentGlow}`,
                 flexShrink: 0,
               }}
             />
             <div
               style={{
+                flex: 1,
+                minWidth: 0,
                 fontSize: transcriptFontSize,
                 fontWeight: 800,
-                lineHeight: 1.46,
-                color: tokens.paperInk,
+                lineHeight: 1.4,
+                color: paperInk,
                 letterSpacing: '-0.01em',
+                wordBreak: 'break-word',
+                textWrap: 'pretty',
               }}
             >
               {renderTranscript()}
             </div>
-          </div>
-        </div>
+          </PaperChamber>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

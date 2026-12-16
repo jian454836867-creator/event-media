@@ -136,10 +136,12 @@ const Transport: React.FC<{
   useEffect(() => {
     const p = playerRef.current;
     if (!p) return;
+    const win = window as Window & { __WB_PREVIEW_PLAYING__?: boolean };
     const lastPlayableFrame = contentEnd > 0 ? contentEnd - 1 : Math.max(0, duration - 1);
     const onFrame = (e: { detail: { frame: number } }) => {
       const frame = e.detail.frame;
       if (!loop && contentEnd > 0 && p.isPlaying() && frame >= lastPlayableFrame) {
+        win.__WB_PREVIEW_PLAYING__ = false;
         p.pause();
         if (frame !== lastPlayableFrame) p.seekTo(lastPlayableFrame);
         setPlayhead(lastPlayableFrame);
@@ -149,14 +151,21 @@ const Transport: React.FC<{
       setPlayhead(frame);
     };
     const onPlay = () => {
+      win.__WB_PREVIEW_PLAYING__ = true;
       if (!loop && contentEnd > 0 && p.getCurrentFrame() >= lastPlayableFrame) {
         p.seekTo(0);
         setPlayhead(0);
       }
       setPlaying(true);
     };
-    const onPause = () => setPlaying(false);
-    const onEnded = () => setPlaying(false);
+    const onPause = () => {
+      win.__WB_PREVIEW_PLAYING__ = false;
+      setPlaying(false);
+    };
+    const onEnded = () => {
+      win.__WB_PREVIEW_PLAYING__ = false;
+      setPlaying(false);
+    };
     p.addEventListener("frameupdate", onFrame);
     p.addEventListener("play", onPlay);
     p.addEventListener("pause", onPause);
@@ -231,7 +240,6 @@ export const PreviewPanel: React.FC = () => {
   const lockedFilmId = useStore((s) => s.lockedFilmId);
   const previewItem = useStore((s) => s.previewItem);
   const setPreview = useStore((s) => s.setPreview);
-  const playing = useStore((s) => s.playing);
   const [loop, setLoop] = useState(false);
   const [muted, setMuted] = useState(false);
   const [quality, setQualityState] = useState<PreviewQuality>(() => {
@@ -246,7 +254,7 @@ export const PreviewPanel: React.FC = () => {
     try { localStorage.setItem(PREVIEW_QUALITY_KEY, q); } catch { /* ignore */ }
   };
 
-  // 实时同步预览画质与播放态至全局标志：供 resolveAssetSrc / PageCam / ShotFrame 零侵入读取
+  // 实时同步预览画质与播放态至全局标志（不订阅 playing 以避免播放启停触发 PreviewPanel / <Player> 重渲染）
   useEffect(() => {
     const win = window as Window & {
       __WB_PREVIEW_QUALITY__?: PreviewQuality;
@@ -256,10 +264,16 @@ export const PreviewPanel: React.FC = () => {
   }, [quality]);
 
   useEffect(() => {
-    if (previewItem) return;
     const win = window as Window & { __WB_PREVIEW_PLAYING__?: boolean };
-    win.__WB_PREVIEW_PLAYING__ = playing;
-  }, [playing, previewItem]);
+    if (!previewItem) {
+      win.__WB_PREVIEW_PLAYING__ = useStore.getState().playing;
+    }
+    return useStore.subscribe((state, prev) => {
+      if (state.playing !== prev.playing && !state.previewItem) {
+        win.__WB_PREVIEW_PLAYING__ = state.playing;
+      }
+    });
+  }, [previewItem]);
 
   // 首帧挂载前先写入当前画质，避免首个渲染周期漏走代理
   if (typeof window !== "undefined") {
@@ -268,7 +282,7 @@ export const PreviewPanel: React.FC = () => {
       __WB_PREVIEW_PLAYING__?: boolean;
     };
     win.__WB_PREVIEW_QUALITY__ = quality;
-    if (!previewItem) win.__WB_PREVIEW_PLAYING__ = playing;
+    if (!previewItem) win.__WB_PREVIEW_PLAYING__ = useStore.getState().playing;
   }
 
   const contentEnd = projectEndFrame(project);
@@ -319,6 +333,8 @@ export const PreviewPanel: React.FC = () => {
           loop={loop}
           controls={false}
           clickToPlay
+          spaceKeyToPlayOrPause={false}
+          initialVolume={1}
           numberOfSharedAudioTags={12}
           style={playerBoxStyle}
           acknowledgeRemotionLicense

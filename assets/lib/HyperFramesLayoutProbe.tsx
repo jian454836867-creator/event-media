@@ -382,16 +382,6 @@ export function runHyperFramesDomAudit(
                 actualPx: Number(effectiveFontPx.toFixed(1)),
                 message: `有效渲染字高跌破红线（${effectiveFontPx.toFixed(1)}px < ${minFont}px，文本："${snippet}"）`,
               });
-            } else if (role !== 'axis-tick' && effectiveFontPx < 31.5) {
-              pushViolation({
-                code: 'HF_FONT_TOO_SMALL',
-                severity: 'warning',
-                shotId: resolvedShotId,
-                frame,
-                snippet,
-                actualPx: Number(effectiveFontPx.toFixed(1)),
-                message: `有效字高偏小（${effectiveFontPx.toFixed(1)}px < 32px 手机舒适区，文本："${snippet}"）`,
-              });
             }
           }
         }

@@ -3,6 +3,8 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault } from './bento';
+import { MarkerStroke } from './primitives';
 import type { BaseArchetypeProps } from './types';
 
 export type TextSwapMode = 'expand' | 'retype';
@@ -32,9 +34,7 @@ const CLAMP_LINEAR = {
 } as const;
 
 /**
- * 受控叙事母版 37：文案替换自适应演示（TextSwapShot）
- * - mode='expand'（默认）：短词替换为长句 → 容器弹性扩宽并自动安全换行
- * - mode='retype'：打字机打出旧词 → 短暂停顿闪烁光标 → 退格清空 → 果断重打新词并落定强调色高亮药丸
+ * 受控叙事母版 37：Optical Bento 3.0 上层光学纸划除旧公关口径 → 下层黑钛补齐前提真相主舱（TextSwapShot）
  */
 export const TextSwapShot: React.FC<TextSwapShotProps> = (props) => {
   const {
@@ -49,6 +49,10 @@ export const TextSwapShot: React.FC<TextSwapShotProps> = (props) => {
   } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
+
+  const enterP = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
 
   if (mode === 'retype') {
     const beforeChars = Array.from(beforeText);
@@ -76,161 +80,314 @@ export const TextSwapShot: React.FC<TextSwapShotProps> = (props) => {
     );
 
     const inRetypePhase = frame >= retypeStart;
+    const isStruck = frame >= deleteStart;
     const shownText = inRetypePhase
       ? afterChars.slice(0, typedAfter).join('')
       : beforeChars.slice(0, Math.max(0, typedBefore - deletedBefore)).join('');
 
-    // 光标：停顿犹豫段按 4f 半周期闪烁；打字/退格/重打及完稿后静态常亮（完稿后零无限闪烁）
     const isPausing = frame >= pauseStart && frame < deleteStart;
     const caretVisible = !isPausing || Math.floor((frame - pauseStart) / 4) % 2 === 0;
 
-    // 完稿后强调色高亮药丸扫入定格
     const pillP = interpolate(frame, [retypeEnd, retypeEnd + 12], [0, 1], CLAMP_OUT);
-    const textFontSize = Math.max(beforeChars.length, afterChars.length) > 18 ? 46 : 54;
+    const maxLen = Math.max(beforeChars.length, afterChars.length);
+    const textFontSize = maxLen > 42 ? 34 : maxLen > 24 ? 40 : 46;
+    const upperSize = beforeChars.length > 30 ? 31 : 36;
 
     return (
       <ArchetypeStage {...props} component="TextSwapShot" contractProps={props}>
-        <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
-          <div
+        <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={84}>
+          <BentoChassis
+            tokens={tokens}
             style={{
-              width: '100%',
-              height: '100%',
-              display: 'flex',
+              width: '86%',
+              maxWidth: 1260,
+              height: 'auto',
+              maxHeight: '100%',
               flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 28,
+              opacity: enterP,
+              transform: `translateY(${((1 - enterP) * 14).toFixed(2)}px)`,
             }}
           >
-            <div
+            {/* 上层 PaperChamber：划除旧公关口径 */}
+            <PaperChamber
+              tokens={tokens}
+              dots
               style={{
-                width: '84%',
-                borderRadius: 24,
-                background: tokens.paperBg,
-                border: `4px solid ${inRetypePhase ? tokens.accent : tokens.info}`,
-                boxShadow: tokens.shadowLg,
-                padding: '48px 52px',
-                boxSizing: 'border-box',
-                display: 'flex',
-                alignItems: 'center',
+                padding: '20px 32px',
                 justifyContent: 'center',
-                minHeight: 204,
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <BentoPill
+                  tokens={tokens}
+                  icon={isStruck ? 'cross' : 'doc'}
+                  text={isStruck ? 'REVOKED · 旧口径' : 'CLAIM · 原始表述'}
+                  bg={isStruck ? tokens.dangerSoft : tokens.infoSoft}
+                  fg={isStruck ? tokens.danger : tokens.info}
+                  borderColor={isStruck ? tokens.danger : tokens.info}
+                  mono
+                />
+              </div>
+
+              <div
+                style={{
+                  fontSize: upperSize,
+                  fontWeight: 800,
+                  lineHeight: 1.32,
+                  color: isStruck ? paperMuted : paperInk,
+                  wordBreak: 'break-word',
+                }}
+              >
+                <MarkerStroke kind="strike" startFrame={deleteStart} color={tokens.danger}>
+                  {beforeText}
+                </MarkerStroke>
+              </div>
+            </PaperChamber>
+
+            {/* 下层 TitaniumVault：补齐前提真相主舱 */}
+            <TitaniumVault
+              tokens={tokens}
+              topBeamColor={inRetypePhase ? tokens.accent : tokens.info}
+              topBeamGlow={inRetypePhase ? tokens.accentGlow : tokens.infoGlow}
+              glowColor={inRetypePhase ? tokens.accentSoft : tokens.infoSoft}
+              borderColor={inRetypePhase ? tokens.accent : tokens.vaultBorder}
+              watermark="FACT"
+              style={{
+                padding: '22px 32px',
+                justifyContent: 'center',
+                gap: 16,
               }}
             >
               <div
                 style={{
-                  position: 'relative',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
+                  justifyContent: 'space-between',
+                  gap: 14,
                   flexWrap: 'wrap',
-                  padding: '12px 26px',
-                  borderRadius: 16,
+                }}
+              >
+                <BentoPill
+                  tokens={tokens}
+                  icon={inRetypePhase ? 'check' : 'clock'}
+                  text={inRetypePhase ? 'VERIFIED · 补齐前提' : 'RETYPING · 核验重校'}
+                  bg={inRetypePhase ? tokens.accent : tokens.vaultWellBg}
+                  fg={inRetypePhase ? tokens.accentInk : tokens.textSecondary}
+                  borderColor={inRetypePhase ? tokens.accent : tokens.vaultWellBorder}
+                  mono
+                />
+
+                <BentoPill
+                  tokens={tokens}
+                  text={note}
+                  bg={tokens.vaultWellBg}
+                  fg={tokens.accent}
+                  borderColor={tokens.accent}
+                  ledColor={tokens.accent}
+                  ledGlow={tokens.accentGlow}
+                  style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                />
+              </div>
+
+              <div
+                style={{
+                  minHeight: 104,
+                  borderRadius: 18,
                   background:
                     pillP > 0.01
-                      ? `color-mix(in srgb, ${tokens.accentSoft} ${Math.round(pillP * 100)}%, transparent)`
-                      : 'transparent',
-                  border:
+                      ? `color-mix(in srgb, ${tokens.accentSoft} ${Math.round(pillP * 100)}%, ${tokens.darkPanelBg})`
+                      : tokens.darkPanelBg,
+                  border: `2px solid ${
                     pillP > 0.01
-                      ? `2px solid color-mix(in srgb, ${tokens.accent} ${Math.round(pillP * 100)}%, transparent)`
-                      : '2px solid transparent',
+                      ? tokens.accent
+                      : inRetypePhase
+                        ? tokens.accent
+                        : tokens.vaultWellBorder
+                  }`,
+                  padding: '20px 30px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   textAlign: 'center',
                 }}
               >
-                <span
+                <div
                   style={{
                     fontSize: textFontSize,
                     fontWeight: 900,
-                    color: tokens.paperInk,
-                    lineHeight: 1.32,
+                    lineHeight: 1.34,
+                    color: tokens.darkPanelText,
+                    wordBreak: 'break-word',
                   }}
                 >
-                  {shownText || '\u00A0'}
-                </span>
-                {caretVisible && (
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      display: 'inline-block',
-                      width: 6,
-                      height: Math.round(textFontSize * 0.96),
-                      marginLeft: 8,
-                      borderRadius: 3,
-                      background: inRetypePhase ? tokens.accent : tokens.info,
-                      flexShrink: 0,
-                    }}
-                  />
-                )}
+                  <span>{shownText || '\u00A0'}</span>
+                  {caretVisible && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-block',
+                        width: 6,
+                        height: Math.round(textFontSize * 0.92),
+                        marginLeft: 8,
+                        borderRadius: 3,
+                        background: inRetypePhase ? tokens.accent : tokens.info,
+                        verticalAlign: 'text-bottom',
+                      }}
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-
-            <div
-              style={{
-                padding: '10px 28px',
-                borderRadius: 999,
-                background: tokens.darkPanelAltBg,
-                border: `1.5px solid ${tokens.accent}`,
-                color: tokens.accent,
-                fontSize: 28,
-                fontWeight: 800,
-              }}
-            >
-              {note}
-            </div>
-          </div>
+            </TitaniumVault>
+          </BentoChassis>
         </ShotFrame>
       </ArchetypeStage>
     );
   }
 
   const p = interpolate(frame, [swapFrame, swapFrame + 18], [0, 1], CLAMP_OUT);
-  const widthPct = interpolate(p, [0, 1], [46, 82]);
+  const widthPct = interpolate(p, [0, 1], [62, 100]);
   const showAfter = frame >= swapFrame + 4;
+  const activeText = showAfter ? afterText : beforeText;
+  const activeFontSize = activeText.length > 44 ? 34 : activeText.length > 26 ? 40 : 46;
+  const upperFontSize = beforeText.length > 30 ? 31 : 36;
 
   return (
     <ArchetypeStage {...props} component="TextSwapShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={84}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '86%',
+            maxWidth: 1260,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 28,
+            opacity: enterP,
+            transform: `translateY(${((1 - enterP) * 14).toFixed(2)}px)`,
           }}
         >
-          <div
+          {/* 上层 PaperChamber：划除旧公关口径 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
-              width: `${widthPct.toFixed(1)}%`,
-              borderRadius: 24,
-              background: tokens.paperBg,
-              border: `4px solid ${showAfter ? tokens.accent : tokens.info}`,
-              boxShadow: tokens.shadowLg,
-              padding: '48px 52px',
-              textAlign: 'center',
+              padding: '20px 32px',
+              justifyContent: 'center',
+              gap: 12,
             }}
           >
-            <div style={{ fontSize: 58, fontWeight: 900, color: tokens.paperInk, lineHeight: 1.3 }}>
-              {showAfter ? afterText : beforeText}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <BentoPill
+                tokens={tokens}
+                icon={showAfter ? 'cross' : 'doc'}
+                text={showAfter ? 'REVOKED · 旧口径' : 'CLAIM · 原始表述'}
+                bg={showAfter ? tokens.dangerSoft : tokens.infoSoft}
+                fg={showAfter ? tokens.danger : tokens.info}
+                borderColor={showAfter ? tokens.danger : tokens.info}
+                mono
+              />
             </div>
-          </div>
 
-          <div
+            <div
+              style={{
+                fontSize: upperFontSize,
+                fontWeight: 800,
+                lineHeight: 1.32,
+                color: showAfter ? paperMuted : paperInk,
+                wordBreak: 'break-word',
+              }}
+            >
+              <MarkerStroke kind="strike" startFrame={swapFrame} color={tokens.danger}>
+                {beforeText}
+              </MarkerStroke>
+            </div>
+          </PaperChamber>
+
+          {/* 下层 TitaniumVault：弹性扩宽补齐前提真相主舱 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={showAfter ? tokens.accent : tokens.info}
+            topBeamGlow={showAfter ? tokens.accentGlow : tokens.infoGlow}
+            glowColor={showAfter ? tokens.accentSoft : tokens.infoSoft}
+            borderColor={showAfter ? tokens.accent : tokens.vaultBorder}
+            watermark="FACT"
             style={{
-              padding: '10px 28px',
-              borderRadius: 999,
-              background: tokens.darkPanelAltBg,
-              border: `1.5px solid ${tokens.accent}`,
-              color: tokens.accent,
-              fontSize: 28,
-              fontWeight: 800,
+              padding: '22px 32px',
+              justifyContent: 'center',
+              gap: 16,
             }}
           >
-            {note}
-          </div>
-        </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 14,
+                flexWrap: 'wrap',
+              }}
+            >
+              <BentoPill
+                tokens={tokens}
+                icon={showAfter ? 'check' : 'clock'}
+                text={showAfter ? 'VERIFIED · 补齐前提' : 'PENDING · 待核验'}
+                bg={showAfter ? tokens.accent : tokens.vaultWellBg}
+                fg={showAfter ? tokens.accentInk : tokens.textSecondary}
+                borderColor={showAfter ? tokens.accent : tokens.vaultWellBorder}
+                mono
+              />
+
+              <BentoPill
+                tokens={tokens}
+                text={note}
+                bg={tokens.vaultWellBg}
+                fg={tokens.accent}
+                borderColor={tokens.accent}
+                ledColor={tokens.accent}
+                ledGlow={tokens.accentGlow}
+                style={{ whiteSpace: 'normal', flexShrink: 1 }}
+              />
+            </div>
+
+            <div
+              style={{
+                minHeight: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <div
+                style={{
+                  width: `${widthPct.toFixed(1)}%`,
+                  minHeight: 104,
+                  borderRadius: 18,
+                  background: showAfter ? tokens.vaultWellBg : tokens.darkPanelBg,
+                  border: `2px solid ${showAfter ? tokens.accent : tokens.vaultWellBorder}`,
+                  boxShadow: showAfter ? `0 0 26px ${tokens.accentSoft}` : 'none',
+                  padding: '20px 30px',
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: activeFontSize,
+                    fontWeight: 900,
+                    lineHeight: 1.34,
+                    color: showAfter ? tokens.darkPanelText : tokens.textSecondary,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {activeText}
+                </div>
+              </div>
+            </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

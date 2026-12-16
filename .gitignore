@@ -3,14 +3,8 @@ out/qa/
 template/out/
 # 发帖用社交封面图等本地素材，不进 skill 安装包
 assets/images/
-# 样片 mp4 存 gallery-media release，不进 git；
-# 本地预览用 gallery/fetch-media.sh 拉取
+# 样片 mp4 不进 git
 gallery/media/*.mp4
-# Showcase 用户投稿媒体与清单存 showcase-media release，不进 git
-gallery/showcase-media/
-gallery/api/showcase.json
-# 本地教程视频
-/video-shotcraft教程.mp4
 # macOS exFAT AppleDouble 元数据与本机内置多媒体工具
 ._*
 .DS_Store
@@ -48,17 +42,18 @@ PRODUCT.md
 # 每期选题工程、素材、定稿和渲染产物（不带尾斜杠以同时忽略外置盘软链）
 /项目输出
 
-# 全赛道找选题本地运行态与 API 密钥配置
-/tools/topic-radar/.radar-state.json
-/tools/topic-radar/.radar-api.json
-/tools/topic-radar/.agy-resume.log
-/tools/topic-radar/.promote-signal-*.json
-/tools/topic-radar/.wait-active-*.json
+# ConflictLens 结构化冲突过滤器本地运行态与 API 密钥配置
+/tools/conflict-lens/.conflict-lens-api.json
+/tools/conflict-lens/data/raw_signals.json
+/tools/conflict-lens/data/briefs.json
+/tools/conflict-lens/data/last_harvest_report.json
+/tools/conflict-lens/output/
 /workbench/.agy-bridge.json
 /tools/broll-fetch/.env
 /tools/broll-fetch/cache/
 /EventMedia 工作台.app/
 
-# 本机私有全静默自进化偏好画像（仅存内置 APFS SSD，不进主干库）
+# 本机私有全静默自进化偏好画像与飞书/API密钥（仅存内置 APFS SSD，不进主干库）
+/key.txt
 /.creator-profile/
 /assets/audio/sfx-vault/.vault.lock

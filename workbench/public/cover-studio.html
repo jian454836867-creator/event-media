@@ -596,7 +596,8 @@
   }
 
   function activeRatioState(st, ratioStr = st.ratio) {
-    const r = RATIOS[ratioStr] ? ratioStr : '3:4';
+    const specFallback = (activePlatformId && getSpec(activePlatformId)?.defaultRatios?.[0]) || '9:16';
+    const r = RATIOS[ratioStr] ? ratioStr : specFallback;
     if (!st.byRatio[r]) {
       const pData = pkgData?.platforms?.[activePlatformId] || {};
       st.byRatio[r] = {
@@ -1106,7 +1107,7 @@
   function renderPrompts(pData, spec) {
     const prompts = pData.prompts || {};
     const promptsByRatio = pData.promptsByRatio || {};
-    const curRatio = (activePlatformId && ensureRuntime(activePlatformId).ratio) || (spec && spec.defaultRatios && spec.defaultRatios[0]) || '3:4';
+    const curRatio = (activePlatformId && ensureRuntime(activePlatformId).ratio) || (spec && spec.defaultRatios && spec.defaultRatios[0]) || '9:16';
     const topicTitle = pkgData?.topicTitle || '';
 
     const styleTabs = [

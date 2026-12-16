@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface ShuffleCardsShotProps extends BaseArchetypeProps {
@@ -25,8 +26,8 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 受控叙事母版 22：格局重排洗牌卡（ShuffleCardsShot）
- * 复刻 motionlib/odfx.js shuffle：旧格局卡片展开压暗 → 新格局赢家主卡高亮翻出
+ * 受控叙事母版 22：格局重排洗牌卡（ShuffleCardsShot · Optical Bento 3.0）
+ * 上排旧牌在 PaperChamber 内凹退暗划除 → 下方 winner 新赢家在 TitaniumVault 中高光接管
  */
 export const ShuffleCardsShot: React.FC<ShuffleCardsShotProps> = (props) => {
   const { shotId, theme, oldCards, winner, revealWinnerFrame = 32 } = props;
@@ -35,108 +36,152 @@ export const ShuffleCardsShot: React.FC<ShuffleCardsShotProps> = (props) => {
 
   const fanP = interpolate(frame, [0, 18], [0, 1], CLAMP_OUT);
   const winP = interpolate(frame, [revealWinnerFrame, revealWinnerFrame + 16], [0, 1], CLAMP_OUT);
-  const oldDim = interpolate(winP, [0, 1], [1, 0.38]);
+  const oldDim = interpolate(winP, [0, 1], [1, 0.56]);
+
+  const visibleOld = oldCards.slice(0, 4);
+  const colCount = Math.max(2, visibleOld.length);
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
+  const winnerTitleSize = winner.title.length > 22 ? 44 : 56;
 
   return (
     <ArchetypeStage {...props} component="ShuffleCardsShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={80}>
+        <BentoChassis
+          tokens={tokens}
+          padding={14}
+          gap={14}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '88%',
+            maxWidth: 1340,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 28,
           }}
         >
-          {/* 旧格局卡牌排 */}
-          <div
+          {/* 上排：旧格局卡牌在 PaperChamber 内凹槽退暗划除 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
+            borderRadius={22}
             style={{
-              width: '100%',
-              display: 'grid',
-              gridTemplateColumns: `repeat(${Math.max(2, Math.min(4, oldCards.length))}, minmax(0, 1fr))`,
-              gap: 20,
+              padding: '16px 20px',
+              gap: 10,
+              flexShrink: 0,
               opacity: fanP * oldDim,
             }}
           >
-            {oldCards.slice(0, 4).map((label, idx) => (
-              <div
-                key={`old-${idx}`}
-                style={{
-                  borderRadius: 18,
-                  background: tokens.darkPanelAltBg,
-                  border: `1.5px solid ${tokens.darkPanelBorder}`,
-                  padding: '24px 20px',
-                  textAlign: 'center',
-                  fontSize: 32,
-                  fontWeight: 800,
-                  color: tokens.darkPanelText,
-                  textDecoration: winP > 0.4 ? 'line-through' : 'none',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {label}
-              </div>
-            ))}
-          </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`,
+                gap: 12,
+                minWidth: 0,
+              }}
+            >
+              {visibleOld.map((label, idx) => {
+                const struck = winP > 0.4;
+                return (
+                  <div
+                    key={`old-${idx}`}
+                    style={{
+                      borderRadius: 14,
+                      background: tokens.recessedWellBg,
+                      boxShadow: tokens.recessedWellShadow,
+                      border: `1px solid ${tokens.surfaceBorder}`,
+                      padding: '14px 16px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 10,
+                      minWidth: 0,
+                    }}
+                  >
+                    {struck && (
+                      <VectorIcon name="cross" color={tokens.danger} size={22} />
+                    )}
+                    <div
+                      style={{
+                        fontSize: 27,
+                        fontWeight: 800,
+                        lineHeight: 1.24,
+                        color: struck ? paperMuted : paperInk,
+                        textDecoration: struck ? 'line-through' : 'none',
+                        textDecorationColor: tokens.danger,
+                        textAlign: 'center',
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {label}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </PaperChamber>
 
-          {/* 赢家新格局主卡 */}
-          <div
+          {/* 下方：winner 新赢家在 TitaniumVault 中高光接管 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            borderColor={tokens.accent}
+            watermark="WIN"
+            borderRadius={24}
             style={{
-              width: '72%',
-              borderRadius: 26,
-              background: tokens.preferLightSurface ? tokens.surfaceBg : tokens.surfaceAltBg,
-              border: `4px solid ${tokens.accent}`,
-              boxShadow: tokens.shadowLg,
-              padding: '42px 52px',
-              display: 'flex',
-              flexDirection: 'column',
+              padding: '32px 46px',
               alignItems: 'center',
+              justifyContent: 'center',
               textAlign: 'center',
               gap: 16,
               opacity: winP,
-              transform: `translateY(${((1 - winP) * 28).toFixed(2)}px)`,
-              overflow: 'hidden',
+              transform: `translateY(${((1 - winP) * 24).toFixed(2)}px)`,
             }}
           >
+            <BentoPill
+              tokens={tokens}
+              text={winner.badge}
+              bg={tokens.accent}
+              fg={tokens.accentInk}
+              icon="bolt"
+              mono
+              style={{ whiteSpace: 'normal', flexShrink: 1 }}
+            />
+
             <div
               style={{
-                padding: '6px 22px',
-                borderRadius: 999,
-                background: tokens.accent,
-                color: tokens.accentInk,
-                fontSize: 26,
+                fontSize: winnerTitleSize,
                 fontWeight: 900,
-                fontFamily: tokens.monoFamily,
-              }}
-            >
-              {winner.badge}
-            </div>
-            <div
-              style={{
-                fontSize: 64,
-                fontWeight: 900,
-                color: tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary,
+                color: tokens.darkPanelText,
                 lineHeight: 1.2,
+                letterSpacing: '-0.015em',
+                maxWidth: '100%',
+                overflowWrap: 'anywhere',
               }}
             >
               {winner.title}
             </div>
+
             <div
               style={{
-                fontSize: 32,
+                padding: '10px 24px',
+                borderRadius: 16,
+                background: tokens.vaultWellBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
+                fontSize: 30,
                 fontWeight: 700,
-                color: tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary,
+                lineHeight: 1.32,
+                color: tokens.textSecondary,
+                maxWidth: '100%',
+                overflowWrap: 'anywhere',
               }}
             >
               {winner.subtitle}
             </div>
-          </div>
-        </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

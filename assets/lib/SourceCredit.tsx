@@ -9,8 +9,12 @@ export type SourceCreditProps = {
   date?: string;
   /** 可选性质标记，如 "AI 示意" | "脱敏演示" | "一手论文" */
   tag?: string;
-  /** 停靠位置：默认 bottom-left（bottom: 114，位于字幕安全区上方，避开左上角标题与 AI 标）；需要时可切 top-left */
-  placement?: 'top-left' | 'bottom-left';
+  /**
+   * 停靠位置：默认 bottom-left（bottom: 114, left: 76，位于字幕安全区上方，避开左上角 ShotHeader）；
+   * 若左下角被画面主体占用可切 bottom-right（bottom: 114, right: 76）。
+   * @deprecated 'top-left' 仅保留 TS 类型兼容，运行时自动映射到右下 { right: 76, bottom: 114 } 以防止遮挡左上角 ShotHeader。
+   */
+  placement?: 'bottom-left' | 'bottom-right' | 'top-left';
   /** 镜头总帧数，用于尾部平滑淡出 */
   duration?: number;
 };
@@ -78,7 +82,7 @@ export const SourceCredit: React.FC<SourceCreditProps> = ({
   const posStyle: React.CSSProperties =
     placement === 'bottom-left'
       ? { left: 76, bottom: 114 }
-      : { left: 76, top: 48 };
+      : { right: 76, bottom: 114 };
 
   return (
     <div

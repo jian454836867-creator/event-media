@@ -112,18 +112,48 @@ test('validateAssetCoverage enforces strict real-motion ratio, Pexels ban on evi
   const interleaved = validateAssetCoverage(
     {
       durationTier: 'T2',
-      realVideoSearchLog: [{ query: 'AI 职场加班 真实采访', result: '未找到无水印可商用原片，降级为 AI 生成 + 免费素材库' }],
       segments: [
-        { id: 'S01', durationSec: 8, visualType: 'ai_video', role: 'action_hook', prompt: 'cinematic late night office', fallbackReason: '无合适无水印新闻原片' },
+        { id: 'S01', durationSec: 18, visualType: 'real_footage', role: 'action_hook', sourceNote: '现场发布会实拍原片' },
+        { id: 'S02', durationSec: 5, visualType: 'mg' },
+        { id: 'S03', durationSec: 9, visualType: 'evidence_doc' },
+        { id: 'S04', durationSec: 28, visualType: 'real_footage', sourceUrl: 'https://example.com/lab-test' },
+      ],
+    },
+    { profile: 'investigation', durationTier: 'T2' },
+  );
+  assert.equal(interleaved.ok, true, `unexpected blockers: ${interleaved.blockers.join(' | ')}`);
+
+  // 新立项集即使填写了 realVideoSearchLog，若 real_footage === 0 仍硬阻断；历史封板集（preGateTopicIds）豁免
+  const zeroRealNewTopic = validateAssetCoverage(
+    {
+      durationTier: 'T2',
+      realVideoSearchLog: [{ query: 'AI 职场加班 真实采访', result: '未找到无水印可商用原片' }],
+      segments: [
+        { id: 'S01', durationSec: 12, visualType: 'ai_video', role: 'action_hook', prompt: 'cinematic late night office', fallbackReason: '无合适原片' },
+        { id: 'S02', durationSec: 4, visualType: 'mg' },
+        { id: 'S03', durationSec: 10, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-1046/' },
+      ],
+    },
+    { profile: 'investigation', durationTier: 'T2', topicId: '099EV-2026-12-16-01' },
+  );
+  assert.equal(zeroRealNewTopic.ok, false);
+  assert.ok(zeroRealNewTopic.blockers.some((b) => b.includes('real_footage 为 0')));
+
+  const legacyPreGateExempt = validateAssetCoverage(
+    {
+      durationTier: 'T2',
+      realVideoSearchLog: [{ query: '历史归档查询', result: '历史存档' }],
+      segments: [
+        { id: 'S01', durationSec: 8, visualType: 'ai_video', role: 'action_hook', prompt: 'cinematic office', fallbackReason: '历史归档' },
         { id: 'S02', durationSec: 8, visualType: 'mg' },
         { id: 'S03', durationSec: 8, visualType: 'evidence_doc' },
         { id: 'S04', durationSec: 5, visualType: 'stock_broll', role: 'bridge', sourceUrl: 'https://pixabay.com/videos/id-1046/' },
         { id: 'S05', durationSec: 8, visualType: 'template' },
       ],
     },
-    { profile: 'investigation', durationTier: 'T2' },
+    { profile: 'investigation', durationTier: 'T2', topicId: '021EV-2026-12-14-01' },
   );
-  assert.equal(interleaved.ok, true);
+  assert.equal(legacyPreGateExempt.ok, true);
 });
 
 test('validateReadingBudgets enforces pure reading thresholds and 13-23f entrance window', () => {
@@ -332,45 +362,90 @@ test('3-tier sub-shot guardrails: shotRole duration bounds, adjacent evidence_do
       durationTier: 'T2',
       segments: [
         { id: 'S01-A', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 2.2, visualType: 'real_footage', role: 'action_hook', sourceNote: '快切实拍1' },
-        { id: 'S01-B', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 6.5, visualType: 'real_footage', sourceNote: '发布会原片' },
-        { id: 'S02-A', parentShotId: 'S02', shotRole: 'evidence_video', durationSec: 5.0, visualType: 'real_footage', sourceNote: '电芯拆解实拍' },
-        { id: 'S02-B', parentShotId: 'S02', shotRole: 'mechanism_canvas', durationSec: 11.0, visualType: 'mechanism_canvas' },
-        { id: 'S03-A', parentShotId: 'S03', shotRole: 'bridge_data', durationSec: 7.0, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-100/' },
-        { id: 'S03-B', parentShotId: 'S03', shotRole: 'evidence_doc', durationSec: 8.0, visualType: 'evidence_doc' },
-        { id: 'S04-A', parentShotId: 'S04', shotRole: 'evidence_video', durationSec: 5.5, visualType: 'real_footage', sourceNote: '路测原片' },
-        { id: 'S04-B', parentShotId: 'S04', shotRole: 'bridge_data', durationSec: 12.0, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-101/' },
-        { id: 'S05-A', parentShotId: 'S05', shotRole: 'mechanism_canvas', durationSec: 10.0, visualType: 'mechanism_canvas' },
-        { id: 'S05-B', parentShotId: 'S05', shotRole: 'evidence_doc', durationSec: 8.5, visualType: 'evidence_doc' },
+        { id: 'S01-B', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 6.5, visualType: 'real_footage', sourceNote: '开场后续长实拍（S01-B 放开至 3.5-14s）' },
+        { id: 'S02-A', parentShotId: 'S02', shotRole: 'bridge_data', durationSec: 6.5, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-99/' },
+        { id: 'S02-B', parentShotId: 'S02', shotRole: 'evidence_video', durationSec: 12.0, visualType: 'real_footage', sourceNote: '电芯拆解 12s 长证据实拍' },
+        { id: 'S03-A', parentShotId: 'S03', shotRole: 'evidence_doc', durationSec: 8.5, visualType: 'evidence_doc' },
+        { id: 'S03-B', parentShotId: 'S03', shotRole: 'mechanism_canvas', durationSec: 7.0, visualType: 'mechanism_canvas' },
+        { id: 'S04', parentShotId: 'S04', shotRole: 'evidence_video', durationSec: 13.5, visualType: 'real_footage', sourceNote: '路测 13.5s 一镜到底不强拆' },
+        { id: 'S05-A', parentShotId: 'S05', shotRole: 'bridge_data', durationSec: 6.5, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-101/' },
+        { id: 'S05-B', parentShotId: 'S05', shotRole: 'evidence_video', durationSec: 12.0, visualType: 'real_footage', sourceNote: '产线实拍' },
+        { id: 'S05-C', parentShotId: 'S05', shotRole: 'evidence_doc', durationSec: 8.5, visualType: 'evidence_doc' },
       ],
     },
     { profile: 'investigation', durationTier: 'T2' },
   );
   assert.equal(validPlan.ok, true, `预期合法子分镜编排通过，实测阻塞: ${validPlan.blockers.join('; ')}`);
+  assert.ok(validPlan.evidenceVideoRatio >= 0.55);
+  assert.ok(validPlan.motionTemplateRatio <= 0.25);
+  assert.ok(validPlan.mechanismCanvasRatio <= 0.1);
+
+  // 严禁连续动效模板 + 严禁模板总占比 > 25% / mechanism_canvas > 10% / evidence_video < 55%
+  const stackedTemplates = validateAssetCoverage(
+    {
+      durationTier: 'T2',
+      segments: [
+        { id: 'S01-A', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 2.2, visualType: 'real_footage', sourceNote: '开场' },
+        { id: 'S01-B', parentShotId: 'S01', shotRole: 'bridge_data', durationSec: 8.0, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-99/' },
+        { id: 'S02-A', parentShotId: 'S02', shotRole: 'mechanism_canvas', durationSec: 10.0, visualType: 'mechanism_canvas' },
+        { id: 'S02-B', parentShotId: 'S02', shotRole: 'evidence_video', durationSec: 6.0, visualType: 'real_footage', sourceNote: '实拍' },
+      ],
+    },
+    { profile: 'investigation', durationTier: 'T2' },
+  );
+  assert.equal(stackedTemplates.ok, false);
+  assert.ok(stackedTemplates.blockers.some((b) => b.includes('动效模板严禁连续出现') && b.includes('S01-B → S02-A')));
+  assert.ok(stackedTemplates.blockers.some((b) => b.includes('动效模板（bridge_data + mechanism_canvas）总时长占比') && b.includes('超过 25% 硬上限')));
+  assert.ok(stackedTemplates.blockers.some((b) => b.includes('纯画布动效（mechanism_canvas）总时长占比') && b.includes('超过 10% 硬上限')));
+  assert.ok(stackedTemplates.blockers.some((b) => b.includes('纯净证据视频（evidence_video）总时长占比') && b.includes('低于 55% 硬下限')));
 
   const badSubShots = validateAssetCoverage(
     {
       durationTier: 'T2',
       segments: [
-        { id: 'S01', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 5.0, visualType: 'real_footage', sourceNote: '开场' },
+        { id: 'S01', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 3.0, visualType: 'real_footage', sourceNote: '开场超时' },
         { id: 'S02-A', parentShotId: 'S02', shotRole: 'evidence_video', durationSec: 2.0, visualType: 'real_footage', sourceNote: '过短闪切' },
         { id: 'S02-B', parentShotId: 'S02', shotRole: 'bridge_data', durationSec: 4.0, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-1/' },
         { id: 'S03-A', parentShotId: 'S03', shotRole: 'evidence_doc', durationSec: 6.5, visualType: 'evidence_doc' },
         { id: 'S03-B', parentShotId: 'S03', shotRole: 'bridge_data', durationSec: 10.0, visualType: 'real_footage', isEvidence: true, sourceNote: '违规用新闻证据垫底' },
         { id: 'S04-A', parentShotId: 'S04', shotRole: 'evidence_doc', durationSec: 8.5, visualType: 'evidence_doc' },
         { id: 'S04-B', parentShotId: 'S04', shotRole: 'bridge_data', durationSec: 12.0, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-2/' },
-        { id: 'S04-C', parentShotId: 'S04', shotRole: 'mechanism_canvas', durationSec: 10.0, visualType: 'mechanism_canvas' },
+        { id: 'S04-C', parentShotId: 'S04', shotRole: 'mechanism_canvas', durationSec: 14.0, visualType: 'mechanism_canvas' },
       ],
     },
     { profile: 'investigation', durationTier: 'T2' },
   );
   assert.equal(badSubShots.ok, false);
-  assert.ok(badSubShots.blockers.some((b) => b.includes('S02-A') && b.includes('低于护栏下限 3.5s')));
-  assert.ok(badSubShots.blockers.some((b) => b.includes('S02-B') && b.includes('低于护栏下限 5.5s')));
+  assert.ok(badSubShots.blockers.some((b) => b.includes('S01') && b.includes('超过护栏上限 2.5s')));
+  assert.ok(badSubShots.blockers.some((b) => b.includes('S02-A') && b.includes('低于护栏下限 3s')));
+  assert.ok(badSubShots.blockers.some((b) => b.includes('S02-B') && b.includes('低于护栏下限 5s')));
   assert.ok(badSubShots.blockers.some((b) => b.includes('母分镜 S02') && b.includes('< 9s')));
   assert.ok(badSubShots.blockers.some((b) => b.includes('S03-A') && b.includes('低于硬门槛 8s')));
   assert.ok(badSubShots.blockers.some((b) => b.includes('S03-B') && b.includes('新闻证据原片')));
   assert.ok(badSubShots.blockers.some((b) => b.includes('S03-A → S04-A') && b.includes('低于硬门槛 25s')));
-  assert.ok(badSubShots.blockers.some((b) => b.includes('母分镜 S04') && b.includes('超过 28s')));
+  assert.ok(badSubShots.blockers.some((b) => b.includes('母分镜 S04') && b.includes('超过 28s 硬上限')));
+
+  // D6=A 0.5s 气口缓冲带：3.2s evidence_video / 5.2s bridge_data / 5.8s mechanism_canvas 仅记 Warning 不阻断
+  const buffered = validateAssetCoverage(
+    {
+      durationTier: 'T2',
+      segments: [
+        { id: 'S01', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 2.2, visualType: 'real_footage', sourceNote: '开场' },
+        { id: 'S02-A', parentShotId: 'S02', shotRole: 'evidence_video', durationSec: 3.2, visualType: 'real_footage', sourceNote: '气口吸附' },
+        { id: 'S02-B', parentShotId: 'S02', shotRole: 'bridge_data', durationSec: 5.2, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/videos/id-9/' },
+        { id: 'S02-C', parentShotId: 'S02', shotRole: 'evidence_video', durationSec: 9.6, visualType: 'real_footage', sourceNote: '现场补镜' },
+        { id: 'S03-A', parentShotId: 'S03', shotRole: 'evidence_video', durationSec: 12.0, visualType: 'real_footage', sourceNote: '实验室长镜' },
+        { id: 'S03-B', parentShotId: 'S03', shotRole: 'mechanism_canvas', durationSec: 5.8, visualType: 'mechanism_canvas' },
+        { id: 'S04-A', parentShotId: 'S04', shotRole: 'evidence_video', durationSec: 13.0, visualType: 'real_footage', sourceNote: '实测原片' },
+        { id: 'S04-B', parentShotId: 'S04', shotRole: 'evidence_doc', durationSec: 9.0, visualType: 'evidence_doc' },
+      ],
+    },
+    { profile: 'investigation', durationTier: 'T2' },
+  );
+  assert.equal(buffered.ok, true, `unexpected blockers: ${buffered.blockers.join(' | ')}`);
+  assert.ok(buffered.warnings.some((w) => w.includes('S02-A') && w.includes('缓冲带')));
+  assert.ok(buffered.warnings.some((w) => w.includes('S02-B') && w.includes('缓冲带')));
+  assert.ok(buffered.warnings.some((w) => w.includes('S03-B') && w.includes('缓冲带')));
 });
 
 test('pre-deliver-qa static AST gates: blocks data cards in evidence_video, blocks >780px SourceCredit, and blocks asset drift', () => {
@@ -395,7 +470,7 @@ test('pre-deliver-qa static AST gates: blocks data cards in evidence_video, bloc
             id: 'S01-A',
             parentShotId: 'S01',
             shotRole: 'evidence_video',
-            durationSec: 5.0,
+            durationSec: 2.2,
             visualType: 'real_footage',
             publicPath: 'media/roadtest.mp4',
             sourceNote: '官方路测实录',
@@ -432,9 +507,11 @@ export const Shot01A = () => (
       path.join(tmp, '工程', 'src', 'Shot01B.tsx'),
       `import React from 'react';
 import { staticFile } from 'remotion';
+import { TallyNumberShot } from './lib/archetypes/TallyNumberShot';
 import { SourceCredit } from './lib/SourceCredit';
 export const Shot01B = () => (
   <div>
+    <TallyNumberShot shotId="S01-B" duration={240} value={99} caption="漏挂循环背景视频衬底测试" />
     <video src={staticFile('media/orphan.mp4')} />
     <video src={staticFile('media/ghost.mp4')} />
     <SourceCredit
@@ -450,6 +527,7 @@ export const Shot01B = () => (
     const qa = runPreDeliverQa(tmp);
     assert.equal(qa.ok, false);
     assert.ok(qa.blockers.some((b) => b.includes('evidence_video') && b.includes('DigitRoll')));
+    assert.ok(qa.blockers.some((b) => b.includes('bridge_data') && b.includes('looping_video')));
     assert.ok(qa.blockers.some((b) => b.includes('<SourceCredit> 静态估算总宽') && b.includes('超出 780px')));
     assert.ok(qa.blockers.some((b) => b.includes('不存在：media/ghost.mp4')));
     assert.ok(qa.blockers.some((b) => b.includes('未在 素材/asset-coverage.json 登记的视频素材 "media/orphan.mp4"')));
@@ -484,7 +562,7 @@ test('T1-T4 tier sub-shot policies: T1 blocks 3-sub split and >1 evidence_doc; T
     {
       durationTier: 'T4',
       segments: [
-        { id: 'S01-A', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 5.0, visualType: 'real_footage', sourceNote: 'hook' },
+        { id: 'S01-A', parentShotId: 'S01', shotRole: 'evidence_video', durationSec: 2.2, visualType: 'real_footage', sourceNote: 'hook' },
         { id: 'S01-B', parentShotId: 'S01', shotRole: 'bridge_data', durationSec: 8.0, visualType: 'stock_broll', sourceUrl: 'https://pixabay.com/4' },
       ],
     },
@@ -520,7 +598,6 @@ test('checkScriptListenability blocks telegraph punctuation, bare opening dates,
   assert.equal(bad.ok, false);
   const bText = bad.blockers.join('\n');
   for (const id of [
-    'LS01_COMMA_RATIO',
     'LS02_MIDCLAUSE_PERIOD',
     'LS03_PCT_PER_SEGMENT',
     'LS04_PERSONA_TEMPLATE',
@@ -529,6 +606,7 @@ test('checkScriptListenability blocks telegraph punctuation, bare opening dates,
   ]) {
     assert.ok(bText.includes(id), `expected blocker ${id}, got: ${bText}`);
   }
+  assert.ok(bad.warnings.some((w) => w.includes('LS01_COMMA_RATIO')));
   assert.ok(bad.warnings.some((w) => w.includes('LS06_SPOKEN_ACRONYM')));
 
   const good = checkScriptListenability({

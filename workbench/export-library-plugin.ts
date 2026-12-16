@@ -235,13 +235,25 @@ export function exportLibraryPlugin(root: string, runtime: ProjectRuntime): Plug
                 try { srcDir = realpathSync(join(root, "proj")); }
                 catch { return send(400, { error: "当前未链接外部成片工程，请先用 open.mjs 链接工程或使用直接渲染" }); }
                 const projectDir = resolveProjectRoot(srcDir);
-                if (data.skipQa !== true) {
-                  const gate = evaluateArchiveGate(projectDir, srcDir);
+                let archiveOpts: { gateOverridden?: boolean; overrideReason?: string; gateError?: string | null } = {};
+                if (data.forceArchive === true) {
+                  const reason = typeof data.reason === "string" ? data.reason.trim() : "";
+                  if (Array.from(reason).length < 6) {
+                    return send(400, { error: "强制归档必须提供不少于 6 个字的理由（reason）" });
+                  }
+                  const gate = evaluateArchiveGate(projectDir, srcDir, { mode: "deliver" });
+                  archiveOpts = {
+                    gateOverridden: true,
+                    overrideReason: reason,
+                    gateError: gate.ok ? null : (gate.error ?? null),
+                  };
+                } else {
+                  const gate = evaluateArchiveGate(projectDir, srcDir, { mode: "deliver" });
                   if (!gate.ok) {
                     return send(409, { error: gate.error || "归档前置 QA 门禁未通过" });
                   }
                 }
-                const entry = archiveFilm(root, projectDir, srcDir, typeof data.title === "string" ? data.title : undefined);
+                const entry = archiveFilm(root, projectDir, srcDir, typeof data.title === "string" ? data.title : undefined, archiveOpts);
                 const writeIndex = () => {
                   const idx = spawnSync(process.execPath, [join(root, "scripts", "gen-index.mjs"), "--project-only"], { cwd: root, encoding: "utf8" });
                   if (idx.status !== 0) throw new Error(idx.error?.message || idx.stderr || "索引生成失败");

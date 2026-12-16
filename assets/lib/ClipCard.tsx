@@ -71,6 +71,7 @@ const LoopLayer: React.FC<{
       muted={muted}
       volume={volume}
       startFrom={startFrom}
+      pauseWhenBuffering={false}
       style={{
         position: 'absolute',
         inset: 0,
@@ -154,6 +155,7 @@ export const ClipCard: React.FC<{
         src={resolveAssetSrc(src)}
         muted={muted}
         startFrom={startFrom}
+        pauseWhenBuffering={false}
         style={{
           width: size,
           height: size,

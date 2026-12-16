@@ -18,7 +18,8 @@
     "export-library-plugin.ts",
     "film-library-plugin.ts",
     "cover-studio-plugin.ts",
-    "topic-radar-plugin.ts",
+    "conflict-lens-plugin.ts",
+    "../tools/conflict-lens/src/**/*.ts",
     "remotion.config.ts"
   ]
 }

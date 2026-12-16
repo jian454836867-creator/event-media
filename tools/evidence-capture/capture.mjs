@@ -28,6 +28,7 @@ export const VIEWPORT_CSS_WIDTH = 1440;
 export const VIEWPORT_CSS_HEIGHT = 1100;
 export const MAX_CLIP_CSS_HEIGHT = 2000;
 export const DEVICE_SCALE_FACTOR = 2;
+export const DEFAULT_CAPTURE_CONCURRENCY = 2;
 
 const BLOCKED_TITLE_RE = /(just a moment|attention required|access denied|403 forbidden|404 not found|robot or human|verify you are human|captcha|security check|please enable cookies|sign in|log in|登录|安全验证|人机验证|访问受限)/i;
 const BLOCKED_BODY_RE = /(enable javascript and cookies to continue|checking if the site connection is secure|cloudflare ray id|please verify you are a human|unusual traffic from your computer|请完成安全验证|滑动拼图|人机身份验证)/i;
@@ -329,11 +330,40 @@ async function launchChrome(chromeBin) {
   return { proc, wsEndpoint, userDataDir };
 }
 
+/** 匹配证据文本中的 anchorQuery（对短数字/短英文词启用边界防护，防止如 "20" 误中 "2026"） */
+export function matchAnchorQueryInText(rawVal, query) {
+  const src = String(rawVal || '');
+  const qRaw = String(query || '').trim();
+  if (!src || !qRaw) return -1;
+  const lowerSrc = src.toLowerCase();
+  const qLower = qRaw.toLowerCase();
+  const needsBoundary = qLower.length <= 5 || /^[\d.,+\-%]+$/.test(qLower);
+  const startsDigit = /^\d/.test(qLower);
+  const endsDigit = /\d$/.test(qLower);
+  const startsAlpha = /^[a-z]/.test(qLower);
+  const endsAlpha = /[a-z]$/.test(qLower);
+
+  let from = 0;
+  while (from <= lowerSrc.length - qLower.length) {
+    const idx = lowerSrc.indexOf(qLower, from);
+    if (idx < 0) return -1;
+    if (!needsBoundary) return idx;
+    const prev = idx > 0 ? lowerSrc[idx - 1] : '';
+    const next = idx + qLower.length < lowerSrc.length ? lowerSrc[idx + qLower.length] : '';
+    const badPrev = (startsDigit && /[\d.]/.test(prev)) || (startsAlpha && /[a-z0-9]/.test(prev));
+    const badNext = (endsDigit && /[\d.]/.test(next)) || (endsAlpha && /[a-z0-9]/.test(next));
+    if (!badPrev && !badNext) return idx;
+    from = idx + 1;
+  }
+  return -1;
+}
+
 /** 在页面内清理弹窗并通过 Range.getClientRects() 测绘词/行级精确坐标与背景亮度 */
 export function buildInspectScript(keywords, anchorQueries = []) {
   return `(() => {
     const keywords = ${JSON.stringify(keywords)};
     const anchorQueries = ${JSON.stringify(anchorQueries)};
+    const matchAnchorQueryInText = ${matchAnchorQueryInText.toString()};
 
     const parseRgbLuminance = (colorStr) => {
       const m = String(colorStr || '').match(/rgba?\\((\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\)/i);
@@ -395,6 +425,7 @@ export function buildInspectScript(keywords, anchorQueries = []) {
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
     const candidates = [];
     const anchorHits = new Map();
+    const anchorHeaderFallbacks = new Map();
     const effectiveAnchors = (anchorQueries.length > 0 ? anchorQueries : keywords.slice(0, 6)).filter(Boolean);
     let node;
     while ((node = walker.nextNode())) {
@@ -412,13 +443,17 @@ export function buildInspectScript(keywords, anchorQueries = []) {
       const parentAbsY = parentRect.top + window.scrollY;
       if (parentAbsY < 60) continue;
 
-      const lowerRaw = rawVal.toLowerCase();
       const bgLum = sampleBgLuminance(parent);
+      const inHeaderTag = Boolean(parent.closest && parent.closest('header'));
+      const isMetaHeader =
+        parentAbsY < 420 &&
+        /(?:published|updated|copyright|issn|doi:|received|accepted|correspondence)/i.test(text);
+      const isHeaderCandidate = inHeaderTag || isMetaHeader;
 
-      // 2a. 精确行级 Range 测绘每个 anchorQuery
+      // 2a. 精确行级 Range 测绘每个 anchorQuery（正文命中优先，页眉/日期元数据仅兜底）
       for (const q of effectiveAnchors) {
         if (anchorHits.has(q)) continue;
-        const pos = lowerRaw.indexOf(String(q).toLowerCase());
+        const pos = matchAnchorQueryInText(rawVal, q);
         if (pos < 0) continue;
         try {
           const range = document.createRange();
@@ -432,7 +467,7 @@ export function buildInspectScript(keywords, anchorQueries = []) {
             const lineW = Math.max(Math.round(hitRect.width), Math.min(Math.round(parentRect.width), 1180));
             const lineY = Math.max(0, Math.round(hitRect.top + window.scrollY));
             const lineH = Math.max(18, Math.round(hitRect.height));
-            anchorHits.set(q, {
+            const hit = {
               query: q,
               matchedText: rawVal.slice(pos, pos + String(q).length).trim(),
               x: lineX,
@@ -444,7 +479,12 @@ export function buildInspectScript(keywords, anchorQueries = []) {
               wordX: Math.max(0, Math.round(hitRect.left + window.scrollX)),
               wordW: Math.round(hitRect.width),
               bgLuminance: bgLum,
-            });
+            };
+            if (isHeaderCandidate) {
+              if (!anchorHeaderFallbacks.has(q)) anchorHeaderFallbacks.set(q, hit);
+            } else {
+              anchorHits.set(q, hit);
+            }
           }
         } catch { /* ignore invalid range */ }
       }
@@ -491,7 +531,9 @@ export function buildInspectScript(keywords, anchorQueries = []) {
       };
     }
 
-    const anchorBoxes = effectiveAnchors.map((q) => anchorHits.get(q)).filter(Boolean);
+    const anchorBoxes = effectiveAnchors
+      .map((q) => anchorHits.get(q) || anchorHeaderFallbacks.get(q))
+      .filter(Boolean);
 
     return {
       title,
@@ -716,7 +758,16 @@ export async function captureTopicEvidence(topicDir, options = {}) {
 
   const { proc, wsEndpoint, userDataDir } = await launchChrome(chromeBin);
   const httpBase = wsEndpoint.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/.*$/, '');
-  const concurrency = Math.max(1, Math.min(Number(options.concurrency) || 6, facts.length || 1));
+  const requestedConcurrency = Number(options.concurrency);
+  const concurrency = Math.max(
+    1,
+    Math.min(
+      Number.isFinite(requestedConcurrency) && requestedConcurrency > 0
+        ? requestedConcurrency
+        : DEFAULT_CAPTURE_CONCURRENCY,
+      facts.length || 1,
+    ),
+  );
   let items = [];
   try {
     items = await mapWithConcurrency(facts, concurrency, async (fact) => {
@@ -789,15 +840,8 @@ export async function captureTopicEvidence(topicDir, options = {}) {
   return manifest;
 }
 
-// CLI 入口
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const args = process.argv.slice(2);
+export function parseCaptureCliArgs(args) {
   const topicDir = args.find((a) => !a.startsWith('--'));
-  if (!topicDir) {
-    console.error('用法：node tools/evidence-capture/capture.mjs "项目输出/<编号>" [--limit 8] [--ids F01,F02] [--sync-public <project/public>]');
-    process.exit(1);
-  }
   const getArg = (flag) => {
     const idx = args.indexOf(flag);
     if (idx < 0 || idx + 1 >= args.length) return null;
@@ -807,12 +851,34 @@ if (isMain) {
   const limitRaw = getArg('--limit');
   const idsRaw = getArg('--ids');
   const syncPublic = getArg('--sync-public');
+  const concurrencyRaw = getArg('--concurrency');
+  const concurrencyParsed = concurrencyRaw ? Number(concurrencyRaw) : undefined;
+  return {
+    topicDir,
+    options: {
+      limit: limitRaw ? Number(limitRaw) : undefined,
+      ids: idsRaw ? idsRaw.split(',').filter(Boolean) : undefined,
+      syncPublic: syncPublic || undefined,
+      concurrency:
+        Number.isFinite(concurrencyParsed) && concurrencyParsed > 0
+          ? Math.floor(concurrencyParsed)
+          : undefined,
+    },
+  };
+}
 
-  captureTopicEvidence(topicDir, {
-    limit: limitRaw ? Number(limitRaw) : undefined,
-    ids: idsRaw ? idsRaw.split(',').filter(Boolean) : undefined,
-    syncPublic: syncPublic || undefined,
-  })
+// CLI 入口
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const { topicDir, options } = parseCaptureCliArgs(process.argv.slice(2));
+  if (!topicDir) {
+    console.error(
+      '用法：node tools/evidence-capture/capture.mjs "项目输出/<编号>" [--limit 8] [--ids F01,F02] [--concurrency 2] [--sync-public <project/public>]',
+    );
+    process.exit(1);
+  }
+
+  captureTopicEvidence(topicDir, options)
     .then((m) => {
       console.log(
         `[evidence-capture] 完成：成功 ${m.captured_count} 张，需人工补截 ${m.manual_count} 条 → 素材/evidence/manifest.json`,

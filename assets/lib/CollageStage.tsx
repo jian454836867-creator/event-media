@@ -49,6 +49,7 @@ const BackdropLoopLayer: React.FC<{
     <OffthreadVideo
       src={src}
       muted
+      pauseWhenBuffering={false}
       style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0, opacity }}
     />
   );
@@ -121,6 +122,7 @@ export const CollageStage: React.FC<CollageStageProps> = ({
               <OffthreadVideo
                 src={resolvedBackdropSrc}
                 muted
+                pauseWhenBuffering={false}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
             )

@@ -147,10 +147,10 @@ export function coverStudioPlugin(root: string): Plugin {
             }
             const ytHasSrt = spec.id === "youtube" && (existsSync(join(pDir, "subtitles.srt")) || hasSrt);
             mergedPlatforms[spec.id] = {
+              ...base,
               name: spec.name,
               defaultRatios: spec.defaultRatios,
               titleMax: spec.titleMax,
-              ...base,
               ...(ytHasSrt ? { subtitleFile: "subtitles.srt", subtitleUrl: `/api/cover-studio/asset?topicId=${encodeURIComponent(topic.id)}&platform=youtube&file=subtitles.srt` } : {}),
               _state: savedState,
               _savedAssets: savedAssets,
@@ -285,6 +285,10 @@ export function coverStudioPlugin(root: string): Plugin {
               const existingPlatforms = (pkg.platforms && typeof pkg.platforms === "object")
                 ? (pkg.platforms as Record<string, Record<string, unknown>>)
                 : {};
+              const mergedPlatformInfo: Record<string, unknown> = {
+                ...(existingPlatforms[spec.id] || {}),
+                ...info,
+              };
               const updatedPkg = {
                 ...pkg,
                 schemaVersion: (pkg.schemaVersion as number) || 2,
@@ -294,15 +298,12 @@ export function coverStudioPlugin(root: string): Plugin {
                 updatedAt: new Date().toISOString(),
                 platforms: {
                   ...existingPlatforms,
-                  [spec.id]: {
-                    ...(existingPlatforms[spec.id] || {}),
-                    ...info,
-                  },
+                  [spec.id]: mergedPlatformInfo,
                 },
               };
               writeFileAtomic(join(packDir, "package.json"), JSON.stringify(updatedPkg, null, 2) + "\n", "utf8");
-              writeFileAtomic(join(pDir, "发布信息.json"), JSON.stringify({ ...info, disclaimer }, null, 2) + "\n", "utf8");
-              writeFileAtomic(join(pDir, "发布信息.md"), renderPlatformMarkdown(spec, info, updatedPkg), "utf8");
+              writeFileAtomic(join(pDir, "发布信息.json"), JSON.stringify({ ...mergedPlatformInfo, disclaimer }, null, 2) + "\n", "utf8");
+              writeFileAtomic(join(pDir, "发布信息.md"), renderPlatformMarkdown(spec, mergedPlatformInfo, updatedPkg), "utf8");
               writtenFiles.push("发布信息.json", "发布信息.md", "../package.json");
 
               if (spec.needArticle) {

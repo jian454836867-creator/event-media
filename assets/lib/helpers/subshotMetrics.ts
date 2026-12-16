@@ -236,3 +236,80 @@ export function findKeyframeSegment<T extends { frame: number }>(
   }
   return [keys[0], keys[n - 1]];
 }
+
+/** 1920 映射坐标系下可单屏同框全包的最大纵向跨度（供 EvidenceShot 与 QA 门禁共享单一事实源） */
+export const EVIDENCE_MAX_SINGLE_VIEW_SPAN_Y = 460;
+
+export interface EvidenceBoxInput {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface EvidenceFocusSpanAnalysis {
+  readonly scaleTo1920: number;
+  readonly hlSpanY: number;
+  readonly unionSpanY: number;
+  readonly verticalGap: number;
+  readonly focusDragsOverLimit: boolean;
+  readonly includeFocusInFraming: boolean;
+}
+
+/**
+ * 分析 EvidenceShot 的 focusBox 与 highlights[] 在 1920 坐标系下的纵向跨度关系：
+ * 若 highlights[] 本身可单屏容纳（<= maxSingleViewSpanY），但加入了与其垂直脱节的远距 focusBox
+ * 导致并集跨度越界并诱发 Mode A 过度放大裁切，则判定 focusDragsOverLimit = true。
+ */
+export function analyzeEvidenceFocusSpan(
+  focusBox: EvidenceBoxInput | null | undefined,
+  highlightBoxes: readonly EvidenceBoxInput[],
+  pageW = 1440,
+  maxSingleViewSpanY = EVIDENCE_MAX_SINGLE_VIEW_SPAN_Y,
+): EvidenceFocusSpanAnalysis {
+  const scaleTo1920 = 1920 / Math.max(320, pageW);
+  const scaleY = (b: EvidenceBoxInput) => {
+    const y = b.y * scaleTo1920;
+    const h = Math.max(36, b.h * scaleTo1920);
+    return { minY: y, maxY: y + h };
+  };
+
+  const hlRanges = highlightBoxes.map(scaleY);
+  const hasHighlights = hlRanges.length > 0;
+  const hlMinY = hasHighlights ? Math.min(...hlRanges.map((r) => r.minY)) : 0;
+  const hlMaxY = hasHighlights ? Math.max(...hlRanges.map((r) => r.maxY)) : 0;
+  const hlSpanY = hasHighlights ? hlMaxY - hlMinY : 0;
+
+  if (!focusBox) {
+    return {
+      scaleTo1920,
+      hlSpanY,
+      unionSpanY: hlSpanY,
+      verticalGap: 0,
+      focusDragsOverLimit: false,
+      includeFocusInFraming: false,
+    };
+  }
+
+  const fRange = scaleY(focusBox);
+  const allMinY = hasHighlights ? Math.min(fRange.minY, hlMinY) : fRange.minY;
+  const allMaxY = hasHighlights ? Math.max(fRange.maxY, hlMaxY) : fRange.maxY;
+  const unionSpanY = hasHighlights ? allMaxY - allMinY : 0;
+  const verticalGap = hasHighlights
+    ? Math.max(0, hlMinY - fRange.maxY, fRange.minY - hlMaxY)
+    : 0;
+  const focusDragsOverLimit =
+    hasHighlights &&
+    hlSpanY <= maxSingleViewSpanY &&
+    unionSpanY > maxSingleViewSpanY &&
+    verticalGap > 120;
+
+  return {
+    scaleTo1920,
+    hlSpanY,
+    unionSpanY,
+    verticalGap,
+    focusDragsOverLimit,
+    includeFocusInFraming: !focusDragsOverLimit,
+  };
+}

@@ -34,23 +34,49 @@ export const DynamicIslandShot: React.FC<DynamicIslandShotProps> = (props) => {
   return (
     <ArchetypeStage {...props} component="DynamicIslandShot" contractProps={props} hideHeader>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={110}>
-        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+          {/* 径向柔和聚光光环（不改变原有 Logo） */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              width: '72%',
+              height: 280,
+              borderRadius: 999,
+              background: `radial-gradient(ellipse 68% 72% at 50% 50%, ${tokens.accentSoft} 0%, transparent 74%)`,
+              opacity: p,
+              pointerEvents: 'none',
+            }}
+          />
           <div
             style={{
-              width: `${interpolate(p, [0, 1], [38, 76]).toFixed(1)}%`,
+              position: 'relative',
+              width: `${interpolate(p, [0, 1], [42, 82]).toFixed(1)}%`,
               borderRadius: 999,
-              background: tokens.darkPanelBg,
-              border: `3px solid ${tokens.accent}`,
-              boxShadow: tokens.shadowLg,
-              padding: '28px 42px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 28,
+              padding: 10,
+              background: tokens.chassisBg,
+              border: `1px solid ${tokens.chassisBorder}`,
+              boxShadow: tokens.chassisShadow,
               opacity: p,
-              overflow: 'hidden',
+              boxSizing: 'border-box',
             }}
           >
+            <div
+              style={{
+                width: '100%',
+                borderRadius: 999,
+                background: `radial-gradient(90% 100% at 16% 0%, ${tokens.accentSoft} 0%, transparent 65%), ${tokens.vaultGradient}`,
+                border: `1.5px solid ${tokens.accent}`,
+                boxShadow: tokens.vaultShadow,
+                padding: '26px 44px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 28,
+                overflow: 'hidden',
+                boxSizing: 'border-box',
+              }}
+            >
             <div style={{ display: 'flex', alignItems: 'center', gap: 24, minWidth: 0 }}>
               <div
                 aria-hidden="true"
@@ -99,10 +125,12 @@ export const DynamicIslandShot: React.FC<DynamicIslandShotProps> = (props) => {
                       height: Math.round(baseH * wave),
                       borderRadius: 4,
                       background: tokens.accent,
+                      boxShadow: `0 0 12px ${tokens.accentGlow}`,
                     }}
                   />
                 );
               })}
+            </div>
             </div>
           </div>
         </div>

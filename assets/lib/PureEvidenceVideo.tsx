@@ -67,6 +67,7 @@ const LandscapeLoopPass: React.FC<{
       muted={muted}
       volume={muted ? 0 : opacity * baseVolume}
       startFrom={startFrom}
+      pauseWhenBuffering={false}
       style={{
         position: 'absolute',
         inset: 0,
@@ -152,6 +153,7 @@ export const PureEvidenceVideo: React.FC<PureEvidenceVideoProps> = ({
           muted={muted}
           volume={muted ? 0 : safeVolume}
           startFrom={startFrom}
+          pauseWhenBuffering={false}
           style={{
             width: '100%',
             height: '100%',

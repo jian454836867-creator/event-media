@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface ChatWallShotProps extends BaseArchetypeProps {
@@ -24,125 +25,194 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 受控叙事母版 25：反馈聊天墙 + 胶带置顶卡（ChatWallShot）
- * 复刻 motionlib/wall.js chatwall
+ * 受控叙事母版 25：Optical Bento 3.0 背景退暗双列舆论流 + 中央黑钛核心证言主舱高光破屏（ChatWallShot）
  */
 export const ChatWallShot: React.FC<ChatWallShotProps> = (props) => {
   const { shotId, theme, messages, featured } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
 
-  const driftY = (frame * 1.1) % 140;
   const featStart = featured.revealFrame ?? 16;
   const featP = interpolate(frame, [featStart, featStart + 14], [0, 1], CLAMP_OUT);
+  const driftEnd = Math.max(48, featStart + 28);
+  const driftPx = interpolate(frame, [0, driftEnd], [0, 44], CLAMP_OUT);
+
+  const safeMessages = messages.length > 0 ? messages : [{ sender: 'FEED', text: featured.text }];
+  const leftFeed = [0, 1, 2].map((i) => safeMessages[i % safeMessages.length]);
+  const rightFeed = [0, 1, 2].map((i) => safeMessages[(i + 1) % safeMessages.length]);
+
+  const bgOpacity = interpolate(featP, [0, 1], [0.5, 0.24], CLAMP_OUT);
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
+  const featuredFontSize =
+    featured.text.length > 68 ? 32 : featured.text.length > 44 ? 36 : 40;
 
   return (
     <ArchetypeStage {...props} component="ChatWallShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
           style={{
             position: 'relative',
-            width: '100%',
-            height: '100%',
-            borderRadius: 24,
-            background: tokens.darkPanelBg,
-            border: `1.5px solid ${tokens.darkPanelBorder}`,
+            width: '88%',
+            maxWidth: 1380,
+            height: 440,
+            maxHeight: '100%',
             overflow: 'hidden',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
-          {/* 三列上下交替滚动聊天气泡 */}
+          {/* 背景退暗双列舆论流（纯视觉衬底，aria-hidden） */}
           <div
             aria-hidden="true"
             style={{
               position: 'absolute',
-              inset: 24,
+              inset: 14,
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-              gap: 20,
-              opacity: 0.36,
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 16,
+              opacity: bgOpacity,
+              filter: featP > 0.05 ? `blur(${(featP * 1.6).toFixed(2)}px)` : 'none',
+              pointerEvents: 'none',
             }}
           >
-            {[0, 1, 2].map((colIdx) => (
+            {[leftFeed, rightFeed].map((colItems, colIdx) => (
               <div
-                key={`c-${colIdx}`}
+                key={`wall-col-${colIdx}`}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 14,
-                  transform: `translateY(${(colIdx % 2 === 0 ? -driftY * 0.25 : driftY * 0.25 - 16).toFixed(1)}px)`,
+                  transform: `translateY(${(colIdx === 0 ? -driftPx * 0.45 : driftPx * 0.45 - 20).toFixed(1)}px)`,
                 }}
               >
-                {messages.slice(0, 3).map((m, idx) => (
+                {colItems.map((m, idx) => (
                   <div
-                    key={`m-${colIdx}-${idx}`}
+                    key={`wall-msg-${colIdx}-${idx}`}
                     style={{
-                      borderRadius: 16,
-                      background: tokens.paperBg,
-                      padding: '18px 22px',
+                      borderRadius: 18,
+                      background: tokens.paperGradient,
+                      border: `1px solid ${tokens.surfaceBorder}`,
+                      boxShadow: tokens.paperShadow,
+                      padding: '18px 24px',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 8,
                     }}
                   >
-                    <div style={{ fontSize: 26, fontWeight: 800, color: tokens.paperInkMuted }}>{m.sender}</div>
-                    <div style={{ fontSize: 28, fontWeight: 700, color: tokens.paperInk, lineHeight: 1.35 }}>{m.text}</div>
+                    <div
+                      style={{
+                        fontSize: 26,
+                        fontWeight: 800,
+                        color: paperMuted,
+                        fontFamily: tokens.monoFamily,
+                      }}
+                    >
+                      {m.sender}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 28,
+                        fontWeight: 700,
+                        color: paperInk,
+                        lineHeight: 1.34,
+                      }}
+                    >
+                      {m.text}
+                    </div>
                   </div>
                 ))}
               </div>
             ))}
           </div>
 
-          {/* 居中胶带置顶精选反馈 */}
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {/* 聚光暗角遮罩 */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: `radial-gradient(circle at 50% 50%, ${tokens.scrimStrong} 0%, ${tokens.scrimSoft} 68%, transparent 100%)`,
+              opacity: featP,
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* 中央破屏核心证言 TitaniumVault */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            borderColor={tokens.accent}
+            watermark="VOICE"
+            borderRadius={24}
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              width: '80%',
+              maxHeight: '92%',
+              padding: '28px 38px',
+              justifyContent: 'center',
+              gap: 18,
+              opacity: featP,
+              transform: `translateY(${((1 - featP) * 22).toFixed(2)}px)`,
+            }}
+          >
             <div
               style={{
-                position: 'relative',
-                width: '68%',
-                borderRadius: 22,
-                background: tokens.paperBg,
-                border: `3.5px solid ${tokens.accent}`,
-                boxShadow: tokens.shadowLg,
-                padding: '40px 50px',
                 display: 'flex',
-                flexDirection: 'column',
-                gap: 18,
-                opacity: featP,
-                transform: `translateY(${((1 - featP) * 24).toFixed(2)}px)`,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 16,
+                flexWrap: 'wrap',
               }}
             >
-              <div
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  width: 140,
-                  height: 18,
-                  background: `color-mix(in srgb, ${tokens.accent} 55%, transparent)`,
-                }}
-              />
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 28, fontWeight: 900, color: tokens.info }}>{featured.sender}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                <VectorIcon name="mic" color={tokens.accent} size={28} />
                 <span
                   style={{
-                    padding: '6px 16px',
-                    borderRadius: 999,
-                    background: tokens.accentSoft,
-                    color: tokens.paperInk,
-                    fontSize: 26,
-                    fontWeight: 800,
+                    fontSize: 30,
+                    fontWeight: 900,
+                    lineHeight: 1.25,
+                    color: tokens.accent,
+                    wordBreak: 'break-word',
                   }}
                 >
-                  {featured.tag}
+                  {featured.sender}
                 </span>
               </div>
-              <div style={{ fontSize: 40, fontWeight: 900, color: tokens.paperInk, lineHeight: 1.38 }}>
-                {featured.text}
-              </div>
+
+              <BentoPill
+                tokens={tokens}
+                text={featured.tag}
+                bg={tokens.accent}
+                fg={tokens.accentInk}
+                ledColor={tokens.accentInk}
+                mono
+                style={{ whiteSpace: 'normal', flexShrink: 1 }}
+              />
             </div>
-          </div>
-        </div>
+
+            <div
+              style={{
+                padding: '22px 28px',
+                borderRadius: 16,
+                background: tokens.vaultWellBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
+                borderLeft: `5px solid ${tokens.accent}`,
+                fontSize: featuredFontSize,
+                fontWeight: 900,
+                lineHeight: 1.38,
+                color: tokens.darkPanelText,
+                wordBreak: 'break-word',
+              }}
+            >
+              {featured.text}
+            </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

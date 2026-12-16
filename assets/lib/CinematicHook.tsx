@@ -1,8 +1,8 @@
 import React, { useMemo } from 'react';
-import { AbsoluteFill, Easing, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useRemotionEnvironment, useVideoConfig } from 'remotion';
 import { ChannelBadge } from './ChannelBadge';
 import { mediaPremountFrames } from './helpers/mediaPremount';
-import { resolveAssetSrc } from './helpers/resolveAssetSrc';
+import { isWorkbenchLivePlaying, isWorkbenchReducedPreview, resolveAssetSrc } from './helpers/resolveAssetSrc';
 
 export type CinematicHookClip = {
   /** 真实实拍 / 可商用素材库 / 大模型生成视频路径（staticFile(...)） */
@@ -50,7 +50,7 @@ const GRADE_FILTERS: Record<NonNullable<CinematicHookProps['grade']>, string> = 
   clean: 'contrast(1.06) saturate(0.92) brightness(0.84)',
 };
 
-const HookClipLayer: React.FC<{ clip: CinematicHookClip; filter: string }> = ({ clip, filter }) => {
+const HookClipLayer: React.FC<{ clip: CinematicHookClip; filter?: string }> = ({ clip, filter }) => {
   const localFrame = useCurrentFrame();
   const scale = interpolate(localFrame, [0, Math.max(1, clip.durationInFrames)], [1.0, 1.045], CLAMP);
 
@@ -61,6 +61,7 @@ const HookClipLayer: React.FC<{ clip: CinematicHookClip; filter: string }> = ({ 
         startFrom={clip.startFrom ?? 0}
         muted={!clip.volume || clip.volume <= 0}
         volume={clip.volume ?? 0}
+        pauseWhenBuffering={false}
         style={{
           width: '100%',
           height: '100%',
@@ -95,8 +96,11 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const { isRendering } = useRemotionEnvironment();
   const premountFor = mediaPremountFrames(fps);
-  const filter = GRADE_FILTERS[grade];
+  const skipPreviewVideoFilter =
+    isWorkbenchLivePlaying(isRendering) || isWorkbenchReducedPreview(isRendering);
+  const filter = skipPreviewVideoFilter ? undefined : GRADE_FILTERS[grade];
 
   const scheduled = useMemo(() => {
     let cursor = 0;
@@ -160,7 +164,7 @@ export const CinematicHook: React.FC<CinematicHookProps> = ({
           {kicker && (
             <div
               style={{
-                fontSize: 22,
+                fontSize: 26,
                 fontWeight: 600,
                 letterSpacing: '0.14em',
                 color: 'rgba(226, 232, 240, 0.78)',

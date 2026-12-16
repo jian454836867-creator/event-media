@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, TitaniumVault } from './bento';
 import { InkStamp, MarkerStroke, type MarkerKind } from './primitives';
 import type { BaseArchetypeProps } from './types';
 
@@ -37,8 +38,8 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 新受控叙事母版 10：手绘圈 + 马克笔核心结论大字（MarkerStatementShot）
- * 复刻 motionlib/odfx.js marker，彻底取代土味发布会大公式收尾页
+ * 受控叙事母版 10：手绘圈 + 马克笔核心结论大字（MarkerStatementShot · Optical Bento 3.0）
+ * BentoChassis + 全幅 TitaniumVault 金句舞台（衬线引号暗纹 + MarkerStroke 高饱和标注 + InkStamp）
  */
 export const MarkerStatementShot: React.FC<MarkerStatementShotProps> = (props) => {
   const { shotId, theme, badgeLabel, lines, stamp } = props;
@@ -46,6 +47,21 @@ export const MarkerStatementShot: React.FC<MarkerStatementShotProps> = (props) =
   const tokens = resolveArchetypeTheme(theme);
 
   const badgeP = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
+
+  const maxLineLen = lines.reduce((max, line) => Math.max(max, line.text.length), 0);
+  const lineFontSize =
+    lines.length >= 3
+      ? maxLineLen > 18
+        ? 52
+        : 64
+      : maxLineLen > 22
+        ? 56
+        : maxLineLen > 16
+          ? 68
+          : maxLineLen > 12
+            ? 84
+            : 96;
+  const subtextFontSize = lines.length >= 3 ? 28 : 32;
 
   const renderMarkedLine = (line: MarkerStatementLine) => {
     if (!line.markWord) return line.text;
@@ -71,110 +87,148 @@ export const MarkerStatementShot: React.FC<MarkerStatementShotProps> = (props) =
 
   return (
     <ArchetypeStage {...props} component="MarkerStatementShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={110}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={84}>
+        <BentoChassis
+          tokens={tokens}
+          padding={14}
           style={{
-            position: 'relative',
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'flex-start',
-            gap: 28,
-            boxSizing: 'border-box',
+            width: '88%',
+            maxWidth: maxLineLen <= 12 ? 1160 : 1360,
+            height: 'auto',
+            maxHeight: '100%',
           }}
         >
-          {badgeLabel && (
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            borderColor={`color-mix(in srgb, ${tokens.accent} 42%, ${tokens.vaultBorder})`}
+            watermark="”"
+            borderRadius={24}
+            style={{
+              width: '100%',
+              minHeight: stamp ? 228 : undefined,
+              padding: '36px 52px',
+              justifyContent: 'center',
+              alignItems: 'flex-start',
+              gap: 22,
+            }}
+          >
+            {/* 左上角衬线大引号暗纹 */}
             <div
+              aria-hidden="true"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 12,
-                opacity: badgeP,
-                transform: `translateY(${((1 - badgeP) * 10).toFixed(2)}px)`,
+                position: 'absolute',
+                left: 30,
+                top: 6,
+                fontFamily: tokens.serifFamily,
+                fontStyle: 'italic',
+                fontSize: 170,
+                lineHeight: 0.9,
+                color: tokens.vaultWatermark,
+                pointerEvents: 'none',
+                userSelect: 'none',
               }}
             >
-              <span
-                aria-hidden="true"
+              “
+            </div>
+
+            {badgeLabel && (
+              <div
                 style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 3,
-                  background: tokens.accent,
-                  display: 'inline-block',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: 800,
-                  letterSpacing: '0.08em',
-                  color: tokens.textSecondary,
-                  fontFamily: tokens.monoFamily,
+                  position: 'relative',
+                  opacity: badgeP,
+                  transform: `translateY(${((1 - badgeP) * 10).toFixed(2)}px)`,
+                  maxWidth: '100%',
                 }}
               >
-                {badgeLabel}
-              </span>
-            </div>
-          )}
+                <BentoPill
+                  tokens={tokens}
+                  text={badgeLabel}
+                  bg={tokens.vaultWellBg}
+                  fg={tokens.accent}
+                  borderColor={tokens.vaultWellBorder}
+                  ledColor={tokens.accent}
+                  ledGlow={tokens.accentGlow}
+                  mono
+                  style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                />
+              </div>
+            )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 26, width: '100%' }}>
-            {lines.map((line, idx) => {
-              const p = interpolate(frame, [line.revealFrame, line.revealFrame + 14], [0, 1], CLAMP_OUT);
-              return (
-                <div
-                  key={`ln-${idx}`}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                    opacity: p,
-                    transform: `translateY(${((1 - p) * 22).toFixed(2)}px)`,
-                  }}
-                >
+            <div
+              style={{
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: lines.length >= 3 ? 20 : 28,
+                width: '100%',
+                minWidth: 0,
+                paddingRight: stamp ? 184 : 0,
+                boxSizing: 'border-box',
+              }}
+            >
+              {lines.map((line, idx) => {
+                const p = interpolate(frame, [line.revealFrame, line.revealFrame + 14], [0, 1], CLAMP_OUT);
+                return (
                   <div
+                    key={`ln-${idx}`}
                     style={{
-                      fontSize: 88,
-                      fontWeight: 900,
-                      lineHeight: 1.24,
-                      color: tokens.textPrimary,
-                      letterSpacing: '-0.02em',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      minWidth: 0,
+                      opacity: p,
+                      transform: `translateY(${((1 - p) * 20).toFixed(2)}px)`,
                     }}
                   >
-                    {renderMarkedLine(line)}
-                  </div>
-                  {line.subtext && (
                     <div
                       style={{
-                        fontSize: 28,
-                        fontWeight: 600,
-                        letterSpacing: '0.06em',
-                        color: tokens.textMuted,
-                        fontFamily: tokens.monoFamily,
+                        fontSize: lineFontSize,
+                        fontWeight: 900,
+                        lineHeight: 1.22,
+                        color: tokens.darkPanelText,
+                        letterSpacing: '-0.02em',
+                        overflowWrap: 'anywhere',
                       }}
                     >
-                      {line.subtext}
+                      {renderMarkedLine(line)}
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {stamp && (
-            <div style={{ position: 'absolute', right: 32, bottom: 24 }}>
-              <InkStamp
-                text={stamp.text}
-                subtext={stamp.subtext ?? 'TAKEAWAY'}
-                startFrame={stamp.revealFrame}
-                color={tokens.accent}
-                size={186}
-                rotateDeg={-10}
-              />
+                    {line.subtext && (
+                      <div
+                        style={{
+                          fontSize: subtextFontSize,
+                          fontWeight: 600,
+                          lineHeight: 1.28,
+                          letterSpacing: '0.04em',
+                          color: tokens.darkPanelMuted,
+                          fontFamily: tokens.monoFamily,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {line.subtext}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          )}
-        </div>
+
+            {stamp && (
+              <div style={{ position: 'absolute', right: 32, bottom: 22 }}>
+                <InkStamp
+                  text={stamp.text}
+                  subtext={stamp.subtext ?? 'TAKEAWAY'}
+                  startFrame={stamp.revealFrame}
+                  color={tokens.accent}
+                  size={172}
+                  rotateDeg={-10}
+                />
+              </div>
+            )}
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

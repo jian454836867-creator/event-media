@@ -7,14 +7,15 @@
 
 ## 一、全局铁律与机审契约
 
-1. **8:2 配比硬门禁**：全片 `bridge_data` / `mechanism_canvas` 类动效镜头**默认必须使用本手册登记的 68 个编辑部母版/过场**；非编辑部定制动效占比严格 **`<= 20%`**（`tools/qa/pre-deliver-qa.mjs` 门禁 ⑨ 阻断）。
-2. **唯一视觉系统与 5 套皮肤**：默认 **`light-ui`（编辑部浅色 UI）**——`#1D1D1F` 深灰底 + `事件 / SHIJIAN` 品牌字墙 + 纯白编辑部 UI 卡片 + `#FFCC00` 明黄高亮 + `Inter / JetBrains Mono / Instrument Serif`；支持 `cut-desk / renzhi / xuge / zhangfei` 一键切换，所有组件 100% 从 `themeTokens.ts` 取色（零硬编码色值，由 `lint-motion-system.mjs` L1 静态阻断）。
-3. **双端 Props 契约防返工**：所有镜头母版经 `ArchetypeStage`、转场经 `TransitionStage` 自动执行 `validateArchetypeProps()`：
+1. **证据视频优先与 8:2 母版配比硬门禁**：全片纯净证据视频（`evidence_video`）总时长 **`>= 55%`** 且必含真实查证视频（`real_footage`）；动效模板总时长（`bridge_data + mechanism_canvas`）严格 **`<= 25%`**，其中纯画布动效（`mechanism_canvas`）**`<= 10%`**，且**严禁连续 2 个动效模板挨着用**（中间必须由 `evidence_video` 或 `evidence_doc` 隔开，`bridge_data` 必须真实挂载 `looping_video` 背景视频衬底）。在动效镜头内部，**`>= 80%` 必须使用本手册登记的 68 个编辑部母版/过场**，非编辑部定制动效占比 **`<= 20%`**（`tools/qa/pre-deliver-qa.mjs` 门禁 ⑨ 阻断）。
+2. **紧凑自适应比例与精炼字数红线**：动效模板严禁空洞撑满 1080p 安全区，卡片统一采用紧凑自适应包裹比例（`height: "auto"` + 受控 `maxWidth`）；**所有常规文案槽位上限统一收紧至 `<= 22` 字**，全库仅 `QuoteCiteShot.quote` 与 `VoiceprintShot.transcript`（`<= 56` 字）允许承载极其重要的单段核心原话或录音证言。
+3. **唯一视觉系统与 5 套皮肤**：默认 **`light-ui`（编辑部浅色 UI）**——`#1D1D1F` 深灰底 + `事件 / SHIJIAN` 品牌字墙 + 纯白编辑部 UI 卡片 + `#FFCC00` 明黄高亮 + `Inter / JetBrains Mono / Instrument Serif`；支持 `cut-desk / renzhi / xuge / zhangfei` 一键切换，所有组件 100% 从 `themeTokens.ts` 取色（零硬编码色值，由 `lint-motion-system.mjs` L1 静态阻断）。
+4. **双端 Props 契约防返工**：所有镜头母版经 `ArchetypeStage`、转场经 `TransitionStage` 自动执行 `validateArchetypeProps()`：
    - **工作台实时预览态**：任何超字数、数组越界、子串不匹配或留屏不足，画面顶部立刻弹出红色契约告警条；
    - **渲染期门禁**：经 `HyperFramesLayoutProbe` 上报 `HF_PROPS_CONTRACT` 阻断码，写入 `hf-layout-report.json`。
-4. **全局通用禁忌**：
+5. **全局通用禁忌**：
    - 严禁用于 `evidence_video`（纯实拍证据必须走 `PureEvidenceVideo.tsx`）；
-   - 严禁连续超过 2 个无视频画布子镜（第 3 个必须切回视频类子镜换气）；
+   - 严禁连续 2 个动效模板（`bridge_data` / `mechanism_canvas`）挨着用，严禁连续超过 2 个无视频画布/原件子镜（第 3 个必须切回 `evidence_video` 换气）；
    - 严禁使用已永久禁用的滑杆拉帘（前后/正反对比一律用 `VersusSlamShot`）；
    - 严禁对 `preserve-3d` 容器直接挂 `filter` / 半透明 `opacity`，严禁入场后无限正弦抖动。
 
@@ -38,7 +39,7 @@
 | 数据与趋势 | `TimelineTravelShot`（时间线穿行急停） | `arch-timeline-travel` | 6–13s | 沿时间刻度快速掠过 3–5 个历史节点并在关键转折日期急停放大拆解。 | `RulerChapterShot` / `NotifyStackShot` |
 | 剖析与结构 | `DepthLayersShot`（深度剖析层叠标尺） | `arch-depth-layers` | 6–14s | 剥洋葱式深度剖析（表象 → 机制 → 利益结构 → 终局边界），左侧标尺指针随口播逐层下移。 | `EditorialListShot` / `IsoLayersShot` |
 | 剖析与结构 | `CognitionFlipShot`（认知翻转卡） | `arch-cognition-flip` | 6–12s | 强烈反转观众固有认知（「你以为……」→ 3D 翻面 →「其实……」+ 墨迹角章）。 | `MarkerStatementShot` / `ShuffleCardsShot` |
-| 剖析与结构 | `IsoLayersShot`（等轴测图层爆炸） | `arch-iso-layers` | 6–13s | 对比“可拆解的多层架构（算力/协议/应用、产业链上中下游）”与“不可逆的黑盒压平结果”。 | `DepthLayersShot` / `CascadeTreeShot` |
+| 剖析与结构 | `IsoLayersShot`（等轴测图层爆炸） | `arch-iso-layers` | 6–13s | 仅限软件/协议/商业白盒多层架构（算力/协议/应用）与“不可逆封闭黑盒压平成品”的抽象对比。 | `DepthLayersShot` / `FlowNodesShot` / `CascadeTreeShot` |
 | 剖析与结构 | `FlowNodesShot`（三节点虚线流程图） | `arch-flow-nodes` | 6–14s | 3 步因果传导链（政策吹风 → 渠道抢跑 → 终端反噬）、业务流转或机制闭环推演。 | `EditorialListShot` / `CascadeTreeShot` |
 | 剖析与结构 | `RouteMapShot`（点阵地图航线） | `arch-route-map` | 6–14s | 供应链出海、跨境履约、全球市场辐射、地缘流向等带空间跨度的叙事。 | `FlowNodesShot` / `RelationHubShot` |
 | 剖析与结构 | `ChipsBurstShot`（标签爆发网格） | `arch-chips-burst` | 6–12s | 从一堆繁杂变量/概念/噪声中筛选出 2–4 个真正决定胜负的核心关键词（其余压暗）。 | `EditorialListShot` / `MatrixGridShot` |
@@ -120,8 +121,8 @@
 - **工作台 ID / 分类口径**：`arch-diverge-curve` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：红利窗口期之后两类玩家/两条技术路线的命运分叉（绿线上扬 vs 红线滑坡）。
 - **使用方法**：必填 windowLabel、upperBranch（label, sublabel, revealFrame）、lowerBranch；可选 yAxisLabel、xAxisLabel、drawStartFrame。
-- **使用规范**：label 控制在 6 字内，sublabel 控制在 10 字内；上下分支 revealFrame 错峰 10–18f 对应口播转折。
-- **禁忌**：严禁用于 3 条及以上多曲线对比（多维对比改用 MatrixGridShot）；严禁把 sublabel 写成长句超出分支框。
+- **使用规范**：label 控制在 6 字内，sublabel 控制在 10 字内；上下分支 revealFrame 错峰 10–18f 对应口播转折；yAxisLabel 必须采用正向增益/稳态指标名（如健康稳态/收益/渗透率），使绿线上扬对应更佳状态。
+- **禁忌**：严禁用于 3 条及以上多曲线对比（多维对比改用 MatrixGridShot）；严禁把 sublabel 写成长句超出分支框；严禁将 yAxisLabel 设为负向指标（如风险/亏损/死亡率）导致绿升红降语义倒挂。
 - **机审 Props 规则**：`windowLabel` ≤ 10 字；`upperBranch.label` ≤ 8 字；`upperBranch.sublabel` ≤ 12 字；`lowerBranch.label` ≤ 8 字；`lowerBranch.sublabel` ≤ 12 字
 - **备选组件**：`MatrixGridShot`、`DropCurveShot`
 
@@ -167,8 +168,8 @@
 - **适用范围**：指标数值突然冲破历史区间上限、被迫重绘坐标轴刻度以凸显极端量级差异的数据冲击段。
 - **使用方法**：必填 series（2–6 点：label, value）、breakValue、breakLabel、oldMax、newMax、unit；可选 shockFrame、note。
 - **使用规范**：series 严格 2–6 点，label <= 8 字，breakLabel <= 14 字；breakValue 须大于 oldMax 且不超过 newMax。
-- **禁忌**：严禁将常规平稳波动硬套爆表重标；严禁 shockFrame 晚于 duration - 54 导致新刻度读屏不足。
-- **机审 Props 规则**：`series` 数量 2–6；`series[].label` ≤ 10 字；`breakLabel` ≤ 16 字
+- **禁忌**：严禁将常规平稳波动硬套爆表重标；严禁 shockFrame 晚于 duration - 54 导致新刻度读屏不足；严禁为凑足 series >= 2 点而捏造未经证据锁定的占位数值（不足 2 个基线真值时改用 BarCompareShot）。
+- **机审 Props 规则**：`series` 数量 2–6；`series[].label` ≤ 10 字；`breakLabel` ≤ 16 字；`shockFrame` ≤ duration - 54f
 - **备选组件**：`DropCurveShot`、`BarCompareShot`
 
 #### 8. `LiveSignalShot`（实时示波刹停 · Live Signal）
@@ -186,9 +187,9 @@
 - **合并吸收来源**：`UnitDotSwarmRegroupV2`
 - **适用范围**：用「每 100 个人/样本里有 X 个」将抽象百分比转化为直观视觉面积占比的体感数据段。
 - **使用方法**：必填 highlightCount（1..100）、highlightLabel、restLabel、bigNumber、caption；可选 totalDots（默认 100）、regroupFrame、tone。
-- **使用规范**：highlightCount 介于 1..100，caption <= 24 字；bigNumber 控制在 8 字符内（如 "17%" 或 "17/100"）。
+- **使用规范**：highlightCount 介于 1..100，caption <= 22 字；bigNumber 控制在 8 字符内（如 "17%" 或 "17/100"）。
 - **禁忌**：严禁用于非比例类的绝对金额数字（绝对数字用 TallyNumberShot）。
-- **机审 Props 规则**：`highlightCount` ∈ [1, 100]；`bigNumber` ≤ 10 字；`caption` ≤ 28 字
+- **机审 Props 规则**：`highlightCount` ∈ [1, 100]；`bigNumber` ≤ 10 字；`caption` ≤ 22 字
 - **备选组件**：`TallyNumberShot`、`BarCompareShot`
 
 #### 10. `GaugeReadoutShot`（仪表与滚带读数 · Gauge Readout）
@@ -216,9 +217,9 @@
 - **合并吸收来源**：`TimelineTravel`
 - **适用范围**：沿时间刻度快速掠过 3–5 个历史节点并在关键转折日期急停放大拆解。
 - **使用方法**：必填 stops（3–5 项：date, title, detail?, highlight?）、focusIndex；可选 unitLabel、arriveFrame。
-- **使用规范**：stops 严格 3–5 项，title <= 12 字，detail <= 26 字；focusIndex 指向本次口播重点落脚的历史节点。
+- **使用规范**：stops 严格 3–5 项，title <= 12 字，detail <= 20 字；focusIndex 指向本次口播重点落脚的历史节点。
 - **禁忌**：严禁 focusIndex 越界；严禁超过 5 个节点导致刻度重叠。
-- **机审 Props 规则**：`stops` 数量 3–5；`focusIndex` 须在 `stops` 索引范围内；`stops[].title` ≤ 14 字；`stops[].detail` ≤ 30 字
+- **机审 Props 规则**：`stops` 数量 3–5；`focusIndex` 须在 `stops` 索引范围内；`stops[].title` ≤ 14 字；`stops[].detail` ≤ 22 字
 - **备选组件**：`RulerChapterShot`、`NotifyStackShot`
 
 ### 编辑部 · 剖析与结构（10 项）
@@ -229,7 +230,7 @@
 - **使用方法**：必填 layers（indexLabel, text, revealFrame）。
 - **使用规范**：层数严格 3–4 层，每层 text <= 20 字（单行呈现）；revealFrame 严格递增对齐口播递进。
 - **禁忌**：严禁塞入 5 层以上导致高度压扁；严禁相邻两层 revealFrame 间隔 < 12f。
-- **机审 Props 规则**：`layers` 数量 2–4；`layers[].text` ≤ 24 字
+- **机审 Props 规则**：`layers` 数量 2–4；`layers[].text` ≤ 22 字
 - **备选组件**：`EditorialListShot`、`IsoLayersShot`
 
 #### 14. `CognitionFlipShot`（认知翻转卡 · Cognition Flip）
@@ -243,20 +244,20 @@
 
 #### 15. `IsoLayersShot`（等轴测图层爆炸 · Iso Layers）
 - **工作台 ID / 分类口径**：`arch-iso-layers` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–13s` ｜ 推荐抽帧 `f96`
-- **适用范围**：对比“可拆解的多层架构（算力/协议/应用、产业链上中下游）”与“不可逆的黑盒压平结果”。
-- **使用方法**：必填 leftTitle、layers（严格 3 层元组）、rightTitle、flatLabel；可选 explodeFrame。
-- **使用规范**：layer.name <= 6 字，tag <= 10 字符英文大写短标；flatLabel <= 10 字。
-- **禁忌**：严禁传入非 3 层结构；严禁在右栏塞入长段文字。
-- **机审 Props 规则**：`layers` 数量 3–3；`layers[].name` ≤ 8 字；`flatLabel` ≤ 12 字
-- **备选组件**：`DepthLayersShot`、`CascadeTreeShot`
+- **适用范围**：仅限软件/协议/商业白盒多层架构（算力/协议/应用）与“不可逆封闭黑盒压平成品”的抽象对比。
+- **使用方法**：必填 leftTitle、layers（严格 3 层元组：name, tag, detail?）、rightTitle、flatLabel；可选 explodeFrame。
+- **使用规范**：layer.name <= 6 字，tag <= 10 字符英文大写短标，建议填写 detail（<= 18 字中文机理说明）；flatLabel <= 10 字。
+- **禁忌**：严禁传入非 3 层结构；严禁在右栏塞入长段文字；严禁用于物理建筑、机械受力、生物解剖或崩溃因果链（实体结构与因果拆解请用 FlowNodesShot / SplitPanelsShot 或 ShotFrame 定制剖面）。
+- **机审 Props 规则**：`layers` 数量 3–3；`layers[].name` ≤ 8 字；`layers[].detail` ≤ 20 字；`flatLabel` ≤ 12 字
+- **备选组件**：`DepthLayersShot`、`FlowNodesShot`、`CascadeTreeShot`
 
 #### 16. `FlowNodesShot`（三节点虚线流程图 · Flow Nodes）
 - **工作台 ID / 分类口径**：`arch-flow-nodes` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：3 步因果传导链（政策吹风 → 渠道抢跑 → 终端反噬）、业务流转或机制闭环推演。
 - **使用方法**：必填 nodes（严格 3 元组：badge, title, subtitle, revealFrame）、linkLabels（2 元组）；可选 takeawayPill。
-- **使用规范**：node.title <= 6 字，subtitle <= 18 字；linkLabels 每项 4–6 字，takeawayPill <= 22 字。
+- **使用规范**：node.title <= 6 字，subtitle <= 18 字；linkLabels 每项 4–6 字，takeawayPill <= 20 字。
 - **禁忌**：严禁用于 4 步以上长流程（多步用 EditorialListShot）；严禁把 linkLabels 写成长句撑爆箭头槽位。
-- **机审 Props 规则**：`nodes` 数量 3–3；`nodes[].title` ≤ 8 字；`nodes[].subtitle` ≤ 22 字；`takeawayPill` ≤ 26 字
+- **机审 Props 规则**：`nodes` 数量 3–3；`nodes[].title` ≤ 8 字；`nodes[].subtitle` ≤ 22 字；`takeawayPill` ≤ 22 字
 - **备选组件**：`EditorialListShot`、`CascadeTreeShot`
 
 #### 17. `RouteMapShot`（点阵地图航线 · Route Map）
@@ -290,9 +291,9 @@
 - **工作台 ID / 分类口径**：`arch-grow-zoom` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–13s` ｜ 推荐抽帧 `f96`
 - **适用范围**：从 3 个并列阶段/项目总览中点亮中间项并展开下方详情白卡。
 - **使用方法**：必填 summaryRows（3 项元组）、detailCard（tag, heading, body, expandFrame?）。
-- **使用规范**：顶栏每项 <= 10 字，body <= 34 字。
+- **使用规范**：顶栏每项 <= 10 字，body <= 22 字（禁塞大段解释）。
 - **禁忌**：严禁顶栏超过 3 项导致文字被省略号裁断。
-- **机审 Props 规则**：`summaryRows` 数量 3–3；`summaryRows[]` ≤ 12 字；`detailCard.body` ≤ 40 字
+- **机审 Props 规则**：`summaryRows` 数量 3–3；`summaryRows[]` ≤ 12 字；`detailCard.body` ≤ 22 字
 - **备选组件**：`EditorialListShot`、`DepthLayersShot`
 
 #### 21. `CascadeTreeShot`（股权穿透层级树 · Cascade Tree）
@@ -302,7 +303,7 @@
 - **使用方法**：必填 root（title, tag?）、branches（2–3 支：title, ratio?, leaves(1–2项), revealFrame?）；可选 takeaway。
 - **使用规范**：branches 严格 2–3 支，每支 leaves 1–2 项，节点标题 <= 10 字；折角连线自动先于子节点描出。
 - **禁忌**：严禁超过 3 支主干或单支超 2 叶导致横向挤字。
-- **机审 Props 规则**：`branches` 数量 2–3；`root.title` ≤ 14 字；`branches[].title` ≤ 12 字；`takeaway` ≤ 28 字
+- **机审 Props 规则**：`branches` 数量 2–3；`root.title` ≤ 14 字；`branches[].title` ≤ 12 字；`takeaway` ≤ 22 字
 - **备选组件**：`RelationHubShot`、`FlowNodesShot`
 
 #### 22. `RelationHubShot`（利益关联辐射图 · Relation Hub）
@@ -312,7 +313,7 @@
 - **使用方法**：必填 center（title, subtitle?）、satellites（3–5 项：label, tag?, tone?）；可选 variant（"hub"|"converge"）、connectFrame、takeaway。
 - **使用规范**：satellites 严格 3–5 项，单节点 label <= 10 字；贝塞尔飞线落定后自动静止，不做持续闪烁。
 - **禁忌**：严禁超过 5 个卫星节点导致连线交叉杂乱。
-- **机审 Props 规则**：`satellites` 数量 3–5；`center.title` ≤ 14 字；`satellites[].label` ≤ 12 字
+- **机审 Props 规则**：`satellites` 数量 3–5；`center.title` ≤ 14 字；`satellites[].label` ≤ 12 字；`takeaway` ≤ 22 字
 - **备选组件**：`CascadeTreeShot`、`RouteMapShot`
 
 ### 编辑部 · 证据与取证（13 项）
@@ -320,55 +321,55 @@
 #### 23. `FocusCalloutShot`（黄框标注说明卡 · Focus Callout）
 - **工作台 ID / 分类口径**：`arch-focus-callout` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：编辑部浅色 macOS 窗口展示财报片段、网页截图或文档示意，用明黄框锁定局部并配右侧深色说明卡拆解。
-- **使用方法**：必填 windowTitle、callout（iconText?, title, detail, revealFrame?）；可选 imageSrc、focusBox（xPct, yPct, wPct, hPct, revealFrame?）。
-- **使用规范**：callout.title <= 10 字，detail <= 28 字；若传 imageSrc，须提前登记在 asset-coverage.json 且位于工程 public/。
+- **使用方法**：必填 windowTitle、callout（iconText?, title, detail, revealFrame?）；可选 imageSrc（传入即自动加载真实原件截图，未传则自动提取业务字段与 docLines 生成真实可读的档案原文页）、docLines、focusBox（xPct, yPct, wPct, hPct, revealFrame?）。
+- **使用规范**：callout.title <= 10 字，detail <= 22 字；有原件截图时优先传 imageSrc（须登记在 asset-coverage.json 且位于工程 public/）；未传 imageSrc 时自动渲染真实数据原文凭证面。
 - **禁忌**：严禁替代 EvidenceShot 做全屏长论文精确取证；严禁 focusBox 百分比超出 0..100。
-- **机审 Props 规则**：`callout.title` ≤ 14 字；`callout.detail` ≤ 34 字；`focusBox.xPct` ∈ [0, 100]；`focusBox.yPct` ∈ [0, 100]；`focusBox.wPct` ∈ [1, 100]；`focusBox.hPct` ∈ [1, 100]
+- **机审 Props 规则**：`callout.title` ≤ 14 字；`callout.detail` ≤ 22 字；`focusBox.xPct` ∈ [0, 100]；`focusBox.yPct` ∈ [0, 100]；`focusBox.wPct` ∈ [1, 100]；`focusBox.hPct` ∈ [1, 100]
 - **备选组件**：`LoupeZoomShot`、`EvidenceMetricShot`
 
 #### 24. `EvidenceMetricShot`（数据证据双栏简报 · Evidence Metric）
 - **工作台 ID / 分类口径**：`arch-evidence-metric` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–13s` ｜ 推荐抽帧 `f96`
 - **适用范围**：左截图框选 + 右平台徽标/大数字滚动/增量胶囊与来源脚注。
-- **使用方法**：必填 platform、value、caption、sourceFootnote；可选 imageSrc、decimals、unit、deltaBadge。
-- **使用规范**：单数字配清晰来源脚注，与 research-dossier.json 零矛盾。
+- **使用方法**：必填 platform、value、caption、sourceFootnote；可选 imageSrc（传入即自动加载真实截图原件，未传则自动用 docRows 或当前指标生成真实核验账本页）、docRows、decimals、unit、deltaBadge。
+- **使用规范**：单数字配清晰来源脚注，与 research-dossier.json 零矛盾；有截图原件时优先传 imageSrc，无截图时自动渲染真实指标凭证表。
 - **禁忌**：严禁替代 EvidenceShot 做全屏长论文多高亮框精确取证。
-- **机审 Props 规则**：`caption` ≤ 24 字；`sourceFootnote` ≤ 32 字
+- **机审 Props 规则**：`caption` ≤ 22 字；`sourceFootnote` ≤ 22 字
 - **备选组件**：`TallyNumberShot`、`FocusCalloutShot`
 
 #### 25. `LoupeZoomShot`（放大镜双站巡检 · Loupe Zoom）
 - **工作台 ID / 分类口径**：`arch-loupe-zoom` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `7–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：文档窗口上放大镜依次滑移巡检两处异常细节 + 右侧解读卡。
-- **使用方法**：必填 windowTitle、stops（严格 2 站元组：title, detail, xPct, yPct）；可选 switchFrame。
-- **使用规范**：xPct/yPct 限制在 18..82 防贴边，detail <= 26 字。
+- **使用方法**：必填 windowTitle、stops（严格 2 站元组：title, detail, xPct, yPct）；可选 imageSrc（传入即自动加载真图并在放大镜内执行 1.85× 光学局部放大，未传则自动调用 stops 与 docLines 生成双条款原件页并同步光学放大）、docLines、switchFrame。
+- **使用规范**：xPct/yPct 限制在 18..82 防贴边，detail <= 22 字；若传 imageSrc 须登记在 asset-coverage.json 且位于工程 public/。
 - **禁忌**：严禁超过 2 站或让 switchFrame 过晚导致第 2 站读屏不足 2.5s。
-- **机审 Props 规则**：`stops` 数量 2–2；`stops[].xPct` ∈ [15, 85]；`stops[].yPct` ∈ [15, 85]；`stops[].detail` ≤ 30 字
+- **机审 Props 规则**：`stops` 数量 2–2；`stops[].xPct` ∈ [15, 85]；`stops[].yPct` ∈ [15, 85]；`stops[].detail` ≤ 22 字
 - **备选组件**：`FocusCalloutShot`、`ScanLockShot`
 
 #### 26. `ChecklistPaperShot`（胶带核查稿纸 · Checklist Paper）
 - **工作台 ID / 分类口径**：`arch-checklist-paper` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：事实核查、辟谣清单、投资/避坑自查清单，支持逐行手写打勾（yes）、红叉划掉（no）、马克笔聚焦（pending）并砸下墨迹印章。
 - **使用方法**：必填 sheetTitle、items（text, state, markFrame, meta?）；可选 sheetTag、stamp。
-- **使用规范**：条目数严格 3–4 条，单条 text <= 18 字；stamp.revealFrame 安排在末条 markFrame + 10 之后。
+- **使用规范**：条目数严格 3–4 条，单条 text <= 18 字；stamp.revealFrame 安排在末条 markFrame + 10 之后，且 <= duration - 90 以保证 >= 3s 读屏并在 0.7*dur 静帧落定。
 - **禁忌**：严禁超过 5 条触发垂直溢出；严禁对整张纸卡外加大幅 CSS 旋转导致边角溢出 ShotFrame。
-- **机审 Props 规则**：`items` 数量 2–5；`items[].text` ≤ 22 字
+- **机审 Props 规则**：`items` 数量 2–5；`items[].text` ≤ 22 字；`stamp.revealFrame` ≤ duration - 90f
 - **备选组件**：`EditorialListShot`
 
 #### 27. `PhoneCastShot`（手机弹出解读卡 · Phone Cast）
 - **工作台 ID / 分类口径**：`arch-phone-cast` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–13s` ｜ 推荐抽帧 `f96`
 - **适用范围**：社媒热帖、移动端界面截图配合右侧弹出的重点拆解卡。
 - **使用方法**：必填 appName、screenLines（3 条元组）、popCard（badge, title, detail, revealFrame?）。
-- **使用规范**：手机内 3 条每条 <= 16 字，右侧 detail <= 28 字。
+- **使用规范**：手机内 3 条每条 <= 16 字，右侧 detail <= 22 字。
 - **禁忌**：严禁把密集横屏数据表硬塞进竖屏手机框。
-- **机审 Props 规则**：`screenLines` 数量 3–3；`screenLines[]` ≤ 20 字；`popCard.detail` ≤ 34 字
+- **机审 Props 规则**：`screenLines` 数量 3–3；`screenLines[]` ≤ 20 字；`popCard.detail` ≤ 22 字
 - **备选组件**：`PostFeedShot`、`FocusCalloutShot`
 
 #### 28. `PromptTypeShot`（指令流式打字卡 · Prompt Type）
 - **工作台 ID / 分类口径**：`arch-prompt-type` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `5.5–11s` ｜ 推荐抽帧 `f90`
 - **适用范围**：展示 AI 工作流指令、核查口径提问逐字输入并触发执行。
 - **使用方法**：必填 fileName、promptText；可选 sendFrame、sendLabel。
-- **使用规范**：promptText <= 44 字，sendFrame 留足 >= 3s 读屏。
-- **禁忌**：严禁贴入超长代码段导致容器溢出。
-- **机审 Props 规则**：`promptText` ≤ 48 字
+- **使用规范**：promptText <= 22 字短指令，sendFrame 留足 >= 3s 读屏。
+- **禁忌**：严禁贴入超长段落或代码段。
+- **机审 Props 规则**：`promptText` ≤ 22 字
 - **备选组件**：`SearchFilterShot`、`TextSwapShot`
 
 #### 29. `ScanLockShot`（文档扫描锁定 · Scan Lock）
@@ -376,9 +377,9 @@
 - **合并吸收来源**：`ReticleLockOn`、`ScanBracketSweep`、`ScanlineAnnotateFocus`
 - **适用范围**：在多段公告/合同条款中用扫描线、四角括号或准星定位并锁定其中最可疑的一条。
 - **使用方法**：必填 docTitle、blocks（3–4 段：label, text, flagged?）、stampLabel；可选 variant（"scanline"|"bracket"|"reticle"）、lockFrame。
-- **使用规范**：blocks 严格 3–4 条，每条 text <= 28 字，仅 1 条 flagged；stampLabel <= 8 字。
+- **使用规范**：blocks 严格 3–4 条，每条 text <= 22 字，仅 1 条 flagged；stampLabel <= 8 字。
 - **禁忌**：严禁替代 EvidenceShot 做全屏长论文多高亮精确取证。
-- **机审 Props 规则**：`blocks` 数量 3–4；`blocks[].text` ≤ 32 字；`stampLabel` ≤ 10 字
+- **机审 Props 规则**：`blocks` 数量 3–4；`blocks[].text` ≤ 22 字；`stampLabel` ≤ 10 字
 - **备选组件**：`FocusCalloutShot`、`LoupeZoomShot`
 
 #### 30. `ScrollLockShot`（长表滚动刹停 · Scroll Lock）
@@ -386,9 +387,9 @@
 - **合并吸收来源**：`BrakeReticleLock`、`ChangelogScrollBrake`
 - **适用范围**：在长名单、更新日志或监管处罚记录中快速滚动并急停锁定关键一行。
 - **使用方法**：必填 listTitle、rows（5–8 行：code, text, meta?）、targetIndex、badgeText；可选 brakeFrame。
-- **使用规范**：rows 严格 5–8 行，单行 text <= 24 字；targetIndex 须在 rows 索引范围内。
+- **使用规范**：rows 严格 5–8 行，单行 text <= 20 字；targetIndex 须在 rows 索引范围内。
 - **禁忌**：严禁 targetIndex 越界；严禁在 brakeFrame 后继续抖动。
-- **机审 Props 规则**：`rows` 数量 5–8；`targetIndex` 须在 `rows` 索引范围内；`rows[].text` ≤ 28 字
+- **机审 Props 规则**：`rows` 数量 5–8；`targetIndex` 须在 `rows` 索引范围内；`rows[].text` ≤ 22 字
 - **备选组件**：`HotRankShot`、`ScanLockShot`
 
 #### 31. `SearchFilterShot`（检索词收敛筛选 · Search Filter）
@@ -398,7 +399,7 @@
 - **使用方法**：必填 query、candidates（4–6 项：title, tag, matched?, detail?）；可选 matchFrame、resultBadge。
 - **使用规范**：candidates 严格 4–6 项，title <= 16 字，仅 1 项 matched。
 - **禁忌**：严禁全部 matched 失去筛选语义。
-- **机审 Props 规则**：`candidates` 数量 4–6；`query` ≤ 24 字；`candidates[].title` ≤ 18 字
+- **机审 Props 规则**：`candidates` 数量 4–6；`query` ≤ 22 字；`candidates[].title` ≤ 18 字
 - **备选组件**：`ChipsBurstShot`、`PromptTypeShot`
 
 #### 32. `FreezeAnnotateShot`（静帧定格圈注 · Freeze Annotate）
@@ -406,9 +407,9 @@
 - **合并吸收来源**：`FreezeAnnotateReal`
 - **适用范围**：对画面静帧或文档截图瞬间定格暂停，手绘圆圈锁定局部细节并弹出右侧解读卡。
 - **使用方法**：必填 frameLabel、headline、annotationTitle、annotationDetail；可选 imageSrc、focusPct（x, y）、freezeFrame。
-- **使用规范**：annotationTitle <= 12 字，annotationDetail <= 32 字；仅用于 bridge_data / mechanism_canvas，严禁用于 evidence_video。
+- **使用规范**：annotationTitle <= 12 字，annotationDetail <= 22 字；仅用于 bridge_data / mechanism_canvas，严禁用于 evidence_video。
 - **禁忌**：严禁在 evidence_video 镜头上叠加圈注；严禁 focusPct 越出 15..85 导致圆圈贴边。
-- **机审 Props 规则**：`annotationTitle` ≤ 14 字；`annotationDetail` ≤ 36 字；`focusPct.x` ∈ [15, 85]；`focusPct.y` ∈ [15, 85]
+- **机审 Props 规则**：`annotationTitle` ≤ 14 字；`annotationDetail` ≤ 22 字；`focusPct.x` ∈ [15, 85]；`focusPct.y` ∈ [15, 85]
 - **备选组件**：`FocusCalloutShot`、`LoupeZoomShot`
 
 #### 33. `DocPillsShot`（文档驻留发牌 · Doc Pills）
@@ -416,9 +417,9 @@
 - **合并吸收来源**：`DocParkLeftPillDeal`
 - **适用范围**：左侧固定原始文档摘要，右侧随口播节拍依次发出 3 条核心要点白卡。
 - **使用方法**：必填 docTitle、docExcerpt、pills（严格 3 条：index, title, detail, revealFrame）；可选 docBadge。
-- **使用规范**：pills 严格 3 条，title <= 14 字，detail <= 26 字；docExcerpt <= 48 字。
+- **使用规范**：pills 严格 3 条，title <= 14 字，detail <= 20 字；docExcerpt <= 22 字短提要（禁塞大段原文）。
 - **禁忌**：严禁超过 3 条 pill 导致垂直拥挤。
-- **机审 Props 规则**：`pills` 数量 3–3；`docExcerpt` ≤ 54 字；`pills[].title` ≤ 16 字；`pills[].detail` ≤ 30 字
+- **机审 Props 规则**：`pills` 数量 3–3；`docExcerpt` ≤ 22 字；`pills[].title` ≤ 16 字；`pills[].detail` ≤ 22 字
 - **备选组件**：`EditorialListShot`、`FocusCalloutShot`
 
 #### 34. `DossierStackShot`（卷宗叠压计数 · Dossier Stack）
@@ -426,9 +427,9 @@
 - **合并吸收来源**：`ResearchCardStackScroll`、`ListStackPress`
 - **适用范围**：多篇论文、裁判文书或监管文件逐张飞入叠压并递增计数，强化“铁证如山”的体量感。
 - **使用方法**：必填 stackTitle、cards（3–5 张：code, title, author, summary, revealFrame）；可选 counterLabel。
-- **使用规范**：cards 严格 3–5 张，单卡 title <= 20 字，summary <= 40 字。
-- **禁忌**：严禁超过 5 张或单卡正文超过 48 字。
-- **机审 Props 规则**：`cards` 数量 3–5；`cards[].title` ≤ 22 字；`cards[].summary` ≤ 48 字
+- **使用规范**：cards 严格 3–5 张，单卡 title <= 20 字，summary <= 22 字。
+- **禁忌**：严禁超过 5 张或单卡正文超过 22 字。
+- **机审 Props 规则**：`cards` 数量 3–5；`cards[].title` ≤ 22 字；`cards[].summary` ≤ 22 字
 - **备选组件**：`ChecklistPaperShot`、`DocPillsShot`
 
 #### 35. `VoiceprintShot`（录音证据声纹 · Voiceprint）
@@ -436,9 +437,9 @@
 - **合并吸收来源**：`VoiceWaveformLive`
 - **适用范围**：呈现电话会议录音、一线访谈原声或客服通话证据的声纹律动与逐字引述。
 - **使用方法**：必填 speaker、transcript；可选 roleLabel、highlightWord、timestamp、barsCount、settleFrame。
-- **使用规范**：transcript <= 52 字，highlightWord 须为精确子串；settleFrame 后波形定格静止，不做无限抖动。
+- **使用规范**：特许重要单段录音证言载体：transcript <= 56 字，highlightWord 须为精确子串；settleFrame 后波形定格静止，不做无限抖动。
 - **禁忌**：严禁编造未核实的录音原话。
-- **机审 Props 规则**：`transcript` ≤ 58 字；`highlightWord` 须为 `transcript` 精确子串
+- **机审 Props 规则**：`transcript` ≤ 56 字；`highlightWord` 须为 `transcript` 精确子串
 - **备选组件**：`QuoteCiteShot`、`PostFeedShot`
 
 ### 编辑部 · 引述与舆论（7 项）
@@ -447,36 +448,36 @@
 - **工作台 ID / 分类口径**：`arch-quote-cite` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：引述官方公报、CEO 财报电话会原话、权威论文核心判断，并用马克笔+红笔下划线点出关键短语。
 - **使用方法**：必填 quote、speaker；可选 highlightWord、underlineWord、markFrame、roleTitle、citationTag。
-- **使用规范**：quote 严格控制在 20–56 字，与 research-dossier.json 逐字一致；highlightWord 与 underlineWord 须为 quote 中互不重叠的精确子串。
-- **禁忌**：严禁超过 65 字导致正文溢出纸卡；严禁 highlightWord 和 underlineWord 字符重叠。
-- **机审 Props 规则**：`quote` ≤ 62 字；`highlightWord` 须为 `quote` 精确子串；`underlineWord` 须为 `quote` 精确子串；`highlightWord` 与 `underlineWord` 在 `quote` 中互不重叠
+- **使用规范**：特许重要单段原话载体：quote 严格控制在 16–56 字，与 research-dossier.json 逐字一致；highlightWord 与 underlineWord 须为 quote 中互不重叠的精确子串。
+- **禁忌**：严禁超过 56 字或将非核心过渡话塞入引语卡；严禁 highlightWord 和 underlineWord 字符重叠。
+- **机审 Props 规则**：`quote` ≤ 56 字；`highlightWord` 须为 `quote` 精确子串；`underlineWord` 须为 `quote` 精确子串；`highlightWord` 与 `underlineWord` 在 `quote` 中互不重叠
 - **备选组件**：`PostFeedShot`、`ChatWallShot`
 
 #### 37. `PostFeedShot`（推文评论双卡流 · Post Feed）
 - **工作台 ID / 分类口径**：`arch-post-feed` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：左右并排呈现两位一线从业者、分析师或正反双方舆论代表性发声，并用马克笔高亮关键句。
 - **使用方法**：必填 posts（author, handle, avatarChar, avatarColor?, content, highlightWord?, metricLabel, revealFrame）。
-- **使用规范**：传入 1–2 条，单条 content <= 42 字；highlightWord 须为 content 精确子串。
-- **禁忌**：严禁伪造未核实的真实名人言论；严禁单条正文超过 50 字。
-- **机审 Props 规则**：`posts` 数量 1–2；`posts[].content` ≤ 48 字；`posts[].highlightWord` 须为 `posts[].content` 精确子串
+- **使用规范**：传入 1–2 条，单条 content <= 22 字（重要长原话请改用 QuoteCiteShot）；highlightWord 须为 content 精确子串。
+- **禁忌**：严禁伪造未核实的真实名人言论；严禁单条正文超过 22 字。
+- **机审 Props 规则**：`posts` 数量 1–2；`posts[].content` ≤ 22 字；`posts[].highlightWord` 须为 `posts[].content` 精确子串
 - **备选组件**：`QuoteCiteShot`、`ChatWallShot`
 
 #### 38. `NotifyStackShot`（突发通知横幅堆叠 · Notify Stack）
 - **工作台 ID / 分类口径**：`arch-notify-stack` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–13s` ｜ 推荐抽帧 `f96`
 - **适用范围**：还原 24–48 小时内接连爆发的多条市场快讯、研报评级变动、监管函等密集事件流。
 - **使用方法**：必填 items（app, icon, title, body, revealFrame, highlight?）。
-- **使用规范**：条数严格 3–4 条，title <= 18 字，body <= 24 字；仅对最核心的 1 条设 highlight: true。
+- **使用规范**：条数严格 3–4 条，title <= 18 字，body <= 20 字；仅对最核心的 1 条设 highlight: true。
 - **禁忌**：严禁超过 4 条；严禁所有条目都设 highlight: true。
-- **机审 Props 规则**：`items` 数量 2–4；`items[].title` ≤ 20 字；`items[].body` ≤ 28 字
+- **机审 Props 规则**：`items` 数量 2–4；`items[].title` ≤ 20 字；`items[].body` ≤ 22 字
 - **备选组件**：`PostFeedShot`、`TimelineTravelShot`
 
 #### 39. `ChatWallShot`（舆论反馈聊天墙 · Chat Wall）
 - **工作台 ID / 分类口径**：`arch-chat-wall` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–13s` ｜ 推荐抽帧 `f96`
 - **适用范围**：多列聊天/评论反馈上下滚动 + 胶带置顶一条核心证言。
 - **使用方法**：必填 messages（sender, text）、featured（tag, sender, text, revealFrame?）。
-- **使用规范**：messages 4–6 条，featured.text <= 38 字。
+- **使用规范**：messages 4–6 条，featured.text <= 22 字（重要长原话请改用 QuoteCiteShot）。
 - **禁忌**：严禁编造未核实的真实人物聊天记录。
-- **机审 Props 规则**：`messages` 数量 3–8；`featured.text` ≤ 42 字
+- **机审 Props 规则**：`messages` 数量 3–8；`messages[].text` ≤ 22 字；`featured.text` ≤ 22 字
 - **备选组件**：`PostFeedShot`、`QuoteCiteShot`
 
 #### 40. `TextSwapShot`（文案替换自适应 · Text Swap）
@@ -496,7 +497,7 @@
 - **使用方法**：必填 left、right（tag, title, points(2–3条), tone?）；可选 vsLabel（默认 "VS"）、impactFrame、verdict。
 - **使用规范**：左右每侧 points 严格 2–3 条，每条 <= 16 字；两张独立白卡零重叠、零透字。
 - **禁忌**：严禁塞入 4 条以上要点导致卡片垂直溢出。
-- **机审 Props 规则**：`left.points` 数量 2–3；`right.points` 数量 2–3；`left.points[]` ≤ 20 字；`right.points[]` ≤ 20 字；`verdict` ≤ 28 字
+- **机审 Props 规则**：`left.points` 数量 2–3；`right.points` 数量 2–3；`left.points[]` ≤ 20 字；`right.points[]` ≤ 20 字；`verdict` ≤ 22 字
 - **备选组件**：`MatrixGridShot`、`CognitionFlipShot`
 
 #### 42. `CardGlitchDemoShot`（卡片故障点名演示 · Card Glitch Demo）
@@ -516,7 +517,7 @@
 - **使用方法**：必填 tiles（label, tag?, imageSrc?）、headline；可选 subheadline。
 - **使用规范**：最多 8 格（4×2），headline <= 12 字。
 - **禁忌**：严禁格子内塞长段正文；严禁替代 S01 实拍钩子。
-- **机审 Props 规则**：`tiles` 数量 4–8；`headline` ≤ 14 字
+- **机审 Props 规则**：`tiles` 数量 4–8；`headline` ≤ 14 字；`subheadline` ≤ 22 字
 - **备选组件**：`SlideWallShot`、`SpatialTourShot`
 
 #### 44. `SlideWallShot`（满屏滑动案例墙 · Slide Wall）
@@ -533,9 +534,9 @@
 - **合并吸收来源**：`Basic3DScene`、`CursorFlyover`、`Terminal3D`
 - **适用范围**：3–4 张关联证据卡在空间网格中依次被聚光与光标巡览点亮，末段拉回全景总览。
 - **使用方法**：必填 stops（3–4 项：code, title, metric, detail）；可选 overviewLabel。
-- **使用规范**：stops 严格 3–4 项，title <= 12 字，detail <= 24 字。
+- **使用规范**：stops 严格 3–4 项，title <= 12 字，detail <= 20 字。
 - **禁忌**：严禁超过 4 项导致网格拥挤。
-- **机审 Props 规则**：`stops` 数量 3–4；`stops[].title` ≤ 14 字；`stops[].detail` ≤ 28 字
+- **机审 Props 规则**：`stops` 数量 3–4；`stops[].title` ≤ 14 字；`stops[].detail` ≤ 22 字
 - **备选组件**：`ShowcaseWallShot`、`TabletopDossierShot`
 
 #### 46. `TabletopDossierShot`（档案桌俯仰揭示 · Tabletop Dossier）
@@ -543,9 +544,9 @@
 - **合并吸收来源**：`OverheadTabletopDrop`、`TiltReveal`
 - **适用范围**：整份核心档案板从俯卧视角平稳抬正（tilt）或俯视桌面三卡横掠扎落（drop）。
 - **使用方法**：必填 dossierTag、headline、metrics（2–3 项：label, value）、summary；可选 variant（"tilt"|"drop"）、settleFrame。
-- **使用规范**：metrics 严格 2–3 项，summary <= 36 字；3D 采样帧须在 settleFrame + 10 之后，避开侧立死点。
+- **使用规范**：metrics 严格 2–3 项，summary <= 22 字；3D 采样帧须在 settleFrame + 10 之后，避开侧立死点。
 - **禁忌**：严禁在 3D 容器外加 filter 或半透明 opacity。
-- **机审 Props 规则**：`metrics` 数量 2–3；`headline` ≤ 18 字；`summary` ≤ 40 字
+- **机审 Props 规则**：`metrics` 数量 2–3；`headline` ≤ 18 字；`summary` ≤ 22 字
 - **备选组件**：`SpatialTourShot`、`PullBackRevealShot`
 
 #### 47. `PullBackRevealShot`（拉远全局与孤立聚焦 · Pull Back Reveal）
@@ -555,7 +556,7 @@
 - **使用方法**：必填 focusMetric、focusLabel、contextItems（3–4 项：label, value）；可选 variant（"reveal"|"isolate"）、revealFrame、verdict。
 - **使用规范**：contextItems 严格 3–4 项，focusMetric <= 12 字符。
 - **禁忌**：严禁超过 4 个背景项导致底栏挤压。
-- **机审 Props 规则**：`contextItems` 数量 3–4；`focusLabel` ≤ 18 字；`verdict` ≤ 30 字
+- **机审 Props 规则**：`contextItems` 数量 3–4；`focusLabel` ≤ 18 字；`verdict` ≤ 22 字
 - **备选组件**：`TallyNumberShot`、`TabletopDossierShot`
 
 ### 编辑部 · 节奏与冲击（6 项）
@@ -566,7 +567,7 @@
 - **使用方法**：必填 headline、subheadline；可选 signalKicker。
 - **使用规范**：headline <= 8 字，仅前 18 帧阻尼像散，之后完全静止定格。
 - **禁忌**：严禁持续无限抖动；严禁用于平淡过渡段。
-- **机审 Props 规则**：`headline` ≤ 12 字；`subheadline` ≤ 24 字
+- **机审 Props 规则**：`headline` ≤ 12 字；`subheadline` ≤ 22 字
 - **备选组件**：`HeroRevealShot`、`ImpactSlamShot`
 
 #### 49. `GlyphCutShot`（超大汉字字形开窗 · Glyph Cut）
@@ -575,7 +576,7 @@
 - **使用方法**：必填 glyph、caption；可选 kicker。
 - **使用规范**：glyph 严格 1–2 字，caption <= 22 字。
 - **禁忌**：严禁填入 3 字以上破坏开窗字形比例。
-- **机审 Props 规则**：`glyph` ≥ 1 字；`glyph` ≤ 2 字；`caption` ≤ 26 字
+- **机审 Props 规则**：`glyph` ≥ 1 字；`glyph` ≤ 2 字；`caption` ≤ 22 字
 - **备选组件**：`HeroRevealShot`、`MarkerStatementShot`
 
 #### 50. `FilmLeakShot`（胶片漏光情绪卡 · Film Leak）
@@ -594,7 +595,7 @@
 - **使用方法**：必填 hits（2–3 项：tag, headline, amount, slamFrame, tone?）；可选 counterPrefix（默认 "×"）、summary。
 - **使用规范**：hits 严格 2–3 条，headline <= 16 字，每次冲击后 6f 内阻尼归零。
 - **禁忌**：严禁超过 3 条砸入导致垂直溢出。
-- **机审 Props 规则**：`hits` 数量 2–3；`hits[].headline` ≤ 18 字；`summary` ≤ 30 字
+- **机审 Props 规则**：`hits` 数量 2–3；`hits[].headline` ≤ 18 字；`summary` ≤ 22 字
 - **备选组件**：`NotifyStackShot`、`GlitchTitleShot`
 
 #### 52. `FlashCropsShot`（三级闪切递进推近 · Flash Crops）
@@ -603,8 +604,8 @@
 - **适用范围**：对同一核心证据做三段硬切递进放大（全景 → 关键段 → 核心词），支持快门白闪（flash）或硬跳切（jump）。
 - **使用方法**：必填 stages（严格 3 阶段元组：badge, text）；可选 variant（"flash"|"jump"）、cutFrames（2 元组）、kicker。
 - **使用规范**：stages 严格 3 项，字数逐级收敛变短以放大冲击力。
-- **禁忌**：严禁单段塞入长段超过 24 字。
-- **机审 Props 规则**：`stages` 数量 3–3；`stages[].text` ≤ 26 字
+- **禁忌**：严禁单段塞入长段超过 22 字。
+- **机审 Props 规则**：`stages` 数量 3–3；`stages[].text` ≤ 22 字
 - **备选组件**：`GlitchTitleShot`、`GlyphCutShot`
 
 #### 53. `SplitPanelsShot`（多格并行分镜墙 · Split Panels）
@@ -625,16 +626,16 @@
 - **使用方法**：必填 headline；可选 badge、highlightWord、subheadline、serifNote。
 - **使用规范**：headline <= 12 字，subheadline <= 22 字，读屏总时长 >= 3.5s。
 - **禁忌**：严禁把长段落塞进 headline；严禁在开场 S01 替代实拍钩子。
-- **机审 Props 规则**：`headline` ≤ 14 字；`subheadline` ≤ 26 字；`highlightWord` 须为 `headline` 精确子串
+- **机审 Props 规则**：`headline` ≤ 14 字；`subheadline` ≤ 22 字；`highlightWord` 须为 `headline` 精确子串
 - **备选组件**：`MarkerStatementShot`、`TitleDemoteShot`
 
 #### 55. `RulerChapterShot`（时间标尺章节导航 · Ruler Chapter）
 - **工作台 ID / 分类口径**：`arch-ruler-chapter` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `5–10s` ｜ 推荐抽帧 `f84`
 - **适用范围**：顶部「事件 · SHIJIAN TIMELINE」时间标尺定位当前章节进度 + 下方本章导语卡。
 - **使用方法**：必填 chapters（3–4 章）、activeIndex、summary。
-- **使用规范**：章节数 3–4 个，每章 <= 8 字，summary <= 36 字。
+- **使用规范**：章节数 3–4 个，每章 <= 8 字，summary <= 22 字。
 - **禁忌**：严禁超过 5 章压扁标尺；严禁出现原作者标尺名。
-- **机审 Props 规则**：`chapters` 数量 3–5；`chapters[]` ≤ 10 字；`activeIndex` 须在 `chapters` 索引范围内；`summary` ≤ 40 字
+- **机审 Props 规则**：`chapters` 数量 3–5；`chapters[]` ≤ 10 字；`activeIndex` 须在 `chapters` 索引范围内；`summary` ≤ 22 字
 - **备选组件**：`HeroRevealShot`、`TimelineTravelShot`
 
 #### 56. `TitleDemoteShot`（标题降格长出正文 · Title Demote）
@@ -642,18 +643,18 @@
 - **合并吸收来源**：`TitleDemoteToLabel`
 - **适用范围**：章节大标题居中亮相一拍后平滑收缩为左上角节标签，紧接着在下方长出本章核心要点卡。
 - **使用方法**：必填 chapterTag、bigTitle、bodyHeading、bodyPoints（2–3 条）；可选 demoteFrame。
-- **使用规范**：bigTitle <= 12 字，bodyPoints 2–3 条每条 <= 24 字。
+- **使用规范**：bigTitle <= 12 字，bodyPoints 2–3 条每条 <= 20 字。
 - **禁忌**：严禁降格后把标题缩放到 26px 以下触发小字门禁。
-- **机审 Props 规则**：`bigTitle` ≤ 14 字；`bodyPoints` 数量 2–3；`bodyPoints[]` ≤ 28 字
+- **机审 Props 规则**：`bigTitle` ≤ 14 字；`bodyPoints` 数量 2–3；`bodyPoints[]` ≤ 22 字
 - **备选组件**：`HeroRevealShot`、`EditorialListShot`
 
 #### 57. `EditorialListShot`（编辑部步骤白卡列 · Editorial List）
 - **工作台 ID / 分类口径**：`arch-editorial-list` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–14s` ｜ 推荐抽帧 `f96`
 - **适用范围**：清晰有序的 3 步法、三要点拆解；当前讲到的白卡亮起明黄边框，已讲完的自动打绿勾。
 - **使用方法**：必填 items（title, detail, revealFrame）；可选 listTag。
-- **使用规范**：条目数严格 3–4 条，title <= 16 字，detail <= 24 字；revealFrame 按口播节奏逐条递增。
+- **使用规范**：条目数严格 3–4 条，title <= 16 字，detail <= 20 字；revealFrame 按口播节奏逐条递增。
 - **禁忌**：严禁超过 4 条；严禁 detail 写两三行长段触发单行截断。
-- **机审 Props 规则**：`items` 数量 2–4；`items[].title` ≤ 18 字；`items[].detail` ≤ 28 字
+- **机审 Props 规则**：`items` 数量 2–4；`items[].title` ≤ 18 字；`items[].detail` ≤ 22 字
 - **备选组件**：`DepthLayersShot`、`ChecklistPaperShot`
 
 #### 58. `MarkerStatementShot`（手绘马克笔金句 · Marker Statement）
@@ -669,9 +670,9 @@
 - **工作台 ID / 分类口径**：`arch-logo-equation` ｜ 计入 8:2 编辑部母版 ｜ 建议时长 `6–12s` ｜ 推荐抽帧 `f96`
 - **适用范围**：用 [要素 A] + [要素 B] = [终局结果] 收敛整段论证或全片终局判断。
 - **使用方法**：必填 leftTerms（2 元组）、resultTerm；可选 takeaway。
-- **使用规范**：每个 label <= 6 字，sublabel <= 10 字，takeaway <= 24 字；resultTerm.revealFrame <= duration - 105。
+- **使用规范**：每个 label <= 6 字，sublabel <= 10 字，takeaway <= 20 字；resultTerm.revealFrame <= duration - 105。
 - **禁忌**：严禁在卡片里塞入大段解释文本；严禁 takeaway 与 resultTerm 逻辑矛盾。
-- **机审 Props 规则**：`leftTerms` 数量 2–2；`leftTerms[].label` ≤ 8 字；`resultTerm.label` ≤ 8 字；`takeaway` ≤ 28 字
+- **机审 Props 规则**：`leftTerms` 数量 2–2；`leftTerms[].label` ≤ 8 字；`resultTerm.label` ≤ 8 字；`takeaway` ≤ 22 字
 - **备选组件**：`MarkerStatementShot`、`FlowNodesShot`
 
 #### 60. `ShuffleCardsShot`（格局重排洗牌卡 · Shuffle Cards）
@@ -680,7 +681,7 @@
 - **使用方法**：必填 oldCards、winner（badge, title, subtitle）；可选 revealWinnerFrame。
 - **使用规范**：oldCards 严格 3–4 张（每张 <= 6 字）；winner.title <= 12 字，subtitle <= 20 字。
 - **禁忌**：严禁 oldCards 超过 4 张；严禁 revealWinnerFrame 晚于 duration - 105。
-- **机审 Props 规则**：`oldCards` 数量 2–4；`oldCards[]` ≤ 8 字；`winner.title` ≤ 14 字；`winner.subtitle` ≤ 24 字
+- **机审 Props 规则**：`oldCards` 数量 2–4；`oldCards[]` ≤ 8 字；`winner.title` ≤ 14 字；`winner.subtitle` ≤ 22 字
 - **备选组件**：`CognitionFlipShot`、`VersusSlamShot`
 
 #### 61. `BoardingPassShot`（登机牌迁移卡 · Boarding Pass）
@@ -689,7 +690,7 @@
 - **使用方法**：必填 fromLabel、toLabel、passTitle、passSubtitle、flightCode、gate。
 - **使用规范**：两端标签 <= 8 字，passTitle <= 14 字。
 - **禁忌**：严禁往票面塞复杂图表。
-- **机审 Props 规则**：`fromLabel` ≤ 10 字；`toLabel` ≤ 10 字；`passTitle` ≤ 16 字
+- **机审 Props 规则**：`fromLabel` ≤ 10 字；`toLabel` ≤ 10 字；`passTitle` ≤ 16 字；`passSubtitle` ≤ 22 字
 - **备选组件**：`RouteMapShot`、`ShuffleCardsShot`
 
 #### 62. `LuggageTagShot`（挂绳吊牌三联卡 · Luggage Tag）
@@ -698,7 +699,7 @@
 - **使用方法**：必填 tags（3 枚元组：code, title, detail, revealFrame）。
 - **使用规范**：title <= 8 字，detail <= 20 字，18 帧内阻尼摆动归零定格。
 - **禁忌**：严禁入场后持续无限晃动。
-- **机审 Props 规则**：`tags` 数量 3–3；`tags[].title` ≤ 10 字；`tags[].detail` ≤ 24 字
+- **机审 Props 规则**：`tags` 数量 3–3；`tags[].title` ≤ 10 字；`tags[].detail` ≤ 22 字
 - **备选组件**：`EditorialListShot`、`ChipsBurstShot`
 
 #### 63. `DynamicIslandShot`（灵动岛品牌名片条 · Dynamic Island）
@@ -724,9 +725,9 @@
 - **合并吸收来源**：`BottomPushStackWipe`
 - **适用范围**：上一章结论卡被下一章全幅编辑部白卡从底边物理推入顶出，完成硬核转折换章。
 - **使用方法**：必填 prevTag、prevTitle、nextTag、nextTitle、nextSubtitle；可选 pushFrame（默认 26）。
-- **使用规范**：prevTitle / nextTitle <= 14 字，nextSubtitle <= 26 字。
+- **使用规范**：prevTitle / nextTitle <= 14 字，nextSubtitle <= 22 字。
 - **禁忌**：严禁在单段内连续堆叠超过 2 次换章过场。
-- **机审 Props 规则**：`prevTitle` ≤ 16 字；`nextTitle` ≤ 16 字；`nextSubtitle` ≤ 30 字
+- **机审 Props 规则**：`prevTitle` ≤ 16 字；`nextTitle` ≤ 16 字；`nextSubtitle` ≤ 22 字
 - **备选组件**：`HeroRevealShot`、`IrisMatchBridgeShot`
 
 #### 66. `IrisMatchBridgeShot`（圆心光圈换章 · Iris Match Bridge）
@@ -734,9 +735,9 @@
 - **合并吸收来源**：`CircleMatchIris`
 - **适用范围**：由一个中心核心数字圆环平滑扩张成下一章的核心论点大卡，强化数据到结论的语义衔接。
 - **使用方法**：必填 ringMetric、chapterTag、headline、subheadline；可选 expandFrame（默认 24）。
-- **使用规范**：ringMetric <= 8 字符，headline <= 14 字，subheadline <= 26 字。
+- **使用规范**：ringMetric <= 8 字符，headline <= 14 字，subheadline <= 22 字。
 - **禁忌**：严禁在 ringMetric 中塞入长句。
-- **机审 Props 规则**：`ringMetric` ≤ 10 字；`headline` ≤ 16 字；`subheadline` ≤ 30 字
+- **机审 Props 规则**：`ringMetric` ≤ 10 字；`headline` ≤ 16 字；`subheadline` ≤ 22 字
 - **备选组件**：`PushStackBridgeShot`、`PortalBridgeShot`
 
 #### 67. `LineCarryBridgeShot`（线条接力换章 · Line Carry Bridge）
@@ -746,7 +747,7 @@
 - **使用方法**：必填 fromLabel、toLabel、headline、subheadline；可选 carryFrame（默认 20）。
 - **使用规范**：fromLabel / toLabel <= 10 字，headline <= 14 字。
 - **禁忌**：严禁两端标签过长挤占进度条长度。
-- **机审 Props 规则**：`fromLabel` ≤ 12 字；`toLabel` ≤ 12 字；`headline` ≤ 16 字
+- **机审 Props 规则**：`fromLabel` ≤ 12 字；`toLabel` ≤ 12 字；`headline` ≤ 16 字；`subheadline` ≤ 22 字
 - **备选组件**：`PushStackBridgeShot`、`RulerChapterShot`
 
 #### 68. `PortalBridgeShot`（开窗穿越换章 · Portal Bridge）
@@ -756,7 +757,7 @@
 - **使用方法**：必填 chapterTag、headline、subheadline；可选 variant（"card"|"glyph"）、portalGlyph（1–2 字）、openFrame。
 - **使用规范**：portalGlyph 严格 1–2 字，headline <= 14 字。
 - **禁忌**：严禁 portalGlyph 超过 2 字破坏比例。
-- **机审 Props 规则**：`portalGlyph` ≤ 2 字；`headline` ≤ 16 字；`subheadline` ≤ 30 字
+- **机审 Props 规则**：`portalGlyph` ≤ 2 字；`headline` ≤ 16 字；`subheadline` ≤ 22 字
 - **备选组件**：`GlyphCutShot`、`HeroRevealShot`
 
 ### 编辑部 · 转场（4 项）

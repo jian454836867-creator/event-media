@@ -46,9 +46,9 @@ const build = (m: WorkbenchManifest | null) => {
         trackKind: kind,
         durationInFrames: Math.max(2, first.duration),
         // 成片单元按成片自己的帧率编排（不是卡片库的 30fps）
-        sourceFps: m.fps,
-        width: m.width,
-        height: m.height,
+        sourceFps: Number.isFinite(m.fps) && m.fps > 0 ? m.fps : 30,
+        width: Number.isFinite(m.width) && m.width > 0 ? m.width : 1920,
+        height: Number.isFinite(m.height) && m.height > 0 ? m.height : 1080,
         component: first.component,
         themeKey: first.themeKey,
         schema: first.schema ?? [],

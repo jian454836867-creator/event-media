@@ -1,11 +1,5 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/logo-mark-reverse.svg">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/brand/logo-mark.svg">
-  <img alt="event-media logo" src="./assets/brand/logo-mark.svg" width="84" height="84">
-</picture>
-
 # event-media (v3)
 
 <p>
@@ -17,14 +11,13 @@
 [![Remotion](https://img.shields.io/badge/Remotion-4.0-2563eb)](template/package.json)
 [![Workbench](https://img.shields.io/badge/Workbench-5198-10b981)](workbench/README.md)
 
-<img src="./assets/readme/cover.webp" width="100%" alt="event-media motion shot previews">
-
 </div>
 
 ## Overview
 
 `event-media` is a private, end-to-end programmatic video production pipeline built on [Remotion](https://www.remotion.dev/), combining:
 
+- **ConflictLens Topic & Scene IR Engine** (`tools/conflict-lens/`): 3-tier 39-source concurrent harvesting, comment rebuttal extraction, bilingual anti-Frankenstein clustering, 4D orthogonal veto, live negative taste firewall, and `T1–T4` editorial archetype `Scene IR` handoff integrated into Workbench (`新建选题`).
 - **152+ Motion Shot Cards** (`demos/` & `references/shots/`): deterministic, code-driven UI/product motion recipes with strict TypeScript and smoke-render verification.
 - **Doubao TTS 3.0 Narration & Word-Level Captions** (`tools/doubao-tts/`, `tools/narration/`): pre-TTS pronunciation audit gate, streaming word alignment, 48kHz per-segment loudness & `<= -1.0 dBTP` true-peak gating, and automatic BGM sidechain ducking.
 - **Interactive Motion Workbench & 8-Platform Cover Studio** (`workbench/`, port `5198`): multi-track timeline editing, film library switching, per-topic final snapshots (`定稿.json` with automatic `subtitles.srt` sync), 8-platform Cover & Publish Pack Studio (hard title limits, WeChat `文章.md`, YouTube `subtitles.srt`), and serial batch export queue with automatic post-render QA (`tools/qa/`).
@@ -64,8 +57,9 @@ node workbench/scripts/open.mjs "项目输出/<TOPIC_ID>/工程" --deliver --tit
 - Agent workflow & shot rules: [SKILL.md](SKILL.md)
 - Production pipeline: [references/pipeline.md](references/pipeline.md)
 - Workbench guide: [workbench/GUIDE.md](workbench/GUIDE.md)
-- Template reference: [template/TEMPLATE.md](template/TEMPLATE.md)
+- Editorial archetypes index: [references/editorial-archetypes-index.md](references/editorial-archetypes-index.md)
 - Doubao TTS & Narration: [tools/doubao-tts/README.md](tools/doubao-tts/README.md) · [tools/narration/README.md](tools/narration/README.md)
+- ConflictLens Topic Selection & Scene IR: [tools/conflict-lens/README.md](tools/conflict-lens/README.md)
 - Academic Paper & Data Research: [tools/paper-research/README.md](tools/paper-research/README.md)
 - Narrative Architectures & Compliance: [references/narrative-architectures.md](references/narrative-architectures.md) · [references/compliance.md](references/compliance.md)
 

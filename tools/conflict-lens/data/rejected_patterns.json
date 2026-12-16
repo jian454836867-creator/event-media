@@ -1,0 +1,57 @@
+{
+  "updatedAt": "2026-12-14T03:31:48.416Z",
+  "globalLexicalBlacklist": [
+    "震惊全球",
+    "刚刚突发",
+    "彻底凉了",
+    "睡后收入",
+    "普通人逆袭唯一出路",
+    "揭秘明星塌房",
+    "玄学改运"
+  ],
+  "standingNegativeRules": [
+    "严禁放行纯资讯通稿（如某大厂发布某新品参数罗列），除非能切入其背后反常识的成本结构或物理瓶颈。",
+    "严禁放行无法转化为具体数据对比、空间流向、结构拆解或时间线推演的纯观点站队与道德批判题。",
+    "严禁放行已经被全网洗过无数遍的陈旧鸡汤商业故事（如柯达死于不做数码、诺基亚死于不够创新等表面归因）。"
+  ],
+  "rejectedHistory": [
+    {
+      "id": "rej_seed_01",
+      "rejectedAt": "2026-12-12T09:30:00.000Z",
+      "briefId": "brief_seed_old_01",
+      "rejectedTitle": "某头部车企最新发布会全系降价 2 万元引发行业震动",
+      "conflictSkeleton": "大多数人以为降价是因为销量不好，但其实是行业竞争加剧。",
+      "category": "common_sense_fluff",
+      "userOneLineReason": "太水，B 原因还是正确的废话，没有拆到供应链或单车毛利摊销的硬机制",
+      "extractedNegativeRule": "拒绝以『行业竞争加剧/内卷严重』作为底层机制解释的商业选题，机制层必须下沉到具体财务科目、物理约束或博弈规则。",
+      "blockedKeywords": [
+        "引发行业震动"
+      ],
+      "compactedIntoRule": false
+    },
+    {
+      "id": "rej_1797219030696",
+      "rejectedAt": "2026-12-14T03:30:30.695Z",
+      "briefId": "brief_hp-arxiv-econ-soc_54ebe015f8",
+      "rejectedTitle": "Smoke on the AI Waters: Benevolent Intentions, Unintended Consequences. A Perspective on AI Alignment through Representational Shifts",
+      "conflictSkeleton": "大多数人看到「围绕「AI对齐与价值归属」的常规表层归因」只停留在表面动态，但底层一手信源与数据表明其实是「AI alignment involves both making systems follow intended objectives and」在起作用。",
+      "category": "common_sense_fluff",
+      "userOneLineReason": "缺乏足够反常识机制深度或程序化视觉抓手",
+      "extractedNegativeRule": "禁止类似《Smoke on the AI Waters: Benevolent Intentions, Unintended Consequences. A Perspective on AI Alignment through Representational Shifts》的表层切口（归类：顺着大众直觉讲正确的废话，缺乏深层财务/物理/制度机制反转；审稿人批注：「缺乏足够反常识机制深度或程序化视觉抓手」）。",
+      "blockedKeywords": [],
+      "compactedIntoRule": false
+    },
+    {
+      "id": "rej_1797219108416",
+      "rejectedAt": "2026-12-14T03:31:48.416Z",
+      "briefId": "brief_hn_41002195",
+      "rejectedTitle": "当安全软件成为系统炸弹：CrowdStrike更新如何让全球Windows蓝屏",
+      "conflictSkeleton": "大多数人以为电脑蓝屏是因为病毒或系统漏洞，但底层数据/机制表明其实是安全软件在更新时获得了内核级权限，一个错误的驱动就能让全球数百万台设备同时崩溃。",
+      "category": "common_sense_fluff",
+      "userOneLineReason": "缺乏足够反常识机制深度或程序化视觉抓手",
+      "extractedNegativeRule": "禁止类似《当安全软件成为系统炸弹：CrowdStrike更新如何让全球Windows蓝屏》的表层切口（归类：顺着大众直觉讲正确的废话，缺乏深层财务/物理/制度机制反转；审稿人批注：「缺乏足够反常识机制深度或程序化视觉抓手」）。",
+      "blockedKeywords": [],
+      "compactedIntoRule": false
+    }
+  ]
+}

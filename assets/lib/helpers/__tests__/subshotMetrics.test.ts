@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  analyzeEvidenceFocusSpan,
   clampHighlightTiming,
   computeLoopSchedule,
   computeSourceCreditLayout,
@@ -161,5 +162,45 @@ describe('findKeyframeSegment', () => {
     for (let f = -5; f <= 210; f++) {
       expect(findKeyframeSegment(keys, f)).toEqual(linearRef(f));
     }
+  });
+});
+
+describe('analyzeEvidenceFocusSpan', () => {
+  it('detects stray disjoint focusBox that drags single-line highlights over 460px', () => {
+    const res = analyzeEvidenceFocusSpan(
+      { x: 100, y: 746, w: 697, h: 18 },
+      [
+        { x: 8, y: 374, w: 1078, h: 18 },
+        { x: 420, y: 374, w: 180, h: 18 },
+      ],
+      1440,
+    );
+    expect(res.hlSpanY).toBeLessThanOrEqual(460);
+    expect(res.unionSpanY).toBeGreaterThan(460);
+    expect(res.focusDragsOverLimit).toBe(true);
+    expect(res.includeFocusInFraming).toBe(false);
+  });
+
+  it('keeps focusBox when it encloses highlights or is aligned on the same paragraph', () => {
+    const enclosed = analyzeEvidenceFocusSpan(
+      { x: 430, y: 713, w: 550, h: 392 },
+      [
+        { x: 430, y: 713, w: 550, h: 20 },
+        { x: 430, y: 1061, w: 550, h: 20 },
+      ],
+      1440,
+    );
+    expect(enclosed.verticalGap).toBe(0);
+    expect(enclosed.focusDragsOverLimit).toBe(false);
+    expect(enclosed.includeFocusInFraming).toBe(true);
+
+    const aligned = analyzeEvidenceFocusSpan(
+      { x: 8, y: 374, w: 1078, h: 18 },
+      [{ x: 200, y: 374, w: 160, h: 18 }],
+      1440,
+    );
+    expect(aligned.unionSpanY).toBeLessThanOrEqual(460);
+    expect(aligned.focusDragsOverLimit).toBe(false);
+    expect(aligned.includeFocusInFraming).toBe(true);
   });
 });

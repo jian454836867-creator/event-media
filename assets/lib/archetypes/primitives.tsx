@@ -52,12 +52,13 @@ export const MarkerStroke: React.FC<MarkerStrokeProps> = ({
             position: 'absolute',
             left: 0,
             right: 0,
-            top: '6%',
-            bottom: '4%',
+            top: '5%',
+            bottom: '3%',
             background: color,
-            borderRadius: 4,
+            borderRadius: 6,
+            boxShadow: `0 4px 16px color-mix(in srgb, ${color} 32%, transparent)`,
             transformOrigin: 'left center',
-            transform: `skewX(-8deg) scaleX(${p.toFixed(4)})`,
+            transform: `skewX(-6deg) scaleX(${p.toFixed(4)})`,
             zIndex: -1,
           }}
         />
@@ -74,14 +75,14 @@ export const MarkerStroke: React.FC<MarkerStrokeProps> = ({
   }
 
   if (kind === 'circle') {
-    const dashLen = 640;
+    const dashLen = 680;
     const offset = dashLen * (1 - p);
     return (
       <span
         style={{
           position: 'relative',
           display: 'inline-block',
-          padding: '0 14px',
+          padding: '2px 16px',
           margin: '0 4px',
         }}
       >
@@ -92,18 +93,18 @@ export const MarkerStroke: React.FC<MarkerStrokeProps> = ({
           preserveAspectRatio="none"
           style={{
             position: 'absolute',
-            left: -14,
-            right: -14,
-            top: -16,
-            bottom: -16,
-            width: 'calc(100% + 28px)',
-            height: 'calc(100% + 32px)',
+            left: -16,
+            right: -16,
+            top: -18,
+            bottom: -18,
+            width: 'calc(100% + 32px)',
+            height: 'calc(100% + 36px)',
             pointerEvents: 'none',
             overflow: 'visible',
           }}
         >
           <path
-            d="M 38 22 C 95 6, 208 8, 242 42 C 262 66, 236 106, 152 112 C 62 118, 12 96, 16 56 C 20 26, 78 14, 158 18"
+            d="M 28 12 C 92 2, 212 3, 248 36 C 260 64, 242 110, 150 115 C 58 119, 8 98, 10 56 C 12 20, 74 4, 164 7"
             fill="none"
             stroke={color}
             strokeWidth="6"
@@ -238,8 +239,17 @@ export const InkStamp: React.FC<InkStampProps> = ({
       <circle
         cx="110"
         cy="110"
-        r="96"
+        r="102"
         fill="none"
+        stroke={color}
+        strokeWidth="1.6"
+        opacity="0.28"
+      />
+      <circle
+        cx="110"
+        cy="110"
+        r="95"
+        fill={`color-mix(in srgb, ${color} 6%, transparent)`}
         stroke={color}
         strokeWidth="6"
         strokeDasharray="112 7 84 6 146 8 92 6 130 7"

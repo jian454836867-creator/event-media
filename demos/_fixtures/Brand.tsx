@@ -1,14 +1,10 @@
-// video-shotcraft 品牌件——demo 里出现 logo / 品牌名 / 宣传语时统一用这里：
-// 标志 <ShotcraftMark>（「镜刻 / Frame Chisel」：开口取景框 + 琥珀斜切，与 assets/brand/logo-mark.svg 同一组路径）、
-// 字标 <ShotcraftWordmark>、品牌色 BRAND、宣传文案库 PITCH。规范见 assets/brand/BRAND.md：
-// 字标全小写（不做全大写科技字标）；标志不旋转斜切、不加发光/渐变/描边/投影，琥珀是唯一强调色。
-// 纯 props 函数，只依赖 react；copy demo 时连同本文件一并带上并改 import 路径。
+// 历史兼容品牌件（仅供旧 demo 兼容）
 import React from 'react';
 
 export const BRAND = {
-  name: 'video-shotcraft', // 正式名：全小写 + 连字符
-  short: 'Shotcraft', // 句中简称 / 空间受限时
-  repo: 'github.com/Vincentwei1021/video-shotcraft',
+  name: 'event-media',
+  short: 'EventMedia',
+  repo: 'github.com/jian454836867-creator/event-media',
   amber: '#D3923C', // 标志里的斜切色 = 品牌强调色
   ink: '#171714', // 亮底上的取景框色
   paper: '#F5F3EE', // 暗底上的取景框色（反白版）/ 浅色背景

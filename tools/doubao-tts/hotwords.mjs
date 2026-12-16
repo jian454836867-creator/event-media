@@ -10,6 +10,11 @@ import {
   verifyAndStampEpisodePronunciation,
 } from './pronunciation-guard.mjs';
 import { freezeV0Snapshot } from '../shared/provenance-kernel.mjs';
+import {
+  validateClaimInvariants,
+  validateLockedEvidenceConsumption,
+  validateVernacularLedger,
+} from '../shared/investigation-rules.mjs';
 
 function scan(episodeDir) {
   const script = readJsonSafe(path.join(episodeDir, 'script.json'), null);
@@ -116,11 +121,60 @@ function verify(episodeDir) {
 
 try {
   const [command, target, scriptPath, pronPath] = process.argv.slice(2);
-  if (!target || !['scan', 'verify-pronunciation', 'check', 'snapshot', 'spoken-hash', 'schema-check'].includes(command)) {
-    throw new Error('用法: node hotwords.mjs scan|verify-pronunciation|check|spoken-hash|schema-check <分期目录|script.json>');
+  if (!target || !['scan', 'verify-pronunciation', 'check', 'snapshot', 'spoken-hash', 'schema-check', 'ledger-check'].includes(command)) {
+    throw new Error('用法: node hotwords.mjs scan|verify-pronunciation|check|spoken-hash|schema-check|ledger-check <分期目录|script.json>');
   }
   let result;
-  if (command === 'spoken-hash') {
+  if (command === 'ledger-check') {
+    const resolvedDir = existsSync(path.resolve(target)) && statSync(path.resolve(target)).isDirectory()
+      ? path.resolve(target)
+      : path.dirname(path.resolve(target));
+    const script = readJsonSafe(path.join(resolvedDir, 'script.json'), null);
+    const ledger = readJsonSafe(path.join(resolvedDir, 'vernacular-ledger.json'), null);
+    const dossier = readJsonSafe(path.join(resolvedDir, 'research-dossier.json'), null);
+    const lockedSnapshot = readJsonSafe(path.join(resolvedDir, 'locked-evidence.json'), null);
+    const topicDirName = resolveTopicDirName(resolvedDir);
+    const schemaVersion = script ? resolveScriptSchema(script, topicDirName) : 2;
+    if (!ledger) {
+      if (schemaVersion >= 2) {
+        result = {
+          ok: false,
+          missing: true,
+          blockers: ['v2 剧本必须提供阶段 0.5 口语转译台账 文案/vernacular-ledger.json'],
+          warnings: [],
+        };
+      } else {
+        result = {
+          ok: true,
+          skipped: true,
+          legacy: true,
+          blockers: [],
+          warnings: ['[legacy_schema_v1] 存量 v1 选题缺少 文案/vernacular-ledger.json，跳过硬阻断'],
+        };
+      }
+    } else {
+      const vRes = validateVernacularLedger(ledger, dossier, script);
+      const invRes = validateClaimInvariants(ledger, script);
+      const lockConsRes = validateLockedEvidenceConsumption({
+        lockedSnapshot,
+        dossier,
+        ledger,
+        scriptData: script,
+      });
+      const blockers = [...vRes.blockers, ...invRes.blockers, ...lockConsRes.blockers];
+      const warnings = [...vRes.warnings, ...invRes.warnings, ...lockConsRes.warnings];
+      if (schemaVersion >= 2) {
+        result = { ok: blockers.length === 0, blockers, warnings };
+      } else {
+        result = {
+          ok: true,
+          legacy: true,
+          blockers: [],
+          warnings: [...blockers.map((b) => `[v1降级] ${b}`), ...warnings],
+        };
+      }
+    }
+  } else if (command === 'spoken-hash') {
     const resolvedTarget = path.resolve(target);
     const resolvedScript = existsSync(resolvedTarget) && statSync(resolvedTarget).isDirectory()
       ? path.join(resolvedTarget, 'script.json')

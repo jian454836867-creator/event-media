@@ -43,7 +43,7 @@ test('静态门禁 F1：scanRogueLibCopies 阻断单集根目录野生底座副�
   }
 });
 
-test('静态门禁 F2：scanRawAbsoluteLayoutStacking 阻断裸 position:absolute 坐标堆叠，放行 ShotFrame 或显式豁免', () => {
+test('静态门禁 F2：scanRawAbsoluteLayoutStacking 阻断裸 position:absolute 堆叠与自授豁免属性，放行合规 ShotFrame', () => {
   const rawAbsCode = `
     export const ShotBad = () => (
       <div>
@@ -59,20 +59,36 @@ test('静态门禁 F2：scanRawAbsoluteLayoutStacking 阻断裸 position:absolut
   assert.equal(hits1.length, 1);
   assert.ok(blockers1[0].includes('HF_STATIC_RAW_ABSOLUTE_LAYOUT'));
 
-  const approvedCode = `
+  const selfExemptCode = `
     export const ShotCustom = () => (
-      <div data-hf-custom-canvas="approved">
+      <div className="rogue" data-hf-custom-canvas="approved">
         <div style={{ position: 'absolute', top: 220, left: 140 }}>A</div>
         <div style={{ position: 'absolute', top: 480, left: 140 }}>B</div>
       </div>
     );
   `;
   const blockers2 = [];
-  const hits2 = scanRawAbsoluteLayoutStacking(approvedCode, '工程/src/shots/ShotCustom.tsx', blockers2, {
+  const hits2 = scanRawAbsoluteLayoutStacking(selfExemptCode, '工程/src/shots/ShotCustom.tsx', blockers2, {
     shotRole: 'mechanism_canvas',
   });
-  assert.equal(hits2.length, 0);
-  assert.equal(blockers2.length, 0);
+  assert.ok(hits2.length >= 1);
+  assert.ok(blockers2.some((b) => b.includes('CONTRACT_SELF_EXEMPT_BANNED')));
+
+  const managedCode = `
+    import { ShotFrame } from '../lib/ShotFrame';
+    export const ShotClean = () => (
+      <ShotFrame shotId="S04-A">
+        <div>Card A</div>
+        <div>Card B</div>
+      </ShotFrame>
+    );
+  `;
+  const blockers3 = [];
+  const hits3 = scanRawAbsoluteLayoutStacking(managedCode, '工程/src/shots/ShotClean.tsx', blockers3, {
+    shotRole: 'mechanism_canvas',
+  });
+  assert.equal(hits3.length, 0);
+  assert.equal(blockers3.length, 0);
 });
 
 test('静态门禁 F3：checkHfLayoutReport 阻断源码指纹过期与未清零阻断项', () => {

@@ -400,6 +400,9 @@ test("manifestKey changes when sub-shot shotRole, parentId, or actId changes", (
   assert.notEqual(manifestKey(make({ parentId: "S01", shotRole: "bridge_data", actId: "A1" })), baseKey);
   assert.notEqual(manifestKey(make({ parentId: "S02", shotRole: "evidence_video", actId: "A1" })), baseKey);
   assert.notEqual(manifestKey(make({ parentId: "S01", shotRole: "evidence_video", actId: "A2" })), baseKey);
+  const revA = manifestKey({ ...make({}), revision: "018ev-t3-v1", voiceover: [{ from: 0, duration: 90, src: "narration/S01-old.wav", volume: 1, label: "S01" }] });
+  const revB = manifestKey({ ...make({}), revision: "018ev-t3-v1", voiceover: [{ from: 0, duration: 90, src: "narration/S01-new.wav", volume: 1, label: "S01" }] });
+  assert.notEqual(revA, revB);
 });
 
 test("same-component sub-shots keep groupUnits dedup while preserving independent ClipData.sourceDuration", () => {

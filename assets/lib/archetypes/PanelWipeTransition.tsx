@@ -22,9 +22,8 @@ const CLAMP_LINEAR = {
 } as const;
 
 /**
- * 编辑部转场遮罩：对开门撞合 / 百叶窗擦除（PanelWipeTransition）
- * - barn：两扇深色面板配内缘高亮细线于 cutFrame 严丝合缝撞合，定格 2f 后顺滑分开
- * - blinds：多条水平编辑部百叶顺序扫合在 cutFrame 满屏遮盖，随后顺序扫开
+ * 编辑部转场遮罩：对开门撞合 / 百叶窗擦除（PanelWipeTransition · Optical Bento 3.0）
+ * 多层阳极黑钛光学快门叶片 + 锐利发光激光撞合接缝线，在 cutFrame 处 100% 严密遮挡硬切接缝
  */
 export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) => {
   const { duration, cutFrame, theme, variant = 'barn', slats = 10 } = props;
@@ -82,10 +81,7 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
               return null;
             }
 
-            const bg =
-              idx % 2 === 0
-                ? tokens.darkPanelBg
-                : `color-mix(in srgb, ${tokens.darkPanelBg} 88%, ${tokens.darkPanelAltBg})`;
+            const inMotion = cover < 0.99;
 
             return (
               <div
@@ -95,11 +91,16 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
                   left: 0,
                   right: 0,
                   top: `${(idx * slatHeightPct).toFixed(4)}%`,
-                  height: `${(slatHeightPct + 0.35).toFixed(4)}%`,
+                  height: `${(slatHeightPct + 0.45).toFixed(4)}%`,
                   transform: `scaleY(${cover.toFixed(4)})`,
                   transformOrigin: isClosing ? 'top center' : 'bottom center',
-                  background: bg,
-                  borderBottom: cover < 0.99 ? `2px solid ${tokens.accent}` : `1px solid ${tokens.darkPanelBorder}`,
+                  backgroundColor: idx % 2 === 0 ? tokens.darkPanelBg : tokens.darkPanelAltBg,
+                  backgroundImage: tokens.vaultGradient,
+                  borderTop: `1px solid ${tokens.vaultBorder}`,
+                  borderBottom: inMotion
+                    ? `2.5px solid ${tokens.accent}`
+                    : `1px solid ${tokens.darkPanelBorder}`,
+                  boxShadow: inMotion ? `0 0 18px ${tokens.accentGlow}` : undefined,
                   boxSizing: 'border-box',
                 }}
               />
@@ -110,7 +111,7 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
     );
   }
 
-  // 'barn' 变体：对开门撞合（cutFrame 闭合 100%，保持 2f 后顺滑滑开）
+  // 'barn' 变体：双扇阳极黑钛快门叶片 + 锐利激光撞合中缝
   const holdEnd = Math.min(resolvedCut + 2, lastFrame - 1);
   let closedRatio: number;
   if (frame <= resolvedCut) {
@@ -127,7 +128,7 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
       : interpolate(frame, [Math.max(holdEnd, lastFrame - 1), lastFrame], [1, 0], CLAMP_LINEAR);
 
   const offsetPct = (1 - closedRatio) * 102;
-  const seamGlow = closedRatio >= 0.96 ? 1 : 0.72;
+  const isSealed = closedRatio >= 0.96;
 
   return (
     <TransitionStage {...props} component="PanelWipeTransition" contractProps={props}>
@@ -140,21 +141,33 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
           overflow: 'hidden',
         }}
       >
-        {/* 左门板 */}
+        {/* 左扇阳极黑钛光学快门叶片 */}
         <div
           style={{
             position: 'absolute',
             top: 0,
             bottom: 0,
             left: 0,
-            width: '50.2%',
+            width: '50.3%',
             transform: `translate3d(${(-offsetPct).toFixed(3)}%, 0, 0)`,
-            background: `linear-gradient(90deg, ${tokens.darkPanelBg} 0%, color-mix(in srgb, ${tokens.darkPanelBg} 82%, ${tokens.darkPanelAltBg}) 100%)`,
-            boxShadow: `12px 0 42px ${tokens.scrimStrong}`,
+            backgroundColor: tokens.darkPanelBg,
+            backgroundImage: tokens.vaultGradient,
+            boxShadow: `14px 0 48px ${tokens.scrimStrong}`,
             boxSizing: 'border-box',
           }}
         >
-          {/* 左门内侧高光细线 */}
+          {/* 内嵌倒角金属边框 */}
+          <div
+            style={{
+              position: 'absolute',
+              inset: 28,
+              borderRadius: 16,
+              border: `1px solid ${tokens.vaultBorder}`,
+              background: `radial-gradient(80% 60% at 100% 50%, ${tokens.accentSoft} 0%, transparent 70%)`,
+            }}
+          />
+
+          {/* 左叶内缘发光激光刃 */}
           <div
             style={{
               position: 'absolute',
@@ -163,26 +176,38 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
               right: 0,
               width: 4,
               background: tokens.accent,
-              opacity: seamGlow,
+              boxShadow: `0 0 24px ${tokens.accentGlow}`,
             }}
           />
         </div>
 
-        {/* 右门板 */}
+        {/* 右扇阳极黑钛光学快门叶片 */}
         <div
           style={{
             position: 'absolute',
             top: 0,
             bottom: 0,
             right: 0,
-            width: '50.2%',
+            width: '50.3%',
             transform: `translate3d(${offsetPct.toFixed(3)}%, 0, 0)`,
-            background: `linear-gradient(270deg, ${tokens.darkPanelBg} 0%, color-mix(in srgb, ${tokens.darkPanelBg} 82%, ${tokens.darkPanelAltBg}) 100%)`,
-            boxShadow: `-12px 0 42px ${tokens.scrimStrong}`,
+            backgroundColor: tokens.darkPanelBg,
+            backgroundImage: tokens.vaultGradient,
+            boxShadow: `-14px 0 48px ${tokens.scrimStrong}`,
             boxSizing: 'border-box',
           }}
         >
-          {/* 右门内侧高光细线 */}
+          {/* 内嵌倒角金属边框 */}
+          <div
+            style={{
+              position: 'absolute',
+              inset: 28,
+              borderRadius: 16,
+              border: `1px solid ${tokens.vaultBorder}`,
+              background: `radial-gradient(80% 60% at 0% 50%, ${tokens.accentSoft} 0%, transparent 70%)`,
+            }}
+          />
+
+          {/* 右叶内缘发光激光刃 */}
           <div
             style={{
               position: 'absolute',
@@ -191,10 +216,26 @@ export const PanelWipeTransition: React.FC<PanelWipeTransitionProps> = (props) =
               left: 0,
               width: 4,
               background: tokens.accent,
-              opacity: seamGlow,
+              boxShadow: `0 0 24px ${tokens.accentGlow}`,
             }}
           />
         </div>
+
+        {/* 峰值撞合激光密封脉冲中线 */}
+        {isSealed && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: '50%',
+              width: 3,
+              transform: 'translateX(-50%)',
+              background: tokens.maskWhite,
+              boxShadow: `0 0 28px ${tokens.accentGlow}`,
+            }}
+          />
+        )}
       </div>
     </TransitionStage>
   );

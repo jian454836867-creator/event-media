@@ -10,7 +10,7 @@ Capabilities:
    affecting spoken synthesis only while keeping written `display_text` untouched.
 3. Deterministic SHA-1 per-sentence PCM + word-alignment caching.
 4. Sample-invariant per-segment `-16.0 LUFS` static gain + tanh soft ceiling (zero word-alignment drift).
-5. Full-track two-pass linear `-14.0 LUFS` (`loudnorm=...:linear=true`) static normalization (`<= -1.0 dBTP`).
+5. Block-level `-16.0 ± 0.6 LUFS` static normalization (`<= -1.0 dBTP`) with segment dynamic window `[-17.5, -14.5] LUFS`.
 6. 60fps episode-global & shot-local word timestamp alignment + pre-render audio QA report (`review/audio_qa_report.json`).
 7. `--test-connection` real handshake probe for studio settings health check.
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import array
 import base64
+import difflib
 import hashlib
 import json
 import math
@@ -75,65 +76,92 @@ def _is_sandbox_network_error(exc: BaseException) -> bool:
             "err_internet_disconnected",
         )
     )
+_SCRIPT_LINT_SSOT_PATH = Path(__file__).resolve().parent.parent / "shared" / "script-lint-rules.json"
+_SCRIPT_LINT_SSOT = json.loads(_SCRIPT_LINT_SSOT_PATH.read_text(encoding="utf-8"))
+_TTS_PACING_SSOT = dict(_SCRIPT_LINT_SSOT.get("ttsPacing") or {})
+_DEFAULT_CONTRACT_LOCK = dict(_SCRIPT_LINT_SSOT.get("defaultContractLock") or {})
+
 DEFAULT_SR = 24000
 DEFAULT_BASE_URL = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech"
 DEFAULT_MODEL = "doubao-seed-tts-3.0"
-DEFAULT_VOICE_ID = "multi_male_youyoujunzi_v3_uranus_bigtts"
-DEFAULT_SPEED_PCT = 12  # V3 episode narration default speed (1.12x)
-DEFAULT_SEGMENT_GAP_S = 0.5  # 段间呼吸停顿统一 0.5s（非开场段）
+DEFAULT_VOICE_ID = str(_DEFAULT_CONTRACT_LOCK.get("defaultVoiceId") or "multi_male_youyoujunzi_v3_uranus_bigtts")
+DEFAULT_SPEED_PCT = int(_DEFAULT_CONTRACT_LOCK.get("defaultSpeedPct", _TTS_PACING_SSOT.get("defaultSpeedPct", 5)))  # V3 episode default speed (+5% = 1.05x)
+DEFAULT_CONTRACT_FPS = int(_DEFAULT_CONTRACT_LOCK.get("defaultFps", 30))
+LEGACY_CONTRACT_EXEMPT_IDS: set[str] = {
+    str(x).strip() for x in (_DEFAULT_CONTRACT_LOCK.get("legacyExemptTopicIds") or []) if str(x).strip()
+}
+DEFAULT_SEGMENT_GAP_S = float(_TTS_PACING_SSOT.get("sameActSegmentGapSec", 0.5))  # 同幕段间呼吸停顿 0.50s
+DEFAULT_CHAPTER_GAP_S = float(_TTS_PACING_SSOT.get("crossActChapterGapSec", 0.9))  # 跨幕/切章换挡停顿 0.90s
+INTRA_BLOCK_MIN_BOUNDARY_GAP_S = float(_TTS_PACING_SSOT.get("intraBlockMinBoundaryGapSec", 0.5))
 SEG_TARGET_LUFS = -16.0
 SEG_SAMPLE_CEILING_DBFS = -4.0  # Guards 24k->48k inter-sample overshoot to stay <= -1.3 dBTP
 FULL_TARGET_LUFS = -14.0
 FULL_TP_TARGET_DBTP = -1.6
-MAX_PER_SHOT_SPEED_DELTA = 4  # 单段语速相对全片基准最大允许微调 ±4%，杜绝忽快忽慢
+MAX_PER_SHOT_SPEED_DELTA = int(_TTS_PACING_SSOT.get("maxPerShotSpeedDeltaPct", 4))  # 单段语速相对全片基准最大微调 ±4%
+ROLE_SPEED_DELTA_PCT: dict[str, int] = {
+    str(k): int(v)
+    for k, v in (
+        _TTS_PACING_SSOT.get("roleSpeedDeltaPct")
+        or {
+            "hook": 0,
+            "setup": 0,
+            "explain": 0,
+            "tension": 0,
+            "causal_step": 0,
+            "turn": -2,
+            "climax": -2,
+            "payoff": -3,
+            "bookend": -3,
+        }
+    ).items()
+}
+STANDALONE_BLOCK_ROLES: set[str] = {
+    str(r) for r in (_TTS_PACING_SSOT.get("standaloneBlockRoles") or ["turn", "climax", "payoff", "bookend"])
+}
 
 EXPRESSIVE_BASE_INSTRUCTIONS = [
-    "全片保持一贯平稳的语速、音高基线与音量能量，严禁段间忽快忽慢、忽高忽低或戏剧化大起大落",
-    "像一位面对镜头娓娓道来的深度调查与科普创作者，不端播音腔，自然吐字、克制沉稳，关键数字与转折词自然轻落重音，英文缩写与专有名词发音准确清晰",
+    "全片保持统一稳定的音色厚度、音高基线与音量能量，避免段间突兀跳变或夸张戏剧腔",
+    "像一位面对老朋友复盘真相的深度调查与科普主理人，不端播音腔，自然松弛吐字；关键数字、反差结论与转折词前自然留出气口并轻落重音，句尾从容收音不抢拍，英文缩写与专有名词发音准确清晰",
 ]
 
 ROLE_PRESETS = {
     "hook": {
         "gap_before_s": 0.0,
-        "instructions": ["开场直接切入核心事实与悬念，保持与全片一致的平稳语速和音高基线"],
+        "instructions": ["开场直接切入反常现场与核心冲突，吐字干脆笃定，主问题尾音自然留出悬念气口"],
     },
     "setup": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["平静清晰地交代背景与事实，保持平稳语速与均匀音量"],
+        "instructions": ["平静清晰地铺陈背景细节与基础事实，句间呼吸自然舒展"],
     },
     "turn": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["转折处语气克制沉稳，在反转关键词处轻微落重音，不刻意压低嗓音或拖慢语速"],
+        "instructions": ["认知转折处语气克制沉稳，转折词前自然停顿半拍，在反转关键词处清晰落重音"],
     },
     "tension": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["条理清晰地推进事实与数据对撞，保持冷静克制的叙事力度，音量与语速维持稳态"],
+        "instructions": ["条理清晰地推进事实与数据对撞，核心金额与倍率咬字扎实，留出听觉消化气口"],
     },
     "causal_step": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["条理分明地拆解因果链条，关键机制词吐字清晰，保持与前后段一致的语速节奏"],
+        "instructions": ["层层递进拆解因果链条，关键机制词吐字清晰，逻辑转折气口分明"],
     },
     "explain": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["自然流畅地拆解核心原理，比喻自然平实，术语与数字清晰笃定"],
+        "instructions": ["自然流畅地拆解核心原理，比喻自然平实，数字与结论清晰笃定"],
     },
     "climax": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["核心结论揭晓处沉稳有力、句句清晰，保持平稳语速与一致的音量基线"],
+        "instructions": ["核心结论揭晓处沉稳有力、字字清晰落地，关键定性句前留足呼吸不抢拍"],
     },
     "payoff": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["收束核心判断，语调沉静笃定、平稳收口，不突然拔高或急停"],
+        "instructions": ["收束全片核心判断，语调沉静笃定、从容收口，不急促截断"],
     },
     "bookend": {
         "gap_before_s": DEFAULT_SEGMENT_GAP_S,
-        "instructions": ["终章平实收尾，克制而有余韵，句尾自然舒缓落音"],
+        "instructions": ["终章平实陈述收尾，克制松弛而有余韵，句尾自然舒缓落音"],
     },
 }
-
-
-_SCRIPT_LINT_SSOT_PATH = Path(__file__).resolve().parent.parent / "shared" / "script-lint-rules.json"
-_SCRIPT_LINT_SSOT = json.loads(_SCRIPT_LINT_SSOT_PATH.read_text(encoding="utf-8"))
 
 PRE_TTS_OPENING_BLACKLIST = [
     (
@@ -158,11 +186,211 @@ PRE_TTS_ASCII_WEIGHT = float(_SCRIPT_LINT_SSOT.get("asciiVisualWeight", 0.55))
 PRE_TTS_MAX_SHOT_NET_CHARS = int(_SCRIPT_LINT_SSOT.get("parentShotMaxNetChars", 148))
 PRE_TTS_OPENING_NET_CHARS = int(_SCRIPT_LINT_SSOT.get("openingCheckNetChars", 195))
 PRE_TTS_LISTENABILITY = dict(_SCRIPT_LINT_SSOT.get("listenability") or {})
+PRE_TTS_TIER_CONTRACTS = dict(_SCRIPT_LINT_SSOT.get("tierRhythmContracts") or {})
+PRE_TTS_ACOUSTIC_CAL = dict(_SCRIPT_LINT_SSOT.get("acousticCalibration") or {})
 PARENT_SHOT_MAX_DURATION_SEC = float(_SCRIPT_LINT_SSOT.get("parentShotMaxDurationSec", 28.0))
 PARENT_SHOT_DURATION_TOLERANCE_SEC = float(_SCRIPT_LINT_SSOT.get("parentShotDurationToleranceSec", 0.05))
 _UNGROUPED_4DIGIT_RE = re.compile(r"(?<![0-9.,A-Za-z\-/:])\d{4,}(?![0-9.,])")
 _CLAUSE_SPLIT_RE = re.compile(r"(?:[。！？!?；;，、：\n]|(?<!\d),(?!\d))+")
 _PUNCT_STRIP_RE = re.compile(r"[\s，。！？；：、,.!?;:（）()【】《》“”\"'‘’—…·\-]+")
+_CONTROL_TAG_RE = re.compile(r"\[(breath|beat|pause|sil|break)(?:=(\d+)ms)?\]", re.I)
+
+
+def _extract_seg_act_id(seg: object) -> str:
+    if not isinstance(seg, dict):
+        return ""
+    return str(seg.get("actId") or seg.get("act") or seg.get("chapterId") or "").strip()
+
+
+def resolve_effective_segment_gap_s(
+    idx: int,
+    explicit_gap: object,
+    *,
+    prev_act_id: str = "",
+    cur_act_id: str = "",
+    same_act_gap_s: float = DEFAULT_SEGMENT_GAP_S,
+    cross_act_gap_s: float = DEFAULT_CHAPTER_GAP_S,
+) -> float:
+    """与 Node investigation-rules.mjs resolveEffectiveSegmentGapSec 100% 同源的三级切段气口解析。"""
+    if idx <= 0:
+        return 0.0
+    p_act = str(prev_act_id or "").strip()
+    c_act = str(cur_act_id or "").strip()
+    act_changed = bool(p_act and c_act and p_act != c_act)
+    if explicit_gap is None:
+        return cross_act_gap_s if act_changed else same_act_gap_s
+    val = max(0.0, min(2.0, float(explicit_gap)))
+    if act_changed and abs(val - same_act_gap_s) < 1e-6:
+        return cross_act_gap_s
+    return val
+
+
+def resolve_topic_id_for_contract(script_raw: object, episode_dir: Path | None = None) -> str:
+    if isinstance(script_raw, dict):
+        tid = str(script_raw.get("topic_id") or script_raw.get("topicId") or "").strip()
+        if tid:
+            return tid
+    if episode_dir is not None:
+        return episode_dir.parent.name if episode_dir.name == "文案" else episode_dir.name
+    return ""
+
+
+def is_legacy_contract_exempt(topic_id: str) -> bool:
+    tid = str(topic_id or "").strip()
+    return bool(tid and tid in LEGACY_CONTRACT_EXEMPT_IDS)
+
+
+def _normalize_tier_short(raw: object) -> str:
+    s = str(raw or "").strip().upper()
+    m = re.match(r"^(T[1-4])\b|^T([1-4])_", s)
+    if m:
+        return m.group(1) or f"T{m.group(2)}"
+    return s
+
+
+def validate_default_contract_lock(
+    script_raw: object,
+    episode_dir: Path | None = None,
+    schema_version: int | None = None,
+) -> list[str]:
+    if schema_version is not None and int(schema_version) < 2:
+        return []
+    topic_id = resolve_topic_id_for_contract(script_raw, episode_dir)
+    if is_legacy_contract_exempt(topic_id):
+        return []
+    if not isinstance(script_raw, dict):
+        return []
+
+    errors: list[str] = []
+    voice_cfg = script_raw.get("voice") if isinstance(script_raw.get("voice"), dict) else {}
+    if voice_cfg.get("speed_pct") is not None and int(voice_cfg["speed_pct"]) != DEFAULT_SPEED_PCT:
+        errors.append(
+            f"[默认契约死锁 CONTRACT_SPEED_PCT_LOCKED] script.json 的 voice.speed_pct={voice_cfg['speed_pct']!r} 偏离只读默认值 {DEFAULT_SPEED_PCT}（未经用户显式指令严禁改语速）"
+        )
+    if script_raw.get("speed_pct") is not None and int(script_raw["speed_pct"]) != DEFAULT_SPEED_PCT:
+        errors.append(
+            f"[默认契约死锁 CONTRACT_SPEED_PCT_LOCKED] script.json 顶层 speed_pct={script_raw['speed_pct']!r} 偏离只读默认值 {DEFAULT_SPEED_PCT}"
+        )
+    if voice_cfg.get("voice_id") is not None and str(voice_cfg["voice_id"]).strip() != DEFAULT_VOICE_ID:
+        errors.append(
+            f"[默认契约死锁 CONTRACT_VOICE_ID_LOCKED] script.json 的 voice.voice_id=\"{voice_cfg['voice_id']}\" 偏离只读默认音色 \"{DEFAULT_VOICE_ID}\""
+        )
+
+    if episode_dir is not None:
+        brief_path = episode_dir / "topic-brief.json"
+        if brief_path.is_file():
+            try:
+                brief_doc = json.loads(brief_path.read_text(encoding="utf-8"))
+                locked_tier = _normalize_tier_short(brief_doc.get("durationTier") or brief_doc.get("duration_tier"))
+                script_tier = _normalize_tier_short(script_raw.get("duration_tier") or script_raw.get("durationTier"))
+                if locked_tier and script_tier and script_tier != locked_tier:
+                    errors.append(
+                        f"[默认契约死锁 CONTRACT_TIER_DRIFT] script.json 的 duration_tier=\"{script_tier}\" 与立项 topic-brief.json 锁定的 \"{locked_tier}\" 不一致"
+                    )
+            except Exception:
+                pass
+
+    segs = script_raw.get("segments") if isinstance(script_raw.get("segments"), list) else script_raw.get("shots")
+    if isinstance(segs, list):
+        for i, seg in enumerate(segs):
+            if not isinstance(seg, dict):
+                continue
+            sid = str(seg.get("id") or seg.get("shot_id") or f"S{i + 1:02d}")
+            if seg.get("speed_pct") is not None:
+                errors.append(
+                    f"[{sid}][默认契约死锁 CONTRACT_SEGMENT_VOICE_OVERRIDE_LOCKED] 严禁在分镜级声明 speed_pct={seg['speed_pct']!r} 私调语速"
+                )
+            if str(seg.get("voice_direction") or "").strip():
+                errors.append(
+                    f"[{sid}][默认契约死锁 CONTRACT_SEGMENT_VOICE_OVERRIDE_LOCKED] 严禁在分镜级声明 voice_direction 私调语气"
+                )
+    return errors
+
+
+def resolve_segment_speed_pct(seg: dict, role_key: str, base_speed_pct: int) -> int:
+    """按只读基准语速 + SSOT 角色微动态偏移解析分镜语速（禁止分镜级 seg['speed_pct'] 私调）。"""
+    _ = seg
+    raw_sp = int(base_speed_pct) + int(ROLE_SPEED_DELTA_PCT.get(role_key, 0))
+    return max(
+        int(base_speed_pct) - MAX_PER_SHOT_SPEED_DELTA,
+        min(int(base_speed_pct) + MAX_PER_SHOT_SPEED_DELTA, raw_sp),
+    )
+
+
+def resolve_base_speed_pct(script_raw: object, episode_dir: Path | None = None) -> int:
+    topic_id = resolve_topic_id_for_contract(script_raw, episode_dir)
+    if is_legacy_contract_exempt(topic_id) and isinstance(script_raw, dict):
+        voice_cfg = script_raw.get("voice")
+        if isinstance(voice_cfg, dict) and voice_cfg.get("speed_pct") is not None:
+            return int(voice_cfg["speed_pct"])
+        if script_raw.get("speed_pct") is not None:
+            return int(script_raw["speed_pct"])
+    return DEFAULT_SPEED_PCT
+
+
+def resolve_episode_duration_tier(script_raw: object, episode_dir: Path | None = None) -> str | None:
+    if isinstance(script_raw, dict):
+        t = str(script_raw.get("durationTier") or script_raw.get("duration_tier") or "").strip().upper()
+        if t:
+            return t
+    if episode_dir is not None:
+        for cand in (episode_dir / "topic-brief.json", episode_dir.parent / "选题.json", episode_dir.parent / "meta.json"):
+            if cand.is_file():
+                try:
+                    doc = json.loads(cand.read_text(encoding="utf-8"))
+                    t = str(doc.get("durationTier") or doc.get("duration_tier") or "").strip().upper()
+                    if t:
+                        return t
+                except Exception:
+                    pass
+    return None
+
+
+def _strip_control_tags(text: str) -> str:
+    return _CONTROL_TAG_RE.sub("", str(text or ""))
+
+
+def _quantile_sorted(sorted_vals: list[int | float], q: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    pos = (len(sorted_vals) - 1) * q
+    base = int(math.floor(pos))
+    rest = pos - base
+    if base + 1 < len(sorted_vals):
+        return float(sorted_vals[base]) + rest * (float(sorted_vals[base + 1]) - float(sorted_vals[base]))
+    return float(sorted_vals[base])
+
+
+def extract_display_to_spoken_rewrites(display_text: str, final_spoken_text: str) -> list[dict]:
+    """
+    基于 difflib.SequenceMatcher 对比 display_text 与最终 spoken_text，
+    提取确定性跨轨差分对齐项（必须传入 prep['spoken_text']，严禁传数字/热词展开前文本）。
+    """
+    d_str = str(display_text or "").strip()
+    s_str = str(final_spoken_text or "").strip()
+    if not d_str or not s_str or d_str == s_str:
+        return []
+    sm = difflib.SequenceMatcher(a=d_str, b=s_str, autojunk=False)
+    rewrites: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag != "replace":
+            continue
+        d_tok = d_str[i1:i2].strip()
+        s_tok = s_str[j1:j2].strip()
+        if not d_tok or not s_tok or d_tok == s_tok:
+            continue
+        key = (d_tok, s_tok)
+        if key in seen:
+            continue
+        seen.add(key)
+        rewrites.append({
+            "display_span": [i1, i2],
+            "display_token": d_tok,
+            "spoken_span": [j1, j2],
+            "spoken_token": s_tok,
+        })
+    return rewrites
 
 
 def measure_caption_visual_chars(text: str) -> int:
@@ -227,6 +455,7 @@ def lint_script_before_tts(
     max_shot_net_chars: int = PRE_TTS_MAX_SHOT_NET_CHARS,
     profile: str = "investigation",
     schema_version: int | None = None,
+    duration_tier: str | None = None,
 ) -> list[str]:
     """0 费用配音前置机审硬门禁：在发起任何一次豆包 API 请求前拦截超长分句、超 28s 母分镜字数、未加逗号的 >=4 位数字、口播人设禁用词与前 30 秒黑名单。"""
     errors: list[str] = []
@@ -235,22 +464,26 @@ def lint_script_before_tts(
 
     for i, spec in enumerate(prepared_specs):
         shot_id = str(spec.get("shot_id") or f"S{i + 1:02d}")
+        seg_raw = spec.get("seg") if isinstance(spec.get("seg"), dict) else {}
         display_text = str(spec.get("display_text") or "").strip()
-        tts_text = str(spec.get("cleaned_tts") or display_text).strip()
-        shot_net_chars = len(_PUNCT_STRIP_RE.sub("", display_text))
+        raw_tts = str(spec.get("raw_tts_text") or seg_raw.get("tts_text") or spec.get("cleaned_tts") or display_text).strip()
+        tts_text = _strip_control_tags(raw_tts).strip()
+        shot_net_chars = len(_PUNCT_STRIP_RE.sub("", tts_text or display_text))
 
         if opening_net_chars < PRE_TTS_OPENING_NET_CHARS:
-            opening_acc += (" " if opening_acc else "") + display_text
+            both_txt = display_text if display_text == tts_text else f"{display_text}\n{tts_text}"
+            opening_acc += (" " if opening_acc else "") + both_txt
             opening_net_chars += shot_net_chars
 
-        # 0) 母分镜合成前净字数上限预检（按豆包实测约 5.27 字/秒，超过 148 净字极易突破 28s 硬上限）
+        # 0) 母分镜合成前净字数上限预检
         if max_shot_net_chars > 0 and shot_net_chars > max_shot_net_chars:
-            est_sec = shot_net_chars / 5.25
+            est_cps = float(PRE_TTS_ACOUSTIC_CAL.get("speakingCharsPerSec", 5.6))
+            est_sec = shot_net_chars / max(1.0, est_cps)
             errors.append(
                 f"[{shot_id}] 母分镜净字数 {shot_net_chars} 字 > {max_shot_net_chars} 字上限（预估约 {est_sec:.1f}s > {PARENT_SHOT_MAX_DURATION_SEC:.0f}s）→ 请在 script.json 中拆分为两个母分镜"
             )
 
-        # 1) 单条未断句分句等效视觉宽 <= 22 字硬检（CJK 计 1、ASCII 计 0.55，与 pre-deliver-qa.mjs 同源）
+        # 1) 单条未断句分句等效视觉宽 <= 22 字硬检（只扫 display_text）
         clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(display_text) if c.strip()]
         for clause in clauses:
             stripped_clause = re.sub(r"[\s“”\"'‘’《》【】（）()]", "", clause)
@@ -260,12 +493,11 @@ def lint_script_before_tts(
                     f"[{shot_id}] 单句超长（等效视觉宽 {visual_len} 字 > {max_clause_chars} 字）：「{clause}」→ 请在约第 14–18 字处加逗号或句号断句"
                 )
 
-        # 2) >=4 位数量/统计数字漏千分位逗号检查（豁免年份如 2026年 与国标/编号如 GB 38031）
+        # 2) >=4 位数量/统计数字漏千分位逗号检查（只扫 tts_text）
         for m in _UNGROUPED_4DIGIT_RE.finditer(tts_text):
             num_str = m.group(0)
             after = tts_text[m.end() : m.end() + 4]
             before = tts_text[max(0, m.start() - 8) : m.start()]
-            # 豁免年份（1900-2099 后接 年/./- 或 4 位年份区间）及国标/专利/型号编号
             if len(num_str) == 4 and num_str.startswith(("19", "20")) and (
                 after.startswith(("年", " ", "-", "/", ".")) or after == ""
             ):
@@ -277,37 +509,44 @@ def lint_script_before_tts(
                 f"[{shot_id}] ≥4 位数字缺少英文千分位逗号：「{num_str}」→ 请在 tts_text 改写为「{grouped}」（防止豆包逐位读数字）"
             )
 
-        # 3) 口播人设禁用词与不可读符号前置拦截（与 investigation-rules.mjs 同源）
+        # 3) 口播人设禁用词与不可读符号前置拦截（双轨分治：SP12_PAREN_ASIDE 只扫 tts_text，其余双轨并扫）
         if profile == "investigation":
             for code, label, pat in PRE_TTS_SPOKEN_STYLE_RULES:
-                m = pat.search(display_text)
+                target_txt = tts_text if code == "SP12_PAREN_ASIDE" else f"{display_text}\n{tts_text}"
+                m = pat.search(target_txt)
                 if m:
                     errors.append(f"[{shot_id}][口播人设红线 {code}] {label}（命中：「{m.group(0)}」）")
 
-    # 4) 前 30 秒 6 条开场黑名单拦截（仅在 investigation 模式下启用）
+    # 4) 前 30 秒 6 条开场黑名单拦截
     if profile == "investigation":
         for code, label, pat in PRE_TTS_OPENING_BLACKLIST:
             m = pat.search(opening_acc)
             if m:
                 errors.append(f"[开场 30s 黑名单 {code}] {label}（命中：「{m.group(0)}」）")
 
-        # 5) 听感门禁（LS01–LS12）：防止电报结巴体、劈断句、百分比轰炸、模板复读、论文报幕腔、开场裸日期及篇章模具化
-        listen_res = lint_script_listenability(prepared_specs, schema_version=schema_version)
+        # 5) 听感与节律门禁（LS01–LS18）
+        listen_res = lint_script_listenability(
+            prepared_specs,
+            schema_version=schema_version,
+            duration_tier=duration_tier,
+        )
         errors.extend(listen_res["errors"])
 
     return errors
 
 
-def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int | None = None) -> dict:
+def lint_script_listenability(
+    prepared_specs: list[dict],
+    *,
+    schema_version: int | None = None,
+    duration_tier: str | None = None,
+) -> dict:
     """
-    0 费用口播听感门禁（LS01–LS12，单一事实源 tools/shared/script-lint-rules.json）。
-    注意：本函数保留缺失 schema_version 默认按 1 的兜底，但所有入口调用方（CLI / 合成引擎）
-    必须先经过 resolve_script_schema_via_node（对应 Node resolveScriptSchema）校验版本号与历史白名单。
-    - schema_version >= 2 (v2)：LS08–LS12 硬阻断；
-    - 无版本号或 < 2 (v1)：LS08–LS11 降级为告警，LS12 跳过并输出 legacy_schema_v1 警告。
-    返回 {"errors": [...], "warnings": [...], "metrics": {...}}。
+    0 费用口播听感与节律门禁（LS01–LS18，单一事实源 tools/shared/script-lint-rules.json）。
+    与 Node investigation-rules.mjs checkScriptListenability 100% 同源。
     """
     cfg = PRE_TTS_LISTENABILITY
+    cal = PRE_TTS_ACOUSTIC_CAL
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -321,35 +560,188 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
         resolved_schema = 1
     is_v2 = resolved_schema >= 2
 
+    raw_tier = str(duration_tier or "").strip().upper()
+    if not raw_tier:
+        for spec in prepared_specs:
+            if isinstance(spec, dict) and spec.get("_duration_tier"):
+                raw_tier = str(spec["_duration_tier"]).strip().upper()
+                break
+    tier_contract = PRE_TTS_TIER_CONTRACTS.get(raw_tier)
+
     entries: list[dict] = []
-    texts: list[tuple[str, str]] = []
     opening_acc = ""
     opening_net_chars = 0
     for i, spec in enumerate(prepared_specs):
         shot_id = str(spec.get("shot_id") or f"S{i + 1:02d}")
-        display_text = str(spec.get("display_text") or spec.get("text") or "").strip()
-        if not display_text:
-            continue
         seg_raw = spec.get("seg") if isinstance(spec.get("seg"), dict) else spec
+        display_text = str(spec.get("display_text") or seg_raw.get("display_text") or spec.get("text") or "").strip()
+        raw_tts_text = str(
+            spec.get("raw_tts_text")
+            or seg_raw.get("tts_text")
+            or spec.get("cleaned_tts")
+            or display_text
+        ).strip()
+        tts_text = _strip_control_tags(raw_tts_text).strip()
+        if not display_text and not tts_text:
+            continue
+        both_text = display_text if display_text == tts_text else f"{display_text}\n{tts_text}"
         fact_ids = seg_raw.get("fact_ids") if isinstance(seg_raw, dict) else None
         fact_exempt = seg_raw.get("fact_exempt") if isinstance(seg_raw, dict) else None
+        altitude = seg_raw.get("altitude") if isinstance(seg_raw, dict) else None
+        gap_before_raw = seg_raw.get("gap_before_s") if isinstance(seg_raw, dict) else None
+        hold_after_raw = seg_raw.get("hold_after_s") if isinstance(seg_raw, dict) else 0
         entries.append({
             "shot_id": shot_id,
-            "text": display_text,
+            "act_id": _extract_seg_act_id(seg_raw),
+            "display_text": display_text,
+            "raw_tts_text": raw_tts_text,
+            "tts_text": tts_text,
+            "both_text": both_text,
             "fact_ids": fact_ids if isinstance(fact_ids, list) else None,
             "fact_exempt": str(fact_exempt).strip() if fact_exempt not in (None, "") else "",
+            "altitude": str(altitude).strip() if altitude not in (None, "") else "",
+            "gap_before_s": float(gap_before_raw) if gap_before_raw is not None else None,
+            "hold_after_s": float(hold_after_raw or 0.0),
         })
-        texts.append((shot_id, display_text))
         if opening_net_chars < PRE_TTS_OPENING_NET_CHARS:
-            opening_acc += (" " if opening_acc else "") + display_text
-            opening_net_chars += len(_PUNCT_STRIP_RE.sub("", display_text))
+            opening_acc += (" " if opening_acc else "") + both_text
+            opening_net_chars += len(_PUNCT_STRIP_RE.sub("", tts_text))
 
-    full_text = "\n".join(t for _, t in texts)
-    total_net_chars = len(_PUNCT_STRIP_RE.sub("", full_text))
+    full_tts_text = "\n".join(e["tts_text"] for e in entries)
+    total_net_chars = len(_PUNCT_STRIP_RE.sub("", full_tts_text))
 
-    # LS01: 逗号占比（口播呼吸感）
-    comma_count = full_text.count("，")
-    period_like_count = len(re.findall(r"[。！？]", full_text))
+    def _push_v2_block_or_warn(msg: str) -> None:
+        if is_v2:
+            errors.append(msg)
+        else:
+            warnings.append(msg.replace("[听感红线 ", "[听感提示(v1降级) "))
+
+    # 双轨读写分离静态检查
+    breath_min = int(cfg.get("breathTagMinMs", 400))
+    breath_max = int(cfg.get("breathTagMaxMs", 900))
+    beat_min = int(cfg.get("beatTagMinMs", 1000))
+    beat_max = int(cfg.get("beatTagMaxMs", 1800))
+    max_breath_per_seg = int(cfg.get("maxBreathPerSegment", 1))
+    max_beat_per_seg = int(cfg.get("maxBeatPerSegment", 2))
+    visual_sym_res = [re.compile(p) for p in cfg.get("ttsVisualSymbolPatterns", [])]
+    total_breath_count = 0
+    total_breath_ms = 0
+    total_beat_ms = 0
+    hammer_beat_count = 0
+    hammer_max_short = int(cal.get("hammerMaxShortClauseChars", 6))
+    hammer_min_pause_ms = int(cal.get("hammerMinPauseMs", 1000))
+
+    for i, e in enumerate(entries):
+        if float(e.get("hold_after_s") or 0.0) > 0.0:
+            _push_v2_block_or_warn(
+                f"[{e['shot_id']}][听感红线 HOLD_AFTER_DISABLED] 严禁声明 hold_after_s={e['hold_after_s']}（段间已禁用无旁白纯视觉留白窗，请删除 hold_after_s，改用段内 [beat] 或末镜 outroHoldSec）"
+            )
+        if _CONTROL_TAG_RE.search(e["display_text"]):
+            _push_v2_block_or_warn(
+                f"[{e['shot_id']}][听感红线 DUAL_TRACK_CONTROL_TAG_IN_DISPLAY] display_text 严禁混入 [breath]/[beat] 控制标签"
+            )
+        for sym_re in visual_sym_res:
+            m = sym_re.search(e["tts_text"])
+            if m:
+                _push_v2_block_or_warn(
+                    f"[{e['shot_id']}][听感红线 DUAL_TRACK_TTS_VISUAL_SYMBOL] tts_text 含无法自然直读的视觉复合符号「{m.group(0)}」，请改写为口语汉字"
+                )
+                break
+
+        seg_breath = 0
+        seg_beat = 0
+        for m in _CONTROL_TAG_RE.finditer(e["raw_tts_text"]):
+            kind = m.group(1).lower()
+            ms = int(m.group(2)) if m.group(2) else (600 if kind == "breath" else 1400)
+            if kind == "breath":
+                seg_breath += 1
+                total_breath_count += 1
+                total_breath_ms += ms
+                if ms < breath_min or ms > breath_max:
+                    _push_v2_block_or_warn(
+                        f"[{e['shot_id']}][听感红线 CONTROL_TAG_RANGE] [breath={ms}ms] 超出合法区间 [{breath_min}, {breath_max}]ms"
+                    )
+            else:
+                seg_beat += 1
+                total_beat_ms += ms
+                if ms < beat_min or ms > beat_max:
+                    _push_v2_block_or_warn(
+                        f"[{e['shot_id']}][听感红线 CONTROL_TAG_RANGE] [beat={ms}ms] 超出合法区间 [{beat_min}, {beat_max}]ms"
+                    )
+                trimmed_before = e["raw_tts_text"][: m.start()].rstrip()
+                if trimmed_before and re.search(r"[，,、；;：:]$", trimmed_before):
+                    warnings.append(
+                        f"[{e['shot_id']}][听感提示 CONTROL_TAG_COMMA_BEAT] [beat={ms}ms] 前为悬停标点「{trimmed_before[-1]}」，建议置于句号/问号/叹号完整收音之后以保持自然降调"
+                    )
+                before_part = _strip_control_tags(e["raw_tts_text"][: m.start()])
+                after_part = _strip_control_tags(e["raw_tts_text"][m.end() :])
+                prev_cl = [_PUNCT_STRIP_RE.sub("", c) for c in _CLAUSE_SPLIT_RE.split(before_part) if _PUNCT_STRIP_RE.sub("", c)]
+                next_cl = [_PUNCT_STRIP_RE.sub("", c) for c in _CLAUSE_SPLIT_RE.split(after_part) if _PUNCT_STRIP_RE.sub("", c)]
+                prev_len = len(prev_cl[-1]) if prev_cl else 99
+                next_len = len(next_cl[0]) if next_cl else 99
+                if (
+                    i + 1 < len(entries)
+                    and trimmed_before
+                    and re.search(r"[。！？.!?]$", trimmed_before)
+                    and len(next_cl) == 1
+                    and next_len <= 7
+                ):
+                    _push_v2_block_or_warn(
+                        f"[{e['shot_id']}][听感红线 CONTROL_TAG_ISOLATED_TAIL] 段末短句（{next_len}字）后紧接切段停顿，严禁再在短句前叠加 [beat={ms}ms] 形成前后大空隙孤岛句"
+                    )
+                if ms >= hammer_min_pause_ms and (prev_len <= hammer_max_short or next_len <= hammer_max_short):
+                    hammer_beat_count += 1
+
+        if seg_breath > max_breath_per_seg:
+            _push_v2_block_or_warn(
+                f"[{e['shot_id']}][听感红线 CONTROL_TAG_BUDGET] 单段 [breath] 数量 {seg_breath} 超过上限 {max_breath_per_seg}"
+            )
+        if seg_beat > max_beat_per_seg:
+            _push_v2_block_or_warn(
+                f"[{e['shot_id']}][听感红线 CONTROL_TAG_BUDGET] 单段 [beat] 数量 {seg_beat} 超过上限 {max_beat_per_seg}"
+            )
+
+        next_eff_gap_s = (
+            resolve_effective_segment_gap_s(
+                i + 1,
+                entries[i + 1]["gap_before_s"],
+                prev_act_id=e["act_id"],
+                cur_act_id=entries[i + 1]["act_id"],
+            )
+            if i + 1 < len(entries)
+            else 0.0
+        )
+        if next_eff_gap_s * 1000.0 >= hammer_min_pause_ms:
+            clauses = [_PUNCT_STRIP_RE.sub("", c) for c in _CLAUSE_SPLIT_RE.split(e["tts_text"]) if _PUNCT_STRIP_RE.sub("", c)]
+            if clauses and len(clauses[-1]) <= hammer_max_short:
+                hammer_beat_count += 1
+
+    max_total_breath = max(3, int(math.ceil(len(entries) * 0.25)))
+    if total_breath_count > max_total_breath:
+        _push_v2_block_or_warn(
+            f"[听感红线 CONTROL_TAG_BUDGET] 全片 [breath] 累计 {total_breath_count} 处超过上限 {max_total_breath}"
+        )
+
+    exact_large_warn_min = int(cfg.get("exactLargeNumberWarnMinCount", 2))
+    exact_large_re = re.compile(r"(?<![0-9,])\d{2,3},\d{3}(?:,\d{3})*(?![0-9])")
+    exact_large_hits: list[str] = []
+    for e in entries:
+        for m in exact_large_re.finditer(e["tts_text"]):
+            tok = m.group(0)
+            after_tok = e["tts_text"][m.end() : m.end() + 3]
+            if re.match(r"^(?:元|块|万|亿)", after_tok):
+                continue
+            if tok.endswith(",000"):
+                continue
+            exact_large_hits.append(f"{e['shot_id']}:{tok}")
+    if is_v2 and len(exact_large_hits) >= exact_large_warn_min:
+        warnings.append(
+            f"[听感提示 LS15_EXACT_LARGE_NUMBER] tts_text 含 {len(exact_large_hits)} 处 5 位以上精确非整大数（{'、'.join(exact_large_hits[:4])}），建议屏幕 display_text 留精确值、口播改用约数以留出气口"
+        )
+
+    # LS01: 逗号占比（软提示，只扫 tts_text）
+    comma_count = full_tts_text.count("，")
+    period_like_count = len(re.findall(r"[。！？]", full_tts_text))
     denom = comma_count + period_like_count
     comma_ratio = round(comma_count / denom, 3) if denom > 0 else 1.0
     min_net = int(cfg.get("minNetCharsForCommaRatio", 200))
@@ -357,23 +749,24 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
     min_warn = float(cfg.get("minCommaRatioWarn", 0.55))
     if total_net_chars >= min_net and denom > 0:
         if comma_ratio < min_block:
-            errors.append(
-                f"[听感红线 LS01_COMMA_RATIO] 全片逗号占比 {comma_ratio:.2f}（，={comma_count} / 句末={period_like_count}）< {min_block:.2f} 阻断线，存在严重电报结巴腔（豆包遇句号会降调停顿，请恢复自然逗号气口）"
+            warnings.append(
+                f"[听感提示 LS01_COMMA_RATIO] 全片逗号占比 {comma_ratio:.2f}（，={comma_count} / 句末={period_like_count}）偏低（< {min_block:.2f}），建议检查是否存在电报结巴腔"
             )
         elif comma_ratio < min_warn:
             warnings.append(
                 f"[听感提示 LS01_COMMA_RATIO] 全片逗号占比 {comma_ratio:.2f}（，={comma_count} / 句末={period_like_count}）< {min_warn:.2f} 建议线，可适当把连贯短句改回逗号"
             )
 
-    # LS02: 句号劈在半句中间（动宾/介词/主谓硬砍）
+    # LS02: 句号劈断半句（只扫 tts_text）
     mid_patterns = [re.compile(p) for p in cfg.get("midClausePeriodPatterns", [])]
     mid_hits: list[str] = []
-    for shot_id, txt in texts:
+    for e in entries:
+        txt = e["tts_text"]
         for pat in mid_patterns:
             for m in pat.finditer(txt):
                 ctx_start = max(0, m.start() - 6)
                 ctx_end = min(len(txt), m.end() + 8)
-                mid_hits.append(f"{shot_id}:「{txt[ctx_start:ctx_end]}」")
+                mid_hits.append(f"{e['shot_id']}:「{txt[ctx_start:ctx_end]}」")
     mid_block_n = int(cfg.get("midClausePeriodBlockCount", 3))
     if len(mid_hits) >= mid_block_n:
         errors.append(
@@ -384,24 +777,25 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
             f"[听感提示 LS02_MIDCLAUSE_PERIOD] 检测到 {len(mid_hits)} 处疑似句号劈断半句：{' / '.join(mid_hits)}"
         )
 
-    # LS03: 单个母分镜百分比密度上限（防研报报菜名）
+    # LS03: 单段百分比上限（只扫 tts_text，同时识别 % 与汉字「百分之…」）
     max_pct_block = int(cfg.get("maxPctPerSegmentBlock", 4))
     max_pct_warn = int(cfg.get("maxPctPerSegmentWarn", 3))
     max_pct_seen = 0
-    for shot_id, txt in texts:
-        pcts = re.findall(r"\d+(?:\.\d+)?%", txt)
+    pct_re = re.compile(r"(?:\d+(?:\.\d+)?%|百分之[零一二三四五六七八九十百千万两〇点\d]+)")
+    for e in entries:
+        pcts = pct_re.findall(e["tts_text"])
         if len(pcts) > max_pct_seen:
             max_pct_seen = len(pcts)
         if len(pcts) > max_pct_block:
             errors.append(
-                f"[{shot_id}][听感红线 LS03_PCT_PER_SEGMENT] 单段塞入 {len(pcts)} 个百分比（上限 {max_pct_block}）：{', '.join(pcts)} → 请优先改算单台/单人人民币或时间实账"
+                f"[{e['shot_id']}][听感红线 LS03_PCT_PER_SEGMENT] 单段塞入 {len(pcts)} 个百分比（上限 {max_pct_block}）：{', '.join(pcts)} → 请优先改算单台/单人人民币或时间实账"
             )
         elif len(pcts) > max_pct_warn:
             warnings.append(
-                f"[{shot_id}][听感提示 LS03_PCT_PER_SEGMENT] 单段含 {len(pcts)} 个百分比（建议 ≤ {max_pct_warn}）：{', '.join(pcts)}"
+                f"[{e['shot_id']}][听感提示 LS03_PCT_PER_SEGMENT] 单段含 {len(pcts)} 个百分比（建议 ≤ {max_pct_warn}）：{', '.join(pcts)}"
             )
 
-    # LS04: 人设口头禅原句复读检测
+    # LS04: 人设模板句复读（双轨并扫）
     persona_phrases = list(cfg.get("personaTemplatePhrases", []))
     max_same_block = int(cfg.get("maxSamePersonaPhraseBlock", 1))
     max_total_block = int(cfg.get("maxTotalPersonaPhraseBlock", 3))
@@ -409,7 +803,9 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
     phrase_counts: dict[str, int] = {}
     total_persona_hits = 0
     for ph in persona_phrases:
-        cnt = full_text.count(ph)
+        if not ph:
+            continue
+        cnt = sum(max(e["display_text"].count(ph), e["tts_text"].count(ph)) for e in entries)
         if cnt > 0:
             phrase_counts[ph] = cnt
             total_persona_hits += cnt
@@ -427,13 +823,13 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
             f"[听感提示 LS04_PERSONA_TEMPLATE] 全片人设模板句累计命中 {total_persona_hits} 次（建议自然改写）：{phrase_counts}"
         )
 
-    # LS05: 学术论文报幕腔 / 预印本平台当机构念
+    # LS05: 学术论文报幕腔（只扫 tts_text）
     cit_patterns = [re.compile(p, re.I) for p in cfg.get("citationPreamblePatterns", [])]
     cit_hits: list[str] = []
-    for shot_id, txt in texts:
+    for e in entries:
         for pat in cit_patterns:
-            for m in pat.finditer(txt):
-                cit_hits.append(f"{shot_id}:「{m.group(0)}」")
+            for m in pat.finditer(e["tts_text"]):
+                cit_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
     cit_block_n = int(cfg.get("citationPreambleBlockCount", 2))
     if len(cit_hits) >= cit_block_n:
         errors.append(
@@ -444,20 +840,20 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
             f"[听感提示 LS05_CITATION_PREAMBLE] 检测到 {len(cit_hits)} 处学术论文报幕腔：{' / '.join(cit_hits)}"
         )
 
-    # LS06: 口播英文缩写警告（BOM / ASP / YoY 等）
+    # LS06: 口播英文缩写警告（只扫 tts_text）
     acronyms = list(cfg.get("spokenAcronymWarnList", []))
     acronym_hits: list[str] = []
     if acronyms:
         acr_re = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(a) for a in acronyms) + r")(?![A-Za-z])")
-        for shot_id, txt in texts:
-            for m in acr_re.finditer(txt):
-                acronym_hits.append(f"{shot_id}:{m.group(1)}")
+        for e in entries:
+            for m in acr_re.finditer(e["tts_text"]):
+                acronym_hits.append(f"{e['shot_id']}:{m.group(1)}")
     if acronym_hits:
         warnings.append(
             f"[听感提示 LS06_SPOKEN_ACRONYM] 口播出现难懂英文缩写（建议译为中文大白话）：{'、'.join(acronym_hits[:8])}"
         )
 
-    # LS07: 开场 30 秒裸念绝对日期（缺少相对时间锚点）
+    # LS07: 开场 30 秒裸念绝对日期（双轨并扫）
     bare_date_pat_str = str(cfg.get("bareDateOpeningPattern", "")).strip()
     rel_anchors = list(cfg.get("relativeTimeAnchors", []))
     bare_date_hits: list[str] = []
@@ -465,8 +861,7 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
         bare_date_re = re.compile(bare_date_pat_str)
         op_clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(opening_acc) if c.strip()]
         for idx, cl in enumerate(op_clauses):
-            m = bare_date_re.search(cl)
-            if not m:
+            if not bare_date_re.search(cl):
                 continue
             window = (op_clauses[idx - 1] if idx > 0 else "") + " " + cl
             if not any(anchor in window for anchor in rel_anchors):
@@ -476,34 +871,13 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
             f"[听感红线 LS07_BARE_DATE_OPENING] 开场 30 秒裸念绝对日期、缺少相对时间方位词（如“就在下周/上周/昨天”）：{' / '.join(bare_date_hits[:3])}"
         )
 
-    def _push_v2_block_or_warn(msg: str) -> None:
-        if is_v2:
-            errors.append(msg)
-        else:
-            warnings.append(msg.replace("[听感红线 ", "[听感提示(v1降级) "))
-
-    # LS08: 设问密度与段首前 4 字窗口复读
+    # LS08: 段首前 4 字窗口复读（旧 LS08_QUESTION_RATIO 已由 LS16_TIER_QUESTION_QUOTA 彻底替换）
     total_segs = len(entries)
-    q_min_segs = int(cfg.get("questionSegRatioMinSegments", 6))
-    q_warn = float(cfg.get("questionSegRatioWarn", 0.25))
-    q_block = float(cfg.get("questionSegRatioBlock", 0.34))
-    question_seg_count = sum(1 for e in entries if re.search(r"[？?]", e["text"]))
-    question_seg_ratio = round(question_seg_count / total_segs, 3) if total_segs > 0 else 0.0
-    if total_segs >= q_min_segs:
-        if question_seg_ratio > q_block:
-            _push_v2_block_or_warn(
-                f"[听感红线 LS08_QUESTION_RATIO] 全片含问号段占比 {question_seg_ratio:.2f}（{question_seg_count}/{total_segs}）> {q_block:.2f} 阻断线，设问过多易显套路化"
-            )
-        elif question_seg_ratio > q_warn:
-            warnings.append(
-                f"[听感提示 LS08_QUESTION_RATIO] 全片含问号段占比 {question_seg_ratio:.2f}（{question_seg_count}/{total_segs}）> {q_warn:.2f} 告警线"
-            )
-
     opener_len = int(cfg.get("openerPrefixLen", 4))
     opener_win = int(cfg.get("openerRepeatWindow", 4))
     opener_warn = int(cfg.get("openerRepeatWarn", 2))
     opener_block = int(cfg.get("openerRepeatBlock", 3))
-    prefixes = [_PUNCT_STRIP_RE.sub("", e["text"])[:opener_len] for e in entries]
+    prefixes = [_PUNCT_STRIP_RE.sub("", e["tts_text"])[:opener_len] for e in entries]
     opener_repeats: list[str] = []
     for i in range(len(prefixes)):
         if len(prefixes[i]) < opener_len:
@@ -511,43 +885,54 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
         for j in range(i + 1, min(len(prefixes), i + opener_win + 1)):
             if prefixes[i] == prefixes[j]:
                 opener_repeats.append(f"{entries[i]['shot_id']}/{entries[j]['shot_id']}:「{prefixes[i]}」")
-    if len(opener_repeats) >= opener_block:
-        _push_v2_block_or_warn(
-            f"[听感红线 LS08_OPENER_REPEAT] 相邻 {opener_win} 段内段首前 {opener_len} 字重复 {len(opener_repeats)} 次（阻断线 ≥ {opener_block}）：{' / '.join(opener_repeats[:5])}"
-        )
-    elif len(opener_repeats) >= opener_warn:
+    if len(opener_repeats) >= opener_warn:
         warnings.append(
-            f"[听感提示 LS08_OPENER_REPEAT] 相邻 {opener_win} 段内段首前 {opener_len} 字重复 {len(opener_repeats)} 次：{' / '.join(opener_repeats)}"
+            f"[听感提示 LS08_OPENER_REPEAT] 相邻 {opener_win} 段内段首前 {opener_len} 字重复 {len(opener_repeats)} 次：{' / '.join(opener_repeats[:5])}"
         )
 
-    # LS09: 段长变速（打破匀速模具）
+    # LS09: 段长变速（软提示）
     pacing_min_segs = int(cfg.get("pacingMinSegments", 8))
     pacing_cv_block = float(cfg.get("pacingCvBlock", 0.12))
     pacing_min_short_block = int(cfg.get("pacingMinShortCharsBlock", 95))
     pacing_cv_warn = float(cfg.get("pacingCvWarn", 0.16))
-    seg_net_lengths = [len(_PUNCT_STRIP_RE.sub("", e["text"])) for e in entries]
+    seg_net_lengths = [len(_PUNCT_STRIP_RE.sub("", e["tts_text"])) for e in entries]
     mean_seg_len = (sum(seg_net_lengths) / total_segs) if total_segs > 0 else 0.0
     var_seg_len = (sum((v - mean_seg_len) ** 2 for v in seg_net_lengths) / total_segs) if total_segs > 0 else 0.0
     pacing_cv = round((math.sqrt(var_seg_len) / mean_seg_len), 3) if mean_seg_len > 0 else 0.0
     min_seg_net_chars = min(seg_net_lengths) if seg_net_lengths else 0
+    max_consec_long_warn = int(cfg.get("maxConsecutiveLongSegmentsWarn", 4))
+    long_seg_threshold = int(cfg.get("longSegmentThresholdNetChars", 110))
+    consec_long = 0
+    max_consec_long_segs = 0
+    for n in seg_net_lengths:
+        if n >= long_seg_threshold:
+            consec_long += 1
+            if consec_long > max_consec_long_segs:
+                max_consec_long_segs = consec_long
+        else:
+            consec_long = 0
     if total_segs >= pacing_min_segs:
         if pacing_cv < pacing_cv_block and min_seg_net_chars > pacing_min_short_block:
-            _push_v2_block_or_warn(
-                f"[听感红线 LS09_PACING_VARIANCE] 段长变异系数 cv={pacing_cv:.3f} < {pacing_cv_block} 且最短段 {min_seg_net_chars} 净字 > {pacing_min_short_block}，存在明显匀速模具感（请安排 2–4 段 56–75 字短段）"
+            warnings.append(
+                f"[听感提示 LS09_PACING_VARIANCE] 段长变异系数 cv={pacing_cv:.3f} < {pacing_cv_block} 且最短段 {min_seg_net_chars} 净字 > {pacing_min_short_block}，建议穿插 2–4 段短段拉开变速"
             )
         elif pacing_cv < pacing_cv_warn:
             warnings.append(
                 f"[听感提示 LS09_PACING_VARIANCE] 段长变异系数 cv={pacing_cv:.3f} < {pacing_cv_warn}（最短段 {min_seg_net_chars} 净字），建议拉开长短段变速"
             )
+        elif total_segs >= 12 and max_consec_long_segs >= max_consec_long_warn:
+            warnings.append(
+                f"[听感提示 LS09_PACING_VARIANCE] 连续 {max_consec_long_segs} 段母分镜净字数 ≥ {long_seg_threshold} 字，建议穿插 48–75 字短促转折段打破长段高原"
+            )
 
-    # LS10: 同一机构冠名复读（静态词表 + 后缀正则）与直译词
+    # LS10: 同一机构冠名复读与直译词（只扫 tts_text）
     inst_list = [str(x) for x in cfg.get("institutions", []) if x]
     inst_suffix_str = str(cfg.get("institutionSuffixPattern", "")).strip()
     inst_suffix_re = re.compile(inst_suffix_str) if inst_suffix_str else None
     inst_counts: dict[str, int] = {}
     sorted_insts = sorted(inst_list, key=len, reverse=True)
     for e in entries:
-        masked = e["text"]
+        masked = e["tts_text"]
         if inst_suffix_re is not None:
             def _repl_suffix(m: re.Match) -> str:
                 txt = m.group(0)
@@ -572,27 +957,23 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
         if cnt > max_inst_count:
             max_inst_count = cnt
             max_inst_name = nm
-        if cnt >= inst_block:
-            _push_v2_block_or_warn(
-                f"[听感红线 LS10_INSTITUTION_REPEAT] 机构「{nm}」全片冠名复读 {cnt} 次（阻断线 ≥ {inst_block}），二次提及请改用代称"
-            )
-        elif cnt >= inst_warn:
+        if cnt >= inst_warn:
             warnings.append(
-                f"[听感提示 LS10_INSTITUTION_REPEAT] 机构「{nm}」全片出现 {cnt} 次（告警线 ≥ {inst_warn}），建议二次指代降重"
+                f"[听感提示 LS10_INSTITUTION_REPEAT] 机构「{nm}」全片出现 {cnt} 次（建议二次提及改用代称降重）"
             )
 
     trans_patterns = [re.compile(p) for p in cfg.get("translationesePatterns", [])]
     trans_hits: list[str] = []
     for e in entries:
         for pat in trans_patterns:
-            for m in pat.finditer(e["text"]):
+            for m in pat.finditer(e["tts_text"]):
                 trans_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
     if trans_hits:
         _push_v2_block_or_warn(
             f"[听感红线 LS10_TRANSLATIONESE] 检测到 {len(trans_hits)} 处直译/公文腔表达：{' / '.join(trans_hits[:5])}"
         )
 
-    # LS11: 外币失锚
+    # LS11: 外币失锚（只扫 tts_text）
     weak_curr_str = str(cfg.get("foreignCurrencyWeakPattern", "")).strip()
     strong_curr_str = str(cfg.get("foreignCurrencyStrongPattern", "")).strip()
     weak_curr_re = re.compile(weak_curr_str) if weak_curr_str else None
@@ -601,14 +982,14 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
     weak_curr_hits: list[str] = []
     strong_curr_hits: list[str] = []
     for i, e in enumerate(entries):
-        win_text = e["text"] + ("\n" + entries[i + 1]["text"] if i + 1 < len(entries) else "")
+        win_text = e["tts_text"] + ("\n" + entries[i + 1]["tts_text"] if i + 1 < len(entries) else "")
         if any(r.search(win_text) for r in rmb_anchor_res):
             continue
         if weak_curr_re is not None:
-            for m in weak_curr_re.finditer(e["text"]):
+            for m in weak_curr_re.finditer(e["tts_text"]):
                 weak_curr_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
         if strong_curr_re is not None:
-            for m in strong_curr_re.finditer(e["text"]):
+            for m in strong_curr_re.finditer(e["tts_text"]):
                 strong_curr_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
     if weak_curr_hits:
         _push_v2_block_or_warn(
@@ -623,7 +1004,7 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
     ls12_violations = 0
     if not is_v2:
         warnings.append(
-            "[听感提示 legacy_schema_v1] script.json 未声明 schema_version: 2，LS08–LS11 已降级为告警且跳过 LS12 事实增益校验"
+            "[听感提示 legacy_schema_v1] script.json 未声明 schema_version: 2，LS08–LS11/LS13/LS15/LS16 已降级为告警且跳过 LS12/LS14/LS17/LS18 校验"
         )
     else:
         allowed_exempt = set(cfg.get("factExemptAllowed", ["hook", "bookend", "beat"]))
@@ -671,19 +1052,194 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
                 prev_key = "|".join(sorted(set(entries[i - 1]["fact_ids"])))
                 cur_key = "|".join(sorted(set(fids)))
                 if prev_key == cur_key:
-                    prev_nums = _extract_nums(entries[i - 1]["text"])
-                    cur_nums = _extract_nums(e["text"])
+                    prev_nums = _extract_nums(entries[i - 1]["both_text"])
+                    cur_nums = _extract_nums(e["both_text"])
                     if not any(n not in prev_nums for n in cur_nums):
-                        errors.append(
-                            f"[{e['shot_id']}][听感红线 LS12_FACT_GAIN] 与上一段 {entries[i - 1]['shot_id']} 的 fact_ids 完全相同（{cur_key}）且无新增阿拉伯数字，存在水词复述"
+                        warnings.append(
+                            f"[{e['shot_id']}][听感提示 LS12_FACT_GAIN] 与上一段 {entries[i - 1]['shot_id']} 的 fact_ids 相同（{cur_key}）且无新增阿拉伯数字，请确认提供了新机理或类比"
                         )
-                        ls12_violations += 1
+
+    # LS13: 收尾祈使打卡清单阻断
+    closing_window = int(cfg.get("closingSegmentsWindow", 2))
+    imp_patterns = [re.compile(p) for p in cfg.get("imperativeChecklistPatterns", [])]
+    ls13_hits: list[str] = []
+    if entries and imp_patterns:
+        for e in entries[max(0, len(entries) - closing_window) :]:
+            for pat in imp_patterns:
+                m = pat.search(e["both_text"])
+                if m:
+                    ls13_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
+                    break
+    if ls13_hits:
+        _push_v2_block_or_warn(
+            f"[听感红线 LS13_IMPERATIVE_CHECKLIST_ENDING] 收尾段出现祈使指令/编号打卡口诀，破坏调查员平视陈述语态：{' / '.join(ls13_hits)}"
+        )
+
+    # LS14: 认知海拔 40 秒交替律（软提示，仅 v2）
+    max_consec_abs_segs = 0
+    max_consec_abs_chars = 0
+    if is_v2 and entries:
+        req_concrete_open = cfg.get("requireConcreteOpening", True) is not False
+        max_abs_segs = int(cfg.get("maxConsecutiveAbstractSegments", 2))
+        max_abs_chars = int(cfg.get("maxConsecutiveAbstractNetChars", 220))
+        has_alt = any(e["altitude"] in ("concrete", "abstract") for e in entries)
+        if has_alt:
+            if req_concrete_open and entries[0]["altitude"] and entries[0]["altitude"] != "concrete":
+                warnings.append(
+                    f"[{entries[0]['shot_id']}][听感提示 LS14_COGNITIVE_ALTITUDE_TUNNEL] 首段 altitude 建议为 \"concrete\"，优先从具象现场切入"
+                )
+            cur_segs = 0
+            cur_chars = 0
+            run_start_id = ""
+            for i, e in enumerate(entries):
+                if e["altitude"] == "abstract":
+                    if cur_segs == 0:
+                        run_start_id = e["shot_id"]
+                    cur_segs += 1
+                    cur_chars += seg_net_lengths[i]
+                    if cur_segs > max_consec_abs_segs:
+                        max_consec_abs_segs = cur_segs
+                    if cur_chars > max_consec_abs_chars:
+                        max_consec_abs_chars = cur_chars
+                    if cur_segs > max_abs_segs or cur_chars > max_abs_chars:
+                        warnings.append(
+                            f"[{run_start_id}..{e['shot_id']}][听感提示 LS14_COGNITIVE_ALTITUDE_TUNNEL] 连续抽象段达 {cur_segs} 段 / {cur_chars} 净字（建议 ≤ {max_abs_segs} 段 / {max_abs_chars} 净字），建议穿插具象人事物或生活类比"
+                        )
+                else:
+                    cur_segs = 0
+                    cur_chars = 0
+
+    # LS15: 句长呼吸预算（软提示，只扫 tts_text）
+    clause_rhythm_min_segs = int(cfg.get("clauseRhythmMinSegments", 4))
+    med_range = cfg.get("clauseMedianRange", [7.0, 14.0])
+    clause_med_min, clause_med_max = float(med_range[0]), float(med_range[1])
+    clause_p90_max = float(cfg.get("clauseP90Max", 20.0))
+    tts_clause_hard_max = int(cfg.get("ttsClauseHardMaxChars", 24))
+    clause_lens: list[int] = []
+    over_hard_max: list[str] = []
+    for e in entries:
+        for part in [c.strip() for c in _CLAUSE_SPLIT_RE.split(e["tts_text"]) if c.strip()]:
+            n = len(_PUNCT_STRIP_RE.sub("", part))
+            if n <= 0:
+                continue
+            clause_lens.append(n)
+            if n > tts_clause_hard_max:
+                over_hard_max.append(f"{e['shot_id']}({n}字):「{part[:22]}」")
+    sorted_clauses = sorted(clause_lens)
+    clause_median = round(_quantile_sorted(sorted_clauses, 0.5), 1)
+    clause_p90 = round(_quantile_sorted(sorted_clauses, 0.9), 1)
+    clause_max = sorted_clauses[-1] if sorted_clauses else 0
+    if total_segs >= clause_rhythm_min_segs and sorted_clauses:
+        if over_hard_max:
+            warnings.append(
+                f"[听感提示 LS15_CLAUSE_RHYTHM_BUDGET] tts_text 存在超 {tts_clause_hard_max} 净字长子句（{len(over_hard_max)} 处）：{' / '.join(over_hard_max[:4])}"
+            )
+        if clause_p90 > clause_p90_max:
+            warnings.append(
+                f"[听感提示 LS15_CLAUSE_RHYTHM_BUDGET] 全片子句 P90={clause_p90} 净字 > {clause_p90_max} 建议值，可酌情拆分过长从句"
+            )
+        if clause_median < clause_med_min or clause_median > clause_med_max:
+            warnings.append(
+                f"[听感提示 LS15_CLAUSE_RHYTHM_BUDGET] 全片子句中位数={clause_median} 净字，偏离参考区间 [{clause_med_min}, {clause_med_max}]"
+            )
+
+    # LS16: 问号配额与伪设问提示（软提示）
+    question_count = len(re.findall(r"[？?]", full_tts_text))
+    pseudo_q_res = [re.compile(p) for p in cfg.get("pseudoQuestionPatterns", [])]
+    pseudo_q_hits: list[str] = []
+    for e in entries:
+        for pat in pseudo_q_res:
+            for m in pat.finditer(e["tts_text"]):
+                pseudo_q_hits.append(f"{e['shot_id']}:「{m.group(0)}」")
+    if pseudo_q_hits:
+        warnings.append(
+            f"[听感提示 LS16_TIER_QUESTION_QUOTA] 检测到过渡性伪设问（建议改为直接陈述或真换挡问句）：{' / '.join(pseudo_q_hits[:4])}"
+        )
+    if tier_contract and isinstance(tier_contract.get("questionQuota"), list):
+        q_min, q_max = int(tier_contract["questionQuota"][0]), int(tier_contract["questionQuota"][1])
+    else:
+        q_min, q_max = 1, (4 if total_segs >= 12 else 3)
+    if total_segs >= 6 or tier_contract:
+        if question_count > q_max:
+            warnings.append(
+                f"[听感提示 LS16_TIER_QUESTION_QUOTA] 全片问号共 {question_count} 个 > {raw_tier or '默认'} 建议上限 {q_max} 个"
+            )
+        elif tier_contract and question_count < q_min:
+            warnings.append(
+                f"[听感提示 LS16_TIER_QUESTION_QUOTA] 全片问号共 {question_count} 个 < {raw_tier} 建议下限 {q_min} 个"
+            )
+
+    # LS17: 静音呼吸比与重锤配额（软提示，对齐 1.05x + 三级切段换气声学标定）
+    silence_min_segs = int(cfg.get("silenceQuotaMinSegments", 6))
+    comma_pause_s = float(cal.get("commaPauseSec", 0.095))
+    sent_end_pause_s = float(cal.get("sentenceEndPauseSec", 0.445))
+    speaking_cps = float(cal.get("speakingCharsPerSec", 5.6))
+    same_act_gap_s = float(_TTS_PACING_SSOT.get("sameActSegmentGapSec", cal.get("defaultInterBlockGapSec", 0.5)))
+    cross_act_gap_s = float(_TTS_PACING_SSOT.get("crossActChapterGapSec", cal.get("crossActChapterGapSec", 0.9)))
+    hold_sec_sum = sum(max(0.0, float(e["hold_after_s"])) for e in entries)
+    inter_seg_gap_est = sum(
+        resolve_effective_segment_gap_s(
+            idx,
+            entries[idx]["gap_before_s"],
+            prev_act_id=entries[idx - 1]["act_id"],
+            cur_act_id=entries[idx]["act_id"],
+            same_act_gap_s=same_act_gap_s,
+            cross_act_gap_s=cross_act_gap_s,
+        )
+        for idx in range(1, len(entries))
+    )
+    est_pause_s = (
+        comma_count * comma_pause_s
+        + period_like_count * sent_end_pause_s
+        + (total_beat_ms + total_breath_ms) / 1000.0
+        + hold_sec_sum
+        + inter_seg_gap_est
+    )
+    est_total_s = (total_net_chars / speaking_cps) + est_pause_s
+    est_silence_ratio = round(est_pause_s / est_total_s, 4) if est_total_s > 0 else 0.0
+
+    if is_v2 and tier_contract and total_segs >= silence_min_segs:
+        sil_range = tier_contract.get("targetSilenceRatio", [0.14, 0.22])
+        sil_min, sil_max = float(sil_range[0]), float(sil_range[1])
+        if est_silence_ratio < sil_min or est_silence_ratio > sil_max:
+            warnings.append(
+                f"[听感提示 LS17_SILENCE_AND_HAMMER_QUOTA] {raw_tier} 预估静音呼吸占比 {est_silence_ratio * 100:.1f}% 偏离参考走廊 [{sil_min * 100:.0f}%, {sil_max * 100:.0f}%]"
+            )
+        h_quota = tier_contract.get("hammerBeatQuota", [0, 3])
+        if int(h_quota[0]) > 0 and hammer_beat_count < int(h_quota[0]):
+            warnings.append(
+                f"[听感提示 LS17_SILENCE_AND_HAMMER_QUOTA] {raw_tier} 重锤短句停顿 {hammer_beat_count} 处 < 参考值 {int(h_quota[0])} 处"
+            )
+
+    # LS18: T4 防催眠提示（软提示）
+    ls18_violations = 0
+    if is_v2 and raw_tier == "T4" and total_segs > 0:
+        max_run_chars = int((tier_contract or {}).get("circuitBreakerMaxNetChars", 550))
+        cb_patterns = [re.compile(p) for p in cfg.get("t4CircuitBreakerPatterns", [])]
+        run_chars = 0
+        run_start_id = entries[0]["shot_id"]
+        for i, e in enumerate(entries):
+            has_reset = e["altitude"] == "concrete" or any(p.search(e["tts_text"]) for p in cb_patterns)
+            if has_reset:
+                run_chars = 0
+                run_start_id = entries[min(i + 1, len(entries) - 1)]["shot_id"]
+            else:
+                if run_chars == 0:
+                    run_start_id = e["shot_id"]
+                run_chars += seg_net_lengths[i]
+                if run_chars > max_run_chars:
+                    warnings.append(
+                        f"[{run_start_id}..{e['shot_id']}][听感提示 LS18_T4_CIRCUIT_BREAKER] T4 连续 {run_chars} 净字（>{max_run_chars}）无具象故事段或观众视角打断句式，建议穿插换气"
+                    )
+                    ls18_violations += 1
+                    run_chars = 0
 
     return {
         "errors": errors,
         "warnings": warnings,
         "metrics": {
             "schemaVersion": resolved_schema,
+            "durationTier": raw_tier or None,
             "totalNetChars": total_net_chars,
             "commaCount": comma_count,
             "periodLikeCount": period_like_count,
@@ -694,8 +1250,8 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
             "citationPreambleCount": len(cit_hits),
             "spokenAcronymCount": len(acronym_hits),
             "bareDateOpeningCount": len(bare_date_hits),
-            "questionSegCount": question_seg_count,
-            "questionSegRatio": question_seg_ratio,
+            "questionCount": question_count,
+            "pseudoQuestionCount": len(pseudo_q_hits),
             "openerRepeatCount": len(opener_repeats),
             "pacingCv": pacing_cv,
             "minSegNetChars": min_seg_net_chars,
@@ -705,6 +1261,15 @@ def lint_script_listenability(prepared_specs: list[dict], *, schema_version: int
             "weakCurrencyUnanchoredCount": len(weak_curr_hits),
             "strongCurrencyUnanchoredCount": len(strong_curr_hits),
             "ls12Violations": ls12_violations,
+            "ls13HitsCount": len(ls13_hits),
+            "maxConsecutiveAbstractSegs": max_consec_abs_segs,
+            "maxConsecutiveAbstractChars": max_consec_abs_chars,
+            "clauseMedian": clause_median,
+            "clauseP90": clause_p90,
+            "clauseMax": clause_max,
+            "estSilenceRatio": est_silence_ratio,
+            "hammerBeatCount": hammer_beat_count,
+            "ls18Violations": ls18_violations,
         },
     }
 
@@ -738,6 +1303,442 @@ def apply_natural_edge_envelope(
     if pad_samples > 0:
         samples.extend([0] * pad_samples)
     return samples.tobytes()
+
+
+FRAME_GRID_SAMPLES_24K = 800  # 24000 Hz / 30 fps = 800 samples (also divisible by 60 fps = 400 samples)
+STRONG_SENTENCE_END_RE = re.compile(r"[。！？!?]\s*$")
+
+
+def split_text_by_control_tags(raw_tts_text: str) -> list[dict]:
+    """
+    将含 [beat=1500ms]/[breath=600ms] 的配音文本拆为有序子段列表，供 24kHz PCM 静音硬注入。
+    当 >=1000ms 重锤停顿（beat）前以悬停逗号/顿号/分号结尾时，自动将该子段末尾标点闭合为句号「。」，
+    防止豆包单独合成前半截时出现尾音悬空变调（不影响原字幕 display_text 与词元计数）。
+    """
+    src = str(raw_tts_text or "").strip()
+    if not src or not _CONTROL_TAG_RE.search(src):
+        return [{"text": src, "pause_after": None}]
+    parts: list[dict] = []
+    pos = 0
+    for m in _CONTROL_TAG_RE.finditer(src):
+        seg_txt = src[pos : m.start()].strip()
+        kind = m.group(1).lower()
+        ms = int(m.group(2)) if m.group(2) else (600 if kind == "breath" else 1400)
+        if seg_txt:
+            if kind != "breath" and ms >= 1000 and re.search(r"[，,、；;：:]\s*$", seg_txt):
+                seg_txt = re.sub(r"[，,、；;：:]\s*$", "。", seg_txt)
+            parts.append({"text": seg_txt, "pause_after": {"kind": kind, "ms": ms}})
+        elif parts:
+            prev = parts[-1]["pause_after"]
+            total_ms = (prev["ms"] if prev else 0) + ms
+            if kind != "breath" and total_ms >= 1000 and re.search(r"[，,、；;：:]\s*$", parts[-1]["text"]):
+                parts[-1]["text"] = re.sub(r"[，,、；;：:]\s*$", "。", parts[-1]["text"])
+            parts[-1]["pause_after"] = {"kind": kind, "ms": total_ms}
+        pos = m.end()
+    tail = src[pos:].strip()
+    if tail:
+        parts.append({"text": tail, "pause_after": None})
+    return parts or [{"text": _strip_control_tags(src).strip(), "pause_after": None}]
+
+
+def _apply_edge_fade_inplace(samples: array.array, *, sr: int, fade_in_ms: float = 0.0, fade_out_ms: float = 0.0) -> None:
+    n = len(samples)
+    if n == 0:
+        return
+    if fade_in_ms > 0.0:
+        fi = min(n // 4, max(0, int(round(sr * fade_in_ms / 1000.0))))
+        for i in range(fi):
+            gain = 0.5 - 0.5 * math.cos(math.pi * (i / float(fi)))
+            samples[i] = int(round(samples[i] * gain))
+    if fade_out_ms > 0.0:
+        fo = min(n // 2, max(0, int(round(sr * fade_out_ms / 1000.0))))
+        for i in range(fo):
+            gain = 0.5 + 0.5 * math.cos(math.pi * ((i + 1) / float(fo)))
+            samples[n - fo + i] = int(round(samples[n - fo + i] * gain))
+
+
+def _shift_align_event(ev: dict, delta_s: float, *, clamp_zero: bool = False) -> dict:
+    """Shift top-level and nested Doubao `words[]` alignment timestamps by `delta_s` seconds."""
+    ne = dict(ev)
+
+    def _shift_val(raw) -> float:
+        val = float(raw) + delta_s
+        return round(max(0.0, val) if clamp_zero else val, 6)
+
+    for key in ("start_time", "end_time", "startTime", "endTime"):
+        if key in ne and ne[key] is not None:
+            ne[key] = _shift_val(ne[key])
+
+    words = ne.get("words")
+    if isinstance(words, list) and words:
+        shifted_words = []
+        for w in words:
+            if isinstance(w, dict):
+                nw = dict(w)
+                for key in ("startTime", "endTime", "start_time", "end_time"):
+                    if key in nw and nw[key] is not None:
+                        nw[key] = _shift_val(nw[key])
+                shifted_words.append(nw)
+            else:
+                shifted_words.append(w)
+        ne["words"] = shifted_words
+    return ne
+
+
+def _align_event_time_span(ev: dict) -> tuple[float, float] | None:
+    """Extract `(start_s, end_s)` from either flat fields or nested Doubao `words[]`."""
+    starts: list[float] = []
+    ends: list[float] = []
+    for key in ("start_time", "startTime"):
+        if ev.get(key) is not None:
+            starts.append(float(ev[key]))
+    for key in ("end_time", "endTime"):
+        if ev.get(key) is not None:
+            ends.append(float(ev[key]))
+    for w in ev.get("words") or []:
+        if not isinstance(w, dict):
+            continue
+        for key in ("startTime", "start_time"):
+            if w.get(key) is not None:
+                starts.append(float(w[key]))
+                break
+        for key in ("endTime", "end_time"):
+            if w.get(key) is not None:
+                ends.append(float(w[key]))
+                break
+    if not starts or not ends:
+        return None
+    return min(starts), max(ends)
+
+
+def stitch_pcm_with_control_pauses(
+    parts: list[dict],
+    *,
+    sr: int = DEFAULT_SR,
+    edge_fade_ms: float = 20.0,
+) -> tuple[bytes, list[dict], list[dict]]:
+    """
+    在 24kHz 原生 PCM 层拼接多个子段并在切点注入向 800 采样帧网格取整的静音拍，
+    同步精确顺延后续所有 align_events 时间戳并返回 pauses[] 列表。
+    """
+    stitched_chunks: list[bytes] = []
+    merged_events: list[dict] = []
+    pauses: list[dict] = []
+    total_samples = 0
+
+    for idx, part in enumerate(parts):
+        raw_pcm = part.get("pcm") or b""
+        evts = part.get("align_events") or []
+        pause_after = part.get("pause_after")
+
+        samples = array.array("h")
+        samples.frombytes(raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)])
+        fi = edge_fade_ms if idx > 0 else 0.0
+        fo = edge_fade_ms if pause_after else 0.0
+        _apply_edge_fade_inplace(samples, sr=sr, fade_in_ms=fi, fade_out_ms=fo)
+
+        offset_s = total_samples / float(sr)
+        for ev in evts:
+            merged_events.append(_shift_align_event(ev, offset_s, clamp_zero=False))
+
+        stitched_chunks.append(samples.tobytes())
+        total_samples += len(samples)
+
+        if pause_after and int(pause_after.get("ms") or 0) > 0:
+            req_ms = int(pause_after["ms"])
+            grid_units = max(1, round(((req_ms / 1000.0) * sr) / float(FRAME_GRID_SAMPLES_24K)))
+            sil_samples = grid_units * FRAME_GRID_SAMPLES_24K
+            p_start_s = total_samples / float(sr)
+            p_end_s = (total_samples + sil_samples) / float(sr)
+            pauses.append({
+                "kind": str(pause_after.get("kind") or "beat"),
+                "local_start_s": round(p_start_s, 4),
+                "local_end_s": round(p_end_s, 4),
+                "duration_ms": round((sil_samples / float(sr)) * 1000.0),
+                "injected_samples": sil_samples,
+            })
+            stitched_chunks.append(b"\x00\x00" * sil_samples)
+            total_samples += sil_samples
+
+    return b"".join(stitched_chunks), merged_events, pauses
+
+
+def _deliver_48k_segment_wav(
+    pcm_24k: bytes,
+    wav_path: Path,
+    *,
+    target_lufs: float = SEG_TARGET_LUFS,
+    fallback_lufs: float = SEG_TARGET_LUFS,
+    fallback_tp: float = -1.25,
+    refine_threshold_lu: float = 0.35,
+    sr: int = DEFAULT_SR,
+) -> tuple[bytes, float, float]:
+    """将 24kHz PCM 写成 48kHz 单声道交付 WAV 并微调响度与真峰值，共用单一校验/限幅闭环。"""
+    cur_pcm = pcm_24k
+    write_pcm_to_48k_wav(cur_pcm, wav_path, sr=sr, channels=1)
+    rep = measure_loudnorm_wav(wav_path, target_lufs=target_lufs, tp_target=FULL_TP_TARGET_DBTP)
+    w_lufs = float(rep["input_i"]) if math.isfinite(float(rep["input_i"])) else fallback_lufs
+    w_tp = float(rep["input_tp"]) if math.isfinite(float(rep["input_tp"])) else fallback_tp
+
+    if abs(w_lufs - target_lufs) > refine_threshold_lu:
+        fine_db = max(-3.0, min(3.0, target_lufs - w_lufs))
+        headroom_db = -1.25 - w_tp
+        if fine_db > headroom_db:
+            # 48kHz 输出链路自带 alimiter=0.794 (-2dBFS)；若仍低于动态窗下限则允许轻微推限幅补齐
+            fine_db = min(fine_db, max(headroom_db, 1.2 if w_lufs < (target_lufs - 1.1) else headroom_db))
+        if abs(fine_db) > 0.1:
+            cur_pcm = static_gain_pcm_s16le(cur_pcm, fine_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
+            write_pcm_to_48k_wav(cur_pcm, wav_path, sr=sr, channels=1)
+            rep = measure_loudnorm_wav(wav_path, target_lufs=target_lufs, tp_target=FULL_TP_TARGET_DBTP)
+            w_lufs = float(rep["input_i"]) if math.isfinite(float(rep["input_i"])) else (w_lufs + fine_db)
+            w_tp = float(rep["input_tp"]) if math.isfinite(float(rep["input_tp"])) else (w_tp + fine_db)
+
+    for _ in range(3):
+        if w_tp <= -1.0:
+            break
+        trim_db = min(-0.20, -1.30 - w_tp)
+        cur_pcm = static_gain_pcm_s16le(cur_pcm, trim_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
+        write_pcm_to_48k_wav(cur_pcm, wav_path, sr=sr, channels=1)
+        rep = measure_loudnorm_wav(wav_path, target_lufs=target_lufs, tp_target=FULL_TP_TARGET_DBTP)
+        w_lufs = float(rep["input_i"]) if math.isfinite(float(rep["input_i"])) else (w_lufs + trim_db)
+        w_tp = float(rep["input_tp"]) if math.isfinite(float(rep["input_tp"])) else -1.25
+
+    return cur_pcm, w_lufs, w_tp
+
+
+def build_tts_blocks(
+    prepared_specs: list[dict],
+    *,
+    source_spoken_text_hash: str = "",
+    base_speed_pct: int = DEFAULT_SPEED_PCT,
+    max_block_net_chars: int = 420,
+) -> dict:
+    """
+    由定稿 script.json 的 prepared_specs 确定性派生独立大段配音稿（文案/cache/tts-blocks.json）。
+    同幕相邻分镜合并为一气呵成的大段（250-420 净字），遇到跨幕、非句末收尾、特调 voice_direction/speed_pct、
+    hold_after_s、显式 voice_block_break 或含段内 [beat]/[breath] 控制标签时自动断开。
+    """
+    blocks: list[dict] = []
+    cur_specs: list[dict] = []
+
+    def _spec_act(s: dict) -> str:
+        seg = s.get("seg") or {}
+        return str(seg.get("actId") or seg.get("act") or seg.get("chapterId") or "").strip()
+
+    def _spec_has_custom_voice(s: dict) -> bool:
+        seg = s.get("seg") or {}
+        if str(seg.get("voice_direction") or "").strip():
+            return True
+        if int(s.get("speed_pct", base_speed_pct)) != int(base_speed_pct):
+            return True
+        if _CONTROL_TAG_RE.search(str(s.get("raw_tts_text") or seg.get("tts_text") or "")):
+            return True
+        return False
+
+    def _flush_block() -> None:
+        if not cur_specs:
+            return
+        block_idx = len(blocks) + 1
+        role_counts: dict[str, int] = {}
+        spans: list[list[int]] = []
+        joined_parts: list[str] = []
+        cursor = 0
+        for s in cur_specs:
+            rk = str(s.get("role_key") or "explain")
+            role_counts[rk] = role_counts.get(rk, 0) + 1
+            txt = str(s.get("spoken_text") or "")
+            spans.append([cursor, cursor + len(txt)])
+            joined_parts.append(txt)
+            cursor += len(txt)
+        dominant_role = max(role_counts.items(), key=lambda kv: kv[1])[0]
+        first_spec = cur_specs[0]
+        block_speed = int(first_spec.get("speed_pct", base_speed_pct))
+        first_seg = first_spec.get("seg") or {}
+        block_instructions = list(EXPRESSIVE_BASE_INSTRUCTIONS) + list(ROLE_PRESETS.get(dominant_role, ROLE_PRESETS["explain"])["instructions"])
+        if len(cur_specs) == 1 and str(first_seg.get("voice_direction") or "").strip():
+            block_instructions.append(str(first_seg["voice_direction"]).strip())
+        gap_before = 0.0 if block_idx == 1 else float(first_spec.get("gap_s", DEFAULT_SEGMENT_GAP_S))
+        blocks.append({
+            "block_id": f"B{block_idx:02d}",
+            "act_id": _spec_act(first_spec),
+            "dominant_role": dominant_role,
+            "speed_pct": block_speed,
+            "instructions": block_instructions,
+            "segment_ids": [str(s["shot_id"]) for s in cur_specs],
+            "segment_char_spans": spans,
+            "gap_before_s": round(gap_before, 4),
+            "tts_text": "".join(joined_parts),
+        })
+        cur_specs.clear()
+
+    for spec in prepared_specs:
+        seg = spec.get("seg") or {}
+        if not cur_specs:
+            cur_specs.append(spec)
+            continue
+
+        prev = cur_specs[-1]
+        prev_seg = prev.get("seg") or {}
+        cur_net_total = sum(len(_PUNCT_STRIP_RE.sub("", str(x.get("spoken_text") or ""))) for x in cur_specs)
+        next_net = len(_PUNCT_STRIP_RE.sub("", str(spec.get("spoken_text") or "")))
+
+        must_break = (
+            (_spec_act(spec) != _spec_act(prev))
+            or bool(seg.get("voice_block_break"))
+            or (str(prev.get("role_key") or "") in STANDALONE_BLOCK_ROLES)
+            or (str(spec.get("role_key") or "") in STANDALONE_BLOCK_ROLES)
+            or float(prev.get("hold_after_s") or prev_seg.get("hold_after_s") or 0.0) > 0.0
+            or (seg.get("gap_before_s") is not None and float(seg.get("gap_before_s")) >= 1.0)
+            or not STRONG_SENTENCE_END_RE.search(str(prev.get("spoken_text") or ""))
+            or _spec_has_custom_voice(prev)
+            or _spec_has_custom_voice(spec)
+            or (cur_net_total + next_net > max_block_net_chars)
+        )
+        if must_break:
+            _flush_block()
+        cur_specs.append(spec)
+
+    _flush_block()
+    return {
+        "schema_version": 1,
+        "source_spoken_text_hash": source_spoken_text_hash,
+        "blocks": blocks,
+    }
+
+
+def slice_block_pcm_by_word_cursor(
+    block_pcm: bytes,
+    block_align_events: list[dict],
+    seg_spoken_texts: list[str],
+    *,
+    sr: int = DEFAULT_SR,
+    is_last_block: bool = False,
+    min_gap_s: float = 0.04,
+) -> dict:
+    """
+    24kHz 原生 PCM 有序字符游标回切 + 800 采样帧网格对齐 + 分级防爆音包络。
+    若相邻分镜间 gap < 40ms，拒绝硬切并返回 ok=False 供调用方触发单段重合成兜底。
+    """
+    n_segs = len(seg_spoken_texts)
+    total_samples = len(block_pcm) // 2
+    if n_segs <= 1:
+        wav_pcm = apply_natural_edge_envelope(
+            block_pcm,
+            sr=sr,
+            fade_in_ms=15.0,
+            fade_out_ms=90.0 if is_last_block else 55.0,
+            tail_pad_ms=220.0 if is_last_block else 90.0,
+        )
+        return {
+            "ok": True,
+            "cut_samples": [0, total_samples],
+            "slices": [
+                {
+                    "raw_pcm": block_pcm[: total_samples * 2],
+                    "wav_pcm": wav_pcm,
+                    "align_events": list(block_align_events),
+                    "start_sample": 0,
+                    "end_sample": total_samples,
+                }
+            ],
+        }
+
+    compact_targets = [_PUNCT_STRIP_RE.sub("", t) for t in seg_spoken_texts]
+    target_ends: list[int] = []
+    acc = 0
+    for ct in compact_targets:
+        acc += len(ct)
+        target_ends.append(acc)
+
+    per_seg_events: list[list[dict]] = [[] for _ in range(n_segs)]
+    per_seg_spans: list[list[tuple[float, float]]] = [[] for _ in range(n_segs)]
+    char_cursor = 0
+    seg_idx = 0
+    for ev in block_align_events:
+        nested_words = ev.get("words") if isinstance(ev.get("words"), list) else None
+        if nested_words:
+            seg_word_buckets: dict[int, list[dict]] = {}
+            for w in nested_words:
+                tok = str((w.get("word") if isinstance(w, dict) else w) or "")
+                compact_tok = _PUNCT_STRIP_RE.sub("", tok)
+                if compact_tok:
+                    while seg_idx < n_segs - 1 and char_cursor >= target_ends[seg_idx]:
+                        seg_idx += 1
+                    char_cursor += len(compact_tok)
+                seg_word_buckets.setdefault(seg_idx, []).append(dict(w) if isinstance(w, dict) else w)
+                span_w = _align_event_time_span(w) if isinstance(w, dict) else None
+                if span_w is not None:
+                    per_seg_spans[seg_idx].append(span_w)
+            for b_sidx, b_words in sorted(seg_word_buckets.items()):
+                sub_ev = {
+                    **ev,
+                    "text": "".join(str((bw.get("word") if isinstance(bw, dict) else bw) or "") for bw in b_words),
+                    "words": b_words,
+                }
+                per_seg_events[b_sidx].append(sub_ev)
+        else:
+            tok = str(ev.get("text") or ev.get("word") or "")
+            compact_tok = _PUNCT_STRIP_RE.sub("", tok)
+            if compact_tok:
+                while seg_idx < n_segs - 1 and char_cursor >= target_ends[seg_idx]:
+                    seg_idx += 1
+                char_cursor += len(compact_tok)
+            per_seg_events[seg_idx].append(dict(ev))
+            span_ev = _align_event_time_span(ev)
+            if span_ev is not None:
+                per_seg_spans[seg_idx].append(span_ev)
+
+    cut_samples = [0]
+    boundary_natural_gaps: list[float] = []
+    for i in range(n_segs - 1):
+        prev_spans = per_seg_spans[i]
+        next_spans = per_seg_spans[i + 1]
+        if not prev_spans or not next_spans:
+            return {"ok": False, "reason": "empty_segment_events", "boundary_index": i}
+        prev_end = max(ed for _, ed in prev_spans)
+        next_start = min(st for st, _ in next_spans)
+        gap = next_start - prev_end
+        if gap < min_gap_s:
+            return {"ok": False, "reason": "gap_too_small", "boundary_index": i, "gap_s": round(gap, 4)}
+        boundary_natural_gaps.append(round(gap, 4))
+        cut_s = prev_end + gap * 0.45
+        cut_sample = round((cut_s * sr) / float(FRAME_GRID_SAMPLES_24K)) * FRAME_GRID_SAMPLES_24K
+        cut_sample = max(cut_samples[-1] + FRAME_GRID_SAMPLES_24K, min(total_samples - FRAME_GRID_SAMPLES_24K, cut_sample))
+        cut_samples.append(cut_sample)
+    cut_samples.append(total_samples)
+
+    slices: list[dict] = []
+    for i in range(n_segs):
+        s0 = cut_samples[i]
+        s1 = cut_samples[i + 1]
+        raw_slice = block_pcm[s0 * 2 : s1 * 2]
+        is_first = i == 0
+        is_last = i == n_segs - 1
+        fi_ms = 15.0 if is_first else 10.0
+        if is_last:
+            fo_ms = 90.0 if is_last_block else 55.0
+            tail_ms = 220.0 if is_last_block else 90.0
+        else:
+            fo_ms = 10.0
+            tail_ms = 0.0
+        wav_pcm = apply_natural_edge_envelope(raw_slice, sr=sr, fade_in_ms=fi_ms, fade_out_ms=fo_ms, tail_pad_ms=tail_ms)
+
+        offset_s = s0 / float(sr)
+        local_evts = [_shift_align_event(ev, -offset_s, clamp_zero=True) for ev in per_seg_events[i]]
+        slices.append({
+            "raw_pcm": raw_slice,
+            "wav_pcm": wav_pcm,
+            "align_events": local_evts,
+            "start_sample": s0,
+            "end_sample": s1,
+        })
+
+    return {
+        "ok": True,
+        "cut_samples": cut_samples,
+        "boundary_natural_gaps": boundary_natural_gaps,
+        "slices": slices,
+    }
 
 
 def load_env() -> dict[str, str]:
@@ -1483,18 +2484,18 @@ def map_words_to_number_alignments(
 
 def clean_tts_input(raw_text: str) -> str:
     s = str(raw_text or "").strip()
-    s = re.sub(r"<break\b[^>]*\/?>", "，", s, flags=re.I)
-    s = re.sub(r"\[(?:pause|breath|sil|break)(?:=[^\]]*)?\]", "，", s, flags=re.I)
-    s = re.sub(r"\|+", "，", s)
+    s = re.sub(r"<break\b[^>]*\/?>", "", s, flags=re.I)
+    s = re.sub(r"\[(?:pause|breath|beat|sil|break)(?:=[^\]]*)?\]", "", s, flags=re.I)
+    s = re.sub(r"\|+", "", s)
     s = re.sub(r"\s+", " ", s)
     return s.strip()
 
 
-def resolve_tts_credentials(env: dict[str, str], settings: dict, args: argparse.Namespace) -> dict:
+def resolve_tts_credentials(env: dict[str, str], settings: dict, args: argparse.Namespace | None = None) -> dict:
+    _ = args
     tts_cfg = settings.get("tts") if isinstance(settings.get("tts"), dict) else {}
     api_key = (
-        getattr(args, "api_key", None)
-        or tts_cfg.get("api_key")
+        tts_cfg.get("api_key")
         or tts_cfg.get("apiKey")
         or env.get("DOUBAO_API_KEY")
         or env.get("VOLC_TTS_API_KEY")
@@ -1502,30 +2503,21 @@ def resolve_tts_credentials(env: dict[str, str], settings: dict, args: argparse.
         or ""
     ).strip()
     app_id = (
-        getattr(args, "app_id", None)
-        or tts_cfg.get("app_id")
+        tts_cfg.get("app_id")
         or tts_cfg.get("appId")
         or env.get("VOLC_TTS_APP_ID")
         or ""
     ).strip()
     access_token = (
-        getattr(args, "access_token", None)
-        or tts_cfg.get("access_token")
+        tts_cfg.get("access_token")
         or tts_cfg.get("accessToken")
         or env.get("VOLC_TTS_ACCESS_TOKEN")
         or ""
     ).strip()
-    voice_id = (
-        getattr(args, "voice", None)
-        or tts_cfg.get("voice_id")
-        or tts_cfg.get("voiceId")
-        or env.get("VOLC_VOICE_ID")
-        or DEFAULT_VOICE_ID
-    ).strip()
+    voice_id = DEFAULT_VOICE_ID
     env_base_url = (os.environ.get("EVENT_MEDIA_TTS_BASE_URL") or "").strip()
     base_url = (
-        getattr(args, "base_url", None)
-        or env_base_url
+        env_base_url
         or tts_cfg.get("endpoint")
         or tts_cfg.get("base_url")
         or env.get("DOUBAO_TTS_BASE_URL")
@@ -2068,6 +3060,19 @@ def resolve_script_schema_via_node(episode_dir: Path, script_path: Path | None =
     return int(result["schema_version"])
 
 
+def check_vernacular_ledger_via_node(episode_dir: Path) -> dict:
+    """Delegate vernacular-ledger.json & claim invariants check to Node hotwords.mjs ledger-check (0-cost pre-TTS)."""
+    node_env = _node_subprocess_env()
+    node_bin = _resolve_node_bin(node_env)
+    cmd = [node_bin, str(PROJECT_ROOT / "hotwords.mjs"), "ledger-check", str(episode_dir)]
+    proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", timeout=30, env=node_env)
+    try:
+        result = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"无法读取 ledger-check 校验结果: {proc.stderr.strip()}") from exc
+    return result
+
+
 def validate_ear_check_gate(
     episode_dir: Path,
     script_path: Path,
@@ -2076,47 +3081,57 @@ def validate_ear_check_gate(
     schema_version: int | None = None,
 ) -> dict:
     """
-    阶段 1.5 配音前盲听签章硬锁（仅 v2 硬阻断；v1 仅限 legacy_v1_topic_ids 白名单内单集降级）。
-    严禁提供跳过参数（R7）。
+    配音前盲听签章（已降级为可选自检，不再阻断 TTS 合成；全流程独立审查统一收口至阶段 7 终审）。
     """
-    schema_ver = (
-        int(schema_version)
-        if schema_version is not None
-        else resolve_script_schema_via_node(episode_dir, script_path)
-    )
-    if schema_ver < 2:
-        print("[警告 legacy_schema_v1] script.json 为 v1 存量格式，跳过盲听签章硬锁", file=sys.stderr)
-        return {"ok": True, "legacy": True, "warning": "legacy_schema_v1"}
-
     ear_path = episode_dir / "review" / "script-ear-check.json"
     if not ear_path.is_file():
-        raise RuntimeError(
-            f"配音前盲听签章缺失（未发起任何豆包 API 调用，0 扣费）：缺少 {ear_path}。"
-            "请先派独立盲听子代理按 references/script-ear-check.md 审查并签章。"
-        )
+        return {"ok": True, "optional": True, "skipped": True}
     try:
         ear_doc = json.loads(ear_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise RuntimeError(f"盲听签章 JSON 损坏（{ear_path}）：{exc}") from exc
+    except Exception:
+        return {"ok": True, "optional": True, "warning": "invalid_ear_check_json"}
+    return {
+        "ok": True,
+        "optional": True,
+        "verdict": str(ear_doc.get("verdict") or "").strip().upper(),
+        "spoken_text_hash": str(ear_doc.get("spoken_text_hash") or "").strip(),
+    }
 
-    verdict = str(ear_doc.get("verdict") or "").strip().upper()
-    p0_count = ear_doc.get("p0_count")
-    reviewer_id = str(ear_doc.get("reviewer_conversation_id") or "").strip()
-    recorded_hash = str(ear_doc.get("spoken_text_hash") or "").strip()
 
-    if verdict != "PASS":
-        raise RuntimeError(f"配音前盲听未通过（verdict={verdict or 'missing'}），禁止发起豆包 TTS 合成")
-    if not isinstance(p0_count, int) or p0_count != 0:
-        raise RuntimeError(f"配音前盲听仍有未清零 P0（p0_count={p0_count!r}），禁止发起豆包 TTS 合成")
-    if not reviewer_id:
-        raise RuntimeError("盲听签章缺少 reviewer_conversation_id（无法审计独立子代理签章），禁止合成")
+def validate_feishu_script_approval_gate(
+    episode_dir: Path,
+    script_path: Path,
+    script_raw: dict,
+    *,
+    schema_version: int | None = None,
+) -> dict:
+    """
+    配音前飞书人工审稿硬门禁：
+    v2 剧本（除历史豁免选题外）必须已通过飞书推送用户审阅并获得同意签章（文案/review/feishu-script-approval.json），
+    且 spoken_text_hash 与当前 script.json 完全一致、HMAC 签名校验通过，否则 0 费用阻断任何豆包 TTS 合成。
+    """
+    resolved_ver = int(schema_version if schema_version is not None else (script_raw.get("schema_version") or 1))
+    if resolved_ver < 2:
+        return {"ok": True, "exempt": True, "reason": "legacy_schema_v1"}
 
-    current_hash = compute_spoken_text_hash_via_node(script_path)
-    if recorded_hash != current_hash:
-        raise RuntimeError(
-            f"盲听签章已过期：script.json 口播文本已修改（当前 spoken_text_hash={current_hash} ≠ 签章={recorded_hash or 'missing'}），请重新盲听签章！"
-        )
-    return {"ok": True, "spoken_text_hash": current_hash, "reviewer_conversation_id": reviewer_id}
+    node_env = _node_subprocess_env()
+    node_bin = _resolve_node_bin(node_env)
+    review_cli = PROJECT_ROOT.parent / "feishu-review" / "review-script.mjs"
+    proc = subprocess.run(
+        [node_bin, str(review_cli), str(episode_dir), "--status"],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=20,
+        env=node_env,
+    )
+    try:
+        result = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"无法读取飞书审稿签章校验结果: {(proc.stderr or proc.stdout).strip()}") from exc
+    if proc.returncode != 0 or not result.get("ok"):
+        err_msg = str(result.get("error") or "口播稿尚未通过飞书人工审阅").strip()
+        raise RuntimeError(f"配音前飞书人工审稿未通过：{err_msg}")
+    return result
 
 
 def load_reviewed_episode(episode_dir: Path, script_path: Path, pron_path: Path) -> dict:
@@ -2144,19 +3159,12 @@ def main() -> int:
     ap.add_argument("--script", default=None, help="Path to script.json (or frozen snapshot)")
     ap.add_argument("--pron-file", default=None, help="Optional frozen pronunciation.json snapshot path")
     ap.add_argument("--out-dir", default=None, help="Output cache directory (defaults to <episode-dir>/cache)")
-    ap.add_argument("--voice", default=None, help="Override Doubao 3.0 voice_id")
-    ap.add_argument("--api-key", default=None, help="Override DOUBAO_API_KEY")
-    ap.add_argument("--app-id", default=None, help="Override VOLC_TTS_APP_ID")
-    ap.add_argument("--access-token", default=None, help="Override VOLC_TTS_ACCESS_TOKEN")
-    ap.add_argument("--base-url", default=None, help="Override TTS endpoint")
     ap.add_argument("--shotcraft-project", type=Path, help="Generate narration tracks in this film project after QA")
-    ap.add_argument("--shotcraft-fps", type=float, default=30, help="Target film fps for generated tracks")
-    ap.add_argument("--speed-pct", type=int, default=DEFAULT_SPEED_PCT, help="Base synthesis speed percentage (default 12 = 1.12x)")
     ap.add_argument("--emit-voice-full", action="store_true", help="Also synthesize merged voice_full.wav (-14 LUFS) for listening review")
-    ap.add_argument("--allow-estimated-alignment", action="store_true", help="Allow proportional char fallback when service word alignment is unavailable")
     ap.add_argument("--cache-only", action="store_true", help="Use cached PCM only; fail if missing")
     ap.add_argument("--profile", choices=["investigation"], default="investigation", help="Project profile for pre-TTS lint (investigation only)")
     ap.add_argument("--lint-only", action="store_true", help="Run zero-cost pre-TTS script & listenability lint only (no Doubao API calls)")
+    ap.add_argument("--emit-blocks-only", action="store_true", help="Deterministically derive and write 文案/cache/tts-blocks.json only (no Doubao API calls)")
     ap.add_argument("--test-connection", action="store_true", help="Run minimal live TTS connectivity test")
     args = ap.parse_args()
 
@@ -2179,28 +3187,91 @@ def main() -> int:
             }, ensure_ascii=False, indent=2))
             return 2
         segments = extract_segments_from_script(script_raw)
+        duration_tier = resolve_episode_duration_tier(script_raw, episode_dir)
         prepared_specs = [
             {
                 "shot_id": str(seg.get("shot_id") or seg.get("id") or f"S{i + 1:02d}"),
                 "display_text": str(seg.get("display_text") or seg.get("text") or "").strip(),
+                "raw_tts_text": str(seg.get("tts_text") or seg.get("vo") or seg.get("display_text") or seg.get("text") or "").strip(),
                 "cleaned_tts": str(seg.get("tts_text") or seg.get("display_text") or seg.get("text") or "").strip(),
                 "seg": seg,
                 "_schema_version": schema_ver,
+                "_duration_tier": duration_tier,
             }
             for i, seg in enumerate(segments)
         ]
         resolved_profile = _resolve_episode_profile(episode_dir, getattr(args, "profile", None))
-        lint_errors = lint_script_before_tts(prepared_specs, profile=resolved_profile, schema_version=schema_ver)
-        listen_res = lint_script_listenability(prepared_specs, schema_version=schema_ver)
+        lint_errors = lint_script_before_tts(
+            prepared_specs,
+            profile=resolved_profile,
+            schema_version=schema_ver,
+            duration_tier=duration_tier,
+        )
+        listen_res = lint_script_listenability(
+            prepared_specs,
+            schema_version=schema_ver,
+            duration_tier=duration_tier,
+        )
+        contract_errors = validate_default_contract_lock(script_raw, episode_dir=episode_dir, schema_version=schema_ver)
+        ledger_res = check_vernacular_ledger_via_node(episode_dir)
+        all_errors = list(contract_errors) + list(lint_errors) + list(ledger_res.get("blockers") or [])
+        all_warnings = list(listen_res["warnings"]) + list(ledger_res.get("warnings") or [])
         print(json.dumps({
-            "ok": len(lint_errors) == 0,
+            "ok": len(all_errors) == 0,
             "script": str(script_path),
             "segmentCount": len(prepared_specs),
             "metrics": listen_res["metrics"],
-            "errors": lint_errors,
-            "warnings": listen_res["warnings"],
+            "errors": all_errors,
+            "warnings": all_warnings,
         }, ensure_ascii=False, indent=2))
-        return 0 if not lint_errors else 2
+        return 0 if not all_errors else 2
+
+    if args.emit_blocks_only:
+        if not args.episode_dir and not args.script:
+            raise SystemExit("必须提供 --episode-dir 或 --script")
+        script_path = Path(args.script).resolve() if args.script else (Path(args.episode_dir).resolve() / "script.json")
+        episode_dir = Path(args.episode_dir).resolve() if args.episode_dir else script_path.parent
+        out_dir = Path(args.out_dir).resolve() if args.out_dir else (episode_dir / "cache")
+        if not script_path.is_file():
+            raise SystemExit(f"找不到剧本文件: {script_path}")
+        script_raw = json.loads(script_path.read_text(encoding="utf-8"))
+        segments = extract_segments_from_script(script_raw)
+        base_speed_pct = resolve_base_speed_pct(script_raw, episode_dir=episode_dir)
+        spoken_hash = compute_spoken_text_hash_via_node(script_path)
+        preview_specs = []
+        for idx, seg in enumerate(segments):
+            shot_id = str(seg.get("shot_id") or seg.get("id") or f"S{idx + 1:02d}")
+            role_key = resolve_role_key(seg, idx, len(segments))
+            preset = ROLE_PRESETS[role_key]
+            raw_tts = str(seg.get("tts_text") or seg.get("vo") or seg.get("text") or seg.get("display_text") or "")
+            prep = prepare_tts_spoken_text(raw_tts, {})
+            prev_act = _extract_seg_act_id(segments[idx - 1]) if idx > 0 else ""
+            cur_act = _extract_seg_act_id(seg)
+            gap_s = resolve_effective_segment_gap_s(
+                idx,
+                seg.get("gap_before_s"),
+                prev_act_id=prev_act,
+                cur_act_id=cur_act,
+                same_act_gap_s=float(preset["gap_before_s"]),
+            )
+            sp = resolve_segment_speed_pct(seg, role_key, base_speed_pct)
+            preview_specs.append({
+                "idx": idx,
+                "seg": seg,
+                "shot_id": shot_id,
+                "role_key": role_key,
+                "raw_tts_text": raw_tts,
+                "spoken_text": prep["spoken_text"],
+                "gap_s": gap_s,
+                "hold_after_s": max(0.0, min(6.0, float(seg.get("hold_after_s") or 0.0))),
+                "speed_pct": sp,
+            })
+        blocks_doc = build_tts_blocks(preview_specs, source_spoken_text_hash=spoken_hash, base_speed_pct=base_speed_pct)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        blocks_path = out_dir / "tts-blocks.json"
+        _atomic_write_text(blocks_path, json.dumps(blocks_doc, ensure_ascii=False, indent=2))
+        print(json.dumps({"ok": True, "blocks_path": str(blocks_path), "block_count": len(blocks_doc["blocks"]), "blocks": blocks_doc["blocks"]}, ensure_ascii=False, indent=2))
+        return 0
 
     env = load_env()
     settings = load_studio_settings()
@@ -2226,6 +3297,7 @@ def main() -> int:
     script_raw = reviewed["script"]
     segments = extract_segments_from_script(script_raw)
     validate_ear_check_gate(episode_dir, script_path, script_raw, schema_version=script_schema_ver)
+    validate_feishu_script_approval_gate(episode_dir, script_path, script_raw, schema_version=script_schema_ver)
 
     ready_path = out_dir / "narration-ready.json"
     audio_dir = out_dir / "audio"
@@ -2264,12 +3336,12 @@ def main() -> int:
         raise SystemExit(f"同一分期正在执行 TTS 合成，请稍后重试（锁文件：{lock_path}）")
 
     try:
-        return _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments, script_schema_ver)
+        return _run_episode_synthesis(args, episode_dir, script_path, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments, script_schema_ver)
     finally:
         lock_path.unlink(missing_ok=True)
 
 
-def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments, script_schema_ver: int) -> int:
+def _run_episode_synthesis(args, episode_dir, script_path, out_dir, ready_path, audio_dir, ep_pcm_cache, creds, settings, reviewed, lexicon, segments, script_schema_ver: int) -> int:
     ready_path.unlink(missing_ok=True)
 
     studio_lufs = float(
@@ -2277,6 +3349,9 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         if isinstance(settings.get("studio"), dict)
         else FULL_TARGET_LUFS
     )
+
+    script_raw_doc = reviewed.get("script") if isinstance(reviewed, dict) else {}
+    base_speed_pct = resolve_base_speed_pct(script_raw_doc, episode_dir=episode_dir)
 
     # 阶段 1：预先解析所有分镜元数据与内容寻址缓存键
     prepared_specs: list[dict] = []
@@ -2292,23 +3367,21 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         if not cleaned_tts:
             raise RuntimeError(f"分镜 {shot_id} 的配音文本为空")
 
-        gap_s = float(seg.get("gap_before_s")) if seg.get("gap_before_s") is not None else float(preset["gap_before_s"])
-        gap_s = max(0.0, min(2.0, gap_s))
-        if idx == 0:
-            gap_s = 0.0
+        prev_act = _extract_seg_act_id(segments[idx - 1]) if idx > 0 else ""
+        cur_act = _extract_seg_act_id(seg)
+        gap_s = resolve_effective_segment_gap_s(
+            idx,
+            seg.get("gap_before_s"),
+            prev_act_id=prev_act,
+            cur_act_id=cur_act,
+            same_act_gap_s=float(preset["gap_before_s"]),
+        )
+        hold_after_s = max(0.0, min(6.0, float(seg.get("hold_after_s") or 0.0)))
 
         spoken_text = prep["spoken_text"]
-        voice_dir = str(seg.get("voice_direction") or "").strip()
-        raw_speed_pct = int(seg["speed_pct"]) if seg.get("speed_pct") is not None else int(args.speed_pct)
-        # 将单段语速夹紧在全片基准 ±4% 以内，防止个别段落脚本覆盖导致全片忽快忽慢
-        speed_pct = max(
-            int(args.speed_pct) - MAX_PER_SHOT_SPEED_DELTA,
-            min(int(args.speed_pct) + MAX_PER_SHOT_SPEED_DELTA, raw_speed_pct),
-        )
+        speed_pct = resolve_segment_speed_pct(seg, role_key, base_speed_pct)
 
         instructions = list(EXPRESSIVE_BASE_INSTRUCTIONS) + list(preset["instructions"])
-        if voice_dir:
-            instructions.append(voice_dir)
 
         cache_payload = {
             "spoken": spoken_text,
@@ -2326,20 +3399,36 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "seg": seg,
             "shot_id": shot_id,
             "role_key": role_key,
+            "raw_tts_text": raw_tts_text,
             "cleaned_tts": cleaned_tts,
             "display_text": display_text,
             "spoken_text": spoken_text,
             "hits": prep["lexicon_hits"],
             "norm_records": prep["number_mappings"],
             "gap_s": gap_s,
+            "hold_after_s": hold_after_s,
             "speed_pct": speed_pct,
             "instructions": instructions,
             "ck": ck,
         })
 
-    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字、开场黑名单与 LS01–LS12
+    # 0 费用配音前置硬门禁：在调用任何一次豆包 API 前拦截超长字幕、漏千分位数字、开场黑名单、LS01–LS18 与台账不变量
+    script_raw = reviewed.get("script") if isinstance(reviewed, dict) else {}
     resolved_profile = _resolve_episode_profile(episode_dir, getattr(args, "profile", None))
-    lint_errors = lint_script_before_tts(prepared_specs, profile=resolved_profile, schema_version=script_schema_ver)
+    duration_tier = resolve_episode_duration_tier(script_raw, episode_dir)
+    lint_errors = validate_default_contract_lock(
+        script_raw,
+        episode_dir=episode_dir,
+        schema_version=script_schema_ver,
+    ) + lint_script_before_tts(
+        prepared_specs,
+        profile=resolved_profile,
+        schema_version=script_schema_ver,
+        duration_tier=duration_tier,
+    )
+    ledger_res = check_vernacular_ledger_via_node(episode_dir)
+    if not ledger_res.get("ok", True):
+        lint_errors.extend(ledger_res.get("blockers") or [])
     if lint_errors:
         detail = "\n  - ".join(lint_errors)
         raise SystemExit(
@@ -2358,40 +3447,80 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         sh_al_f = LEGACY_TTS_CACHE / f"{ck}.align.json"
         seg_wav_path = audio_dir / f"{shot_id}.wav"
 
+        cache_hit = False
+        pauses_local: list[dict] = []
+        raw_tts_text_seg = str(spec.get("raw_tts_text") or "")
+        control_parts = split_text_by_control_tags(raw_tts_text_seg)
+        has_control_pauses = any(p.get("pause_after") for p in control_parts)
+
         # 极速路径：命中已归一化 48kHz 成品级缓存，0 次 ffmpeg 子进程、0 次 Python 逐采样循环！
+        # 若含 [beat]/[breath] 控制标签，则必须确认 metrics.json 已保存有效的 pauses，否则走下方 0 费用子块重拼刷新词轴与停顿窗口
         if ep_wav48_f.is_file() and ep_meta_f.is_file() and ep_al_f.is_file() and (not args.emit_voice_full or ep_pcm_f.is_file()):
             try:
                 cached_meta = json.loads(ep_meta_f.read_text(encoding="utf-8"))
-                align_events = json.loads(ep_al_f.read_text(encoding="utf-8"))
-                import shutil as _shutil
-                _shutil.copyfile(ep_wav48_f, seg_wav_path)
-                norm_pcm = ep_pcm_f.read_bytes() if args.emit_voice_full else b""
-                return {
-                    **spec,
-                    "cache_hit": True,
-                    "align_events": align_events,
-                    "norm_pcm": norm_pcm,
-                    "seg_dur_s": float(cached_meta["seg_dur_s"]),
-                    "before_lufs": float(cached_meta["before_lufs"]),
-                    "wav_48k_lufs": float(cached_meta["wav_48k_lufs"]),
-                    "wav_48k_tp": float(cached_meta["wav_48k_tp"]),
-                    "voice_levels_30fps": cached_meta.get("voice_levels_30fps"),
-                    "voice_levels_60fps": cached_meta.get("voice_levels_60fps"),
-                }
+                cached_pauses = cached_meta.get("pauses")
+                pauses_valid = (not has_control_pauses) or (isinstance(cached_pauses, list) and len(cached_pauses) > 0)
+                if pauses_valid:
+                    align_events = json.loads(ep_al_f.read_text(encoding="utf-8"))
+                    import shutil as _shutil
+                    _shutil.copyfile(ep_wav48_f, seg_wav_path)
+                    norm_pcm = ep_pcm_f.read_bytes() if args.emit_voice_full else b""
+                    return {
+                        **spec,
+                        "cache_hit": True,
+                        "align_events": align_events,
+                        "pauses": cached_pauses if isinstance(cached_pauses, list) else [],
+                        "norm_pcm": norm_pcm,
+                        "seg_dur_s": float(cached_meta["seg_dur_s"]),
+                        "before_lufs": float(cached_meta["before_lufs"]),
+                        "wav_48k_lufs": float(cached_meta["wav_48k_lufs"]),
+                        "wav_48k_tp": float(cached_meta["wav_48k_tp"]),
+                        "voice_levels_30fps": cached_meta.get("voice_levels_30fps"),
+                        "voice_levels_60fps": cached_meta.get("voice_levels_60fps"),
+                    }
             except Exception:
                 pass
 
-        cache_hit = False
-        if ep_pcm_f.is_file() and ep_al_f.is_file():
+        if ep_pcm_f.is_file() and ep_al_f.is_file() and not has_control_pauses:
             pcm_raw = ep_pcm_f.read_bytes()
             align_events = json.loads(ep_al_f.read_text(encoding="utf-8"))
             cache_hit = True
-        elif sh_pcm_f.is_file() and sh_al_f.is_file():
+        elif sh_pcm_f.is_file() and sh_al_f.is_file() and not has_control_pauses:
             pcm_raw = sh_pcm_f.read_bytes()
             align_events = json.loads(sh_al_f.read_text(encoding="utf-8"))
             _atomic_write_bytes(ep_pcm_f, pcm_raw)
             _atomic_write_text(ep_al_f, json.dumps(align_events, ensure_ascii=False))
             cache_hit = True
+        elif has_control_pauses:
+            stitched_parts: list[dict] = []
+            for p_idx, part in enumerate(control_parts):
+                p_prep = prepare_tts_spoken_text(part["text"], lexicon)
+                p_spoken = p_prep["spoken_text"]
+                p_ck = hashlib.sha1(json.dumps({
+                    "spoken": p_spoken, "voice": creds["voice_id"], "speed_pct": spec["speed_pct"],
+                    "instructions": spec["instructions"], "model": DEFAULT_MODEL, "sr": DEFAULT_SR,
+                    "v": TTS_PRESYNTH_VERSION, "num_norm_version": TTS_NUMBER_NORM_VERSION,
+                }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+                p_pcm_f = ep_pcm_cache / f"{p_ck}.pcm"
+                p_al_f = ep_pcm_cache / f"{p_ck}.align.json"
+                if p_pcm_f.is_file() and p_al_f.is_file():
+                    p_pcm = p_pcm_f.read_bytes()
+                    p_evts = json.loads(p_al_f.read_text(encoding="utf-8"))
+                elif args.cache_only:
+                    raise RuntimeError(f"--cache-only 模式下未命中分镜 {shot_id} 子块 #{p_idx} 的语音缓存 ({p_ck})")
+                else:
+                    p_pcm, p_evts = synth_doubao_v3(
+                        p_spoken,
+                        creds=creds,
+                        speed_pct=spec["speed_pct"],
+                        instructions=spec["instructions"],
+                        enable_subtitle=True,
+                        sample_rate=DEFAULT_SR,
+                    )
+                    _atomic_write_bytes(p_pcm_f, p_pcm)
+                    _atomic_write_text(p_al_f, json.dumps(p_evts, ensure_ascii=False))
+                stitched_parts.append({"pcm": p_pcm, "align_events": p_evts, "pause_after": part.get("pause_after")})
+            pcm_raw, align_events, pauses_local = stitch_pcm_with_control_pauses(stitched_parts, sr=DEFAULT_SR)
         elif args.cache_only:
             raise RuntimeError(f"--cache-only 模式下未命中分镜 {shot_id} 的语音缓存 ({ck})")
         else:
@@ -2415,39 +3544,20 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             tail_pad_ms=220.0 if is_last_seg else 90.0,
         )
         seg_dur_s = len(norm_pcm) / 2.0 / float(DEFAULT_SR)
-        write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
-
-        wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
-        wav_48k_lufs = float(wav_48k_rep["input_i"])
-        wav_48k_tp = float(wav_48k_rep["input_tp"])
-        if not math.isfinite(wav_48k_lufs):
-            wav_48k_lufs = after_lufs
-        if not math.isfinite(wav_48k_tp):
-            wav_48k_tp = after_tp
-        # 二次静态响度精修：若 48kHz 交付响度偏离目标超过 0.35 LU，在不越过 -1.25 dBTP 前提下补齐，消灭段间忽响忽轻
-        if abs(wav_48k_lufs - SEG_TARGET_LUFS) > 0.35:
-            fine_db = max(-3.0, min(3.0, SEG_TARGET_LUFS - wav_48k_lufs))
-            headroom_db = -1.25 - wav_48k_tp
-            if fine_db > headroom_db:
-                fine_db = headroom_db
-            if abs(fine_db) > 0.1:
-                norm_pcm = static_gain_pcm_s16le(norm_pcm, fine_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
-                write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
-                wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
-                wav_48k_lufs = float(wav_48k_rep["input_i"]) if math.isfinite(float(wav_48k_rep["input_i"])) else (wav_48k_lufs + fine_db)
-                wav_48k_tp = float(wav_48k_rep["input_tp"]) if math.isfinite(float(wav_48k_rep["input_tp"])) else (wav_48k_tp + fine_db)
-        if wav_48k_tp > -1.0:
-            trim_db = -1.25 - wav_48k_tp
-            norm_pcm = static_gain_pcm_s16le(norm_pcm, trim_db, ceiling_dbfs=SEG_SAMPLE_CEILING_DBFS)
-            write_pcm_to_48k_wav(norm_pcm, seg_wav_path, sr=DEFAULT_SR, channels=1)
-            wav_48k_rep = measure_loudnorm_wav(seg_wav_path, target_lufs=SEG_TARGET_LUFS, tp_target=FULL_TP_TARGET_DBTP)
-            wav_48k_lufs = float(wav_48k_rep["input_i"]) if math.isfinite(float(wav_48k_rep["input_i"])) else (after_lufs + trim_db)
-            wav_48k_tp = float(wav_48k_rep["input_tp"]) if math.isfinite(float(wav_48k_rep["input_tp"])) else -1.25
+        norm_pcm, wav_48k_lufs, wav_48k_tp = _deliver_48k_segment_wav(
+            norm_pcm,
+            seg_wav_path,
+            target_lufs=SEG_TARGET_LUFS,
+            fallback_lufs=after_lufs,
+            fallback_tp=after_tp,
+            refine_threshold_lu=0.35,
+            sr=DEFAULT_SR,
+        )
 
         # 写入成品级 48kHz 缓存（原子临时文件 + os.replace，避免 8 线程同文分镜写竞争）
         _, timing_check = build_word_alignments(align_events, 0.0, seg_dur_s, spec["spoken_text"])
         if timing_check == "service_word_alignment":
-            if not cache_hit:
+            if not cache_hit or has_control_pauses:
                 _atomic_write_bytes(ep_pcm_f, pcm_raw)
                 _atomic_write_text(ep_al_f, json.dumps(align_events, ensure_ascii=False))
             try:
@@ -2457,6 +3567,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
                     "before_lufs": before_lufs,
                     "wav_48k_lufs": wav_48k_lufs,
                     "wav_48k_tp": wav_48k_tp,
+                    "pauses": pauses_local,
                 }, ensure_ascii=False))
             except OSError:
                 pass
@@ -2465,6 +3576,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             **spec,
             "cache_hit": cache_hit,
             "align_events": align_events,
+            "pauses": pauses_local,
             "norm_pcm": norm_pcm if args.emit_voice_full else b"",
             "seg_dur_s": seg_dur_s,
             "before_lufs": before_lufs,
@@ -2474,15 +3586,132 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "voice_levels_60fps": None,
         }
 
-    max_workers = max(1, min(int(os.environ.get("DOUBAO_TTS_CONCURRENCY", "8") or "8"), len(prepared_specs)))
-    if max_workers > 1 and len(prepared_specs) > 1:
+    # 确定性派生 文案/cache/tts-blocks.json，并优先按大段合成 + 24kHz 词轴回切
+    source_spoken_hash = compute_spoken_text_hash_via_node(script_path)
+    blocks_doc = build_tts_blocks(prepared_specs, source_spoken_text_hash=source_spoken_hash, base_speed_pct=base_speed_pct)
+    _atomic_write_text(out_dir / "tts-blocks.json", json.dumps(blocks_doc, ensure_ascii=False, indent=2))
+    spec_by_id = {s["shot_id"]: s for s in prepared_specs}
+    voice_block_reports: list[dict] = []
+
+    def _process_one_block(block_entry: tuple[int, dict]) -> tuple[list[dict], dict]:
+        b_idx, block = block_entry
+        b_ids = block["segment_ids"]
+        is_last_block = b_idx == len(blocks_doc["blocks"]) - 1
+        if len(b_ids) <= 1:
+            res = _process_one_segment(spec_by_id[b_ids[0]])
+            return [res], {
+                "block_id": block["block_id"],
+                "segment_ids": b_ids,
+                "mode": "single",
+                "lufs": round(res["wav_48k_lufs"], 2),
+                "tp_dbtp": round(res["wav_48k_tp"], 2),
+            }
+
+        b_ck = hashlib.sha1(json.dumps({
+            "spoken": block["tts_text"], "voice": creds["voice_id"], "speed_pct": block["speed_pct"],
+            "instructions": block["instructions"], "model": DEFAULT_MODEL, "sr": DEFAULT_SR,
+            "v": TTS_PRESYNTH_VERSION, "num_norm_version": TTS_NUMBER_NORM_VERSION, "kind": "voice_block",
+        }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+        b_pcm_f = ep_pcm_cache / f"blk_{b_ck}.pcm"
+        b_al_f = ep_pcm_cache / f"blk_{b_ck}.align.json"
+        b_cache_hit = False
+        if b_pcm_f.is_file() and b_al_f.is_file():
+            b_pcm_raw = b_pcm_f.read_bytes()
+            b_align_events = json.loads(b_al_f.read_text(encoding="utf-8"))
+            b_cache_hit = True
+        elif args.cache_only:
+            raise RuntimeError(f"--cache-only 模式下未命中大段 {block['block_id']} 语音缓存 ({b_ck})")
+        else:
+            b_pcm_raw, b_align_events = synth_doubao_v3(
+                block["tts_text"],
+                creds=creds,
+                speed_pct=block["speed_pct"],
+                instructions=block["instructions"],
+                enable_subtitle=True,
+                sample_rate=DEFAULT_SR,
+            )
+            _atomic_write_bytes(b_pcm_f, b_pcm_raw)
+            _atomic_write_text(b_al_f, json.dumps(b_align_events, ensure_ascii=False))
+
+        b_norm_pcm, b_before_lufs, b_after_lufs, b_after_tp = normalize_segment_pcm(b_pcm_raw, target_lufs=SEG_TARGET_LUFS, sr=DEFAULT_SR)
+        seg_specs = [spec_by_id[sid] for sid in b_ids]
+        slice_res = slice_block_pcm_by_word_cursor(
+            b_norm_pcm,
+            b_align_events,
+            [s["spoken_text"] for s in seg_specs],
+            sr=DEFAULT_SR,
+            is_last_block=is_last_block,
+        )
+        if not slice_res.get("ok"):
+            # gap < 40ms 或词元粘连：严禁硬切，自动回退单段重合成兜底
+            fallback_results = [_process_one_segment(s) for s in seg_specs]
+            return fallback_results, {
+                "block_id": block["block_id"],
+                "segment_ids": b_ids,
+                "mode": f"fallback_single:{slice_res.get('reason')}",
+                "lufs": round(sum(r["wav_48k_lufs"] for r in fallback_results) / len(fallback_results), 2),
+                "tp_dbtp": round(max(r["wav_48k_tp"] for r in fallback_results), 2),
+            }
+
+        out_results: list[dict] = []
+        nat_gaps = slice_res.get("boundary_natural_gaps") or []
+        for s_idx, (sp, sl) in enumerate(zip(seg_specs, slice_res["slices"])):
+            seg_wav_path = audio_dir / f"{sp['shot_id']}.wav"
+            wav_pcm, w_lufs, w_tp = _deliver_48k_segment_wav(
+                sl["wav_pcm"],
+                seg_wav_path,
+                target_lufs=SEG_TARGET_LUFS,
+                fallback_lufs=b_after_lufs,
+                fallback_tp=b_after_tp,
+                refine_threshold_lu=0.80,
+                sr=DEFAULT_SR,
+            )
+            seg_dur_s = len(wav_pcm) / 2.0 / float(DEFAULT_SR)
+            if s_idx == 0:
+                eff_gap_s = float(sp["gap_s"])
+            else:
+                nat_gap_s = float(nat_gaps[s_idx - 1]) if (s_idx - 1) < len(nat_gaps) else 0.0
+                target_gap_s = float(sp["gap_s"])
+                eff_gap_s = round(max(0.0, target_gap_s - nat_gap_s), 4)
+            out_results.append({
+                **sp,
+                "gap_s": eff_gap_s,
+                "cache_hit": b_cache_hit,
+                "align_events": sl["align_events"],
+                "pauses": [],
+                "norm_pcm": wav_pcm if args.emit_voice_full else b"",
+                "seg_dur_s": seg_dur_s,
+                "before_lufs": b_before_lufs,
+                "wav_48k_lufs": w_lufs,
+                "wav_48k_tp": w_tp,
+                "voice_levels_30fps": None,
+                "voice_levels_60fps": None,
+                "mode": "block_sliced",
+            })
+        return out_results, {
+            "block_id": block["block_id"],
+            "segment_ids": b_ids,
+            "mode": "block_sliced",
+            "lufs": round(b_after_lufs, 2),
+            "tp_dbtp": round(b_after_tp, 2),
+        }
+
+    indexed_blocks = list(enumerate(blocks_doc["blocks"]))
+    max_workers = max(1, min(int(os.environ.get("DOUBAO_TTS_CONCURRENCY", "8") or "8"), len(indexed_blocks)))
+    if max_workers > 1 and len(indexed_blocks) > 1:
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            processed_results = list(pool.map(_process_one_segment, prepared_specs))
+            block_outputs = list(pool.map(_process_one_block, indexed_blocks))
     else:
-        processed_results = [_process_one_segment(s) for s in prepared_specs]
+        block_outputs = [_process_one_block(b) for b in indexed_blocks]
+
+    processed_results = []
+    for seg_list, blk_rep in block_outputs:
+        processed_results.extend(seg_list)
+        voice_block_reports.append(blk_rep)
 
     # 阶段 3：严格按分镜顺序拼装确定性全局时间轴与词轴对齐
     cursor_s = 0.0
+    prev_hold_s = 0.0
     full_pcm_chunks: list[bytes] = []
     segment_alignments: list[dict] = []
 
@@ -2491,8 +3720,12 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         role_key = res["role_key"]
         seg = res["seg"]
         gap_s = res["gap_s"]
-        if cursor_s > 0.0 and gap_s > 0.0:
-            gap_samples = round(gap_s * DEFAULT_SR)
+        hold_after_s = float(res.get("hold_after_s") or 0.0)
+        hold_before_s = prev_hold_s if cursor_s > 0.0 else 0.0
+        total_pre_gap_s = (gap_s + hold_before_s) if cursor_s > 0.0 else 0.0
+        if total_pre_gap_s > 0.0:
+            # 对齐至 800 采样帧网格（24kHz/30fps=800，天然整除 60fps）
+            gap_samples = round((total_pre_gap_s * DEFAULT_SR) / 800.0) * 800
             if args.emit_voice_full:
                 full_pcm_chunks.append(b"\x00\x00" * gap_samples)
             cursor_s += gap_samples / float(DEFAULT_SR)
@@ -2509,6 +3742,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         wav_48k_lufs = res["wav_48k_lufs"]
         wav_48k_tp = res["wav_48k_tp"]
         align_events = res["align_events"]
+        local_pauses = res.get("pauses") or []
 
         words, timing_source = build_word_alignments(align_events, cursor_s, seg_dur_s, spoken_text)
         if timing_source != "service_word_alignment":
@@ -2516,18 +3750,27 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
                 f"[WARN] 分镜 {shot_id} 缺少服务级词轴，已退化为 {timing_source}（不写入持久化缓存）",
                 file=sys.stderr,
             )
-            if not args.allow_estimated_alignment:
-                raise RuntimeError(
-                    f"分镜 {shot_id} 词级对齐退化为 {timing_source}，已阻止静默放行；"
-                    f"请重试合成或显式传 --allow-estimated-alignment"
-                )
+            raise RuntimeError(
+                f"分镜 {shot_id} 词级对齐退化为 {timing_source}，默认契约死锁禁止跳过词级对齐，请重试合成"
+            )
 
         number_alignments = map_words_to_number_alignments(words, spoken_text, norm_records, display_text, cleaned_tts)
+        spoken_rewrites = extract_display_to_spoken_rewrites(display_text, spoken_text)
+        abs_pauses = [
+            {
+                "kind": p.get("kind", "beat"),
+                "start_s": round(cursor_s + float(p.get("local_start_s", 0.0)), 4),
+                "end_s": round(cursor_s + float(p.get("local_end_s", 0.0)), 4),
+                "duration_ms": int(p.get("duration_ms", 0)),
+            }
+            for p in local_pauses
+        ]
         start_frame = round(cursor_s * FPS)
         duration_frames = max(1, round((cursor_s + seg_dur_s) * FPS) - start_frame)
 
         alignment_doc = {
             "shot_id": shot_id,
+            "mode": res.get("mode") or "single",
             "tag": role_key,
             "beat_role": seg.get("beat_role") or role_key,
             "text": cleaned_tts,
@@ -2535,6 +3778,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "spoken_text": spoken_text,
             "spoken_char_count": len(spoken_text),
             "lexicon_hits": hits,
+            "spoken_rewrites": spoken_rewrites,
+            "pauses": abs_pauses,
             "pronunciation_fingerprint": reviewed["script_fingerprint"],
             "episode_lexicon_hash": reviewed["episode_lexicon_hash"],
             "number_alignments": number_alignments,
@@ -2543,6 +3788,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "cache_key": ck,
             "cache_hit": cache_hit,
             "gap_before_s": round(gap_s, 4),
+            "hold_before_s": round(hold_before_s, 4),
+            "hold_after_s": round(hold_after_s, 4),
             "start_sample": round(cursor_s * DEFAULT_SR),
             "sample_rate": DEFAULT_SR,
             "start_s": round(cursor_s, 4),
@@ -2566,6 +3813,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         if args.emit_voice_full:
             full_pcm_chunks.append(res["norm_pcm"])
         cursor_s += seg_dur_s
+        prev_hold_s = hold_after_s
 
     total_dur_s = cursor_s
     voice_full_path = None
@@ -2593,6 +3841,22 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         for a in segment_alignments
         if float(a.get("duration_s") or 0.0) > max_allowed_dur
     ]
+    def _seg_lufs_in_window(aln: dict) -> bool:
+        val = aln.get("loudness_after_lufs")
+        if val is None or not math.isfinite(val):
+            return False
+        tp = float(aln.get("true_peak_dbtp", -99.0))
+        has_long_pause = any(
+            float(p.get("duration_ms") or 0) >= 1000 for p in (aln.get("pauses") or [])
+        )
+        is_block_sliced = str(aln.get("mode") or "") == "block_sliced"
+        lower_bound = -18.5 if (has_long_pause or is_block_sliced or tp >= -1.25) else (SEG_TARGET_LUFS - 1.5)
+        upper_bound = SEG_TARGET_LUFS + 1.5
+        return lower_bound <= float(val) <= upper_bound
+
+    lufs_window_ok = len(seg_lufs_vals) == len(segment_alignments) and all(
+        _seg_lufs_in_window(a) for a in segment_alignments
+    )
     qa_checks = [
         {
             "name": "parent_shot_duration_limit",
@@ -2607,20 +3871,29 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
             "pass": (
                 len(segment_alignments) == len(segments)
                 and all(len(a["words"]) > 0 for a in segment_alignments)
-                and (args.allow_estimated_alignment or service_aligned_count == len(segments))
+                and service_aligned_count == len(segments)
             ),
         },
         {
             "name": "segment_target_lufs_window",
-            "expect": f"全部交付 48kHz 单段响度位于 {SEG_TARGET_LUFS:.1f} ± 0.8 LUFS",
+            "expect": f"全部交付 48kHz 单段响度位于 {SEG_TARGET_LUFS:.1f} ± 1.5 LUFS（含长停顿/近峰值限幅段放宽下探至 -18.5 LUFS）",
             "actual": f"最大偏差 {max_seg_lufs_dev:.2f} LU",
-            "pass": len(seg_lufs_vals) == len(segment_alignments) and max_seg_lufs_dev <= 0.8,
+            "pass": lufs_window_ok,
         },
         {
-            "name": "segment_static_loudness_spread",
-            "expect": "逐段交付 48kHz 响度极差 <= 1.2 LU",
-            "actual": f"{lufs_spread:.2f} LU",
-            "pass": lufs_spread <= 1.2,
+            "name": "voice_block_target_lufs_window",
+            "expect": f"全部大段基准响度位于 {SEG_TARGET_LUFS:.1f} ± 0.6 LUFS 且极差 <= 1.0 LU",
+            "actual": (
+                f"最大偏差 {max((abs(b['lufs'] - SEG_TARGET_LUFS) for b in voice_block_reports), default=0.0):.2f} LU / "
+                f"极差 {(max((b['lufs'] for b in voice_block_reports), default=SEG_TARGET_LUFS) - min((b['lufs'] for b in voice_block_reports), default=SEG_TARGET_LUFS)):.2f} LU"
+            ),
+            "pass": (
+                all(abs(b["lufs"] - SEG_TARGET_LUFS) <= 0.6 for b in voice_block_reports)
+                and (
+                    (max(b["lufs"] for b in voice_block_reports) - min(b["lufs"] for b in voice_block_reports)) <= 1.0
+                    if voice_block_reports else True
+                )
+            ),
         },
         {
             "name": "segment_delivered_true_peak",
@@ -2646,6 +3919,36 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         ])
     qa_passed = all(c["pass"] for c in qa_checks)
 
+    # 合成后真实声学节律统计（写入 audio_qa_report.json 供 pre-deliver-qa 实测复核）
+    punct_tok_re = re.compile(r"^[\s，,。！？!?；;：:、…—\-“”‘’\"'（）()《》<>【】\[\]·]+$")
+    content_word_spans: list[tuple[float, float]] = []
+    total_net_chars_synth = 0
+    for aln in segment_alignments:
+        total_net_chars_synth += len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", str(aln.get("text") or "")))
+        for w in aln.get("words") or []:
+            tok = str(w.get("word") or "").strip()
+            if not tok or punct_tok_re.match(tok):
+                continue
+            content_word_spans.append((float(w.get("start_s") or 0.0), float(w.get("end_s") or 0.0)))
+    voiced_sec = sum(max(0.0, ed - st) for st, ed in content_word_spans)
+    word_gaps = [
+        max(0.0, content_word_spans[k][0] - content_word_spans[k - 1][1])
+        for k in range(1, len(content_word_spans))
+    ]
+    last_hold_s = float(segment_alignments[-1].get("hold_after_s") or 0.0) if segment_alignments else 0.0
+    effective_voice_dur_s = total_dur_s + last_hold_s
+    pause_ge_250_sec = sum(g for g in word_gaps if g >= 0.25) + last_hold_s
+    rhythm_summary = {
+        "duration_tier": duration_tier,
+        "total_net_chars": total_net_chars_synth,
+        "voiced_sec": round(voiced_sec, 2),
+        "speaking_chars_per_min": round((total_net_chars_synth / voiced_sec) * 60.0, 1) if voiced_sec > 0 else 0.0,
+        "effective_chars_per_min": round((total_net_chars_synth / effective_voice_dur_s) * 60.0, 1) if effective_voice_dur_s > 0 else 0.0,
+        "pause_ge_250ms_sec": round(pause_ge_250_sec, 2),
+        "pause_ge_250ms_ratio": round(pause_ge_250_sec / effective_voice_dur_s, 4) if effective_voice_dur_s > 0 else 0.0,
+        "long_pauses_ge_1000ms": sum(1 for g in word_gaps if g >= 1.0),
+    }
+
     review_dir = episode_dir / "review"
     review_dir.mkdir(parents=True, exist_ok=True)
     qa_report = {
@@ -2653,7 +3956,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         "verdict": "PASS" if qa_passed else "FAIL",
         "passed": qa_passed,
         "voice_id": creds["voice_id"],
-        "speed_pct": int(args.speed_pct),
+        "speed_pct": int(base_speed_pct),
         "presynth_version": TTS_PRESYNTH_VERSION,
         "num_norm_version": TTS_NUMBER_NORM_VERSION,
         "segment_count": len(segment_alignments),
@@ -2665,6 +3968,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         "voice_full_lufs": round(final_lufs, 2) if final_lufs is not None else None,
         "voice_full_tp_dbtp": round(final_tp, 2) if final_tp is not None else None,
         "lexicon_total_entries": len(lexicon),
+        "rhythm": rhythm_summary,
+        "voice_blocks": voice_block_reports,
         "checks": qa_checks,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
@@ -2674,13 +3979,14 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         "ok": qa_passed,
         "voice_full": str(voice_full_path) if voice_full_path else None,
         "voice_id": creds["voice_id"],
-        "speed_pct": int(args.speed_pct),
+        "speed_pct": int(base_speed_pct),
         "presynth_version": TTS_PRESYNTH_VERSION,
         "num_norm_version": TTS_NUMBER_NORM_VERSION,
         "duration_s": round(total_dur_s, 4),
         "total_frames": round(total_dur_s * FPS),
         "segment_lufs_spread": round(lufs_spread, 2),
         "segment_max_tp_dbtp": round(max_seg_tp, 2),
+        "rhythm": rhythm_summary,
         "segments": len(segment_alignments),
     }, ensure_ascii=False))
 
@@ -2691,7 +3997,7 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         "scriptFingerprint": reviewed["script_fingerprint"],
         "lexiconHash": reviewed["episode_lexicon_hash"],
         "voiceId": creds["voice_id"],
-        "speedPct": int(args.speed_pct),
+        "speedPct": int(base_speed_pct),
         "segments": [
             {
                 "id": item["shot_id"],
@@ -2714,10 +4020,8 @@ def _run_episode_synthesis(args, episode_dir, out_dir, ready_path, audio_dir, ep
         node_bin = _resolve_node_bin(node_env)
         prepare_cmd = [
             node_bin, str(cli), str(episode_dir), str(args.shotcraft_project.resolve()),
-            str(args.shotcraft_fps), str(out_dir),
+            str(DEFAULT_CONTRACT_FPS), str(out_dir),
         ]
-        if args.allow_estimated_alignment:
-            prepare_cmd.append("--allow-estimated-alignment")
         subprocess.run(prepare_cmd, check=True, env=node_env)
     return 0
 

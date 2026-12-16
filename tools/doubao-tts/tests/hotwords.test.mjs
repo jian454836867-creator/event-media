@@ -183,3 +183,121 @@ test('hotwords scan preserves cleared_terms on script edit, pronunciation-guard 
   assert.ok(lintRes.inv.some((e) => e.includes('OB05')));
   assert.equal(lintRes.inv.some((e) => e.includes('15,000')), false);
 });
+
+test('ledger-check hard-blocks v2 scripts missing vernacular-ledger.json while allowing whitelisted legacy v1 episodes', (t) => {
+  const { episode, run, write: writeJson } = {
+    ...fixture(t),
+    write: (file, value) => writeFileSync(file, JSON.stringify(value)),
+  };
+  const v2Dir = episode('020EV-2026-12-14-01');
+  const blocked = run('ledger-check', v2Dir, false);
+  assert.equal(blocked.ok, false);
+  assert.ok(
+    blocked.blockers.some((b) => b.includes('vernacular-ledger.json')),
+    `expected vernacular-ledger blocker, got ${JSON.stringify(blocked)}`
+  );
+
+  // Whitelisted legacy v1 episode without schema_version: 2 skips hard block
+  const v1Root = mkdtempSync(path.join(os.tmpdir(), 'hotwords-v1-legacy-'));
+  t.after(() => rmSync(v1Root, { recursive: true, force: true }));
+  const v1CopyDir = path.join(v1Root, '013EV-2026-12-10-01', '文案');
+  mkdirSync(v1CopyDir, { recursive: true });
+  writeJson(path.join(v1CopyDir, 'script.json'), {
+    segments: [{ id: 'S01', display_text: '历史存量分期文本。', tts_text: '历史存量分期文本。' }],
+  });
+  const legacyRes = run('ledger-check', v1CopyDir, true);
+  assert.equal(legacyRes.ok, true);
+  assert.equal(legacyRes.legacy, true);
+});
+
+test('ledger-check blocks zombie locked primary_doc anchors omitted from script.json and permits superseded_by primary upgrades', (t) => {
+  const { run } = fixture(t);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'hotwords-locked-cons-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const copyDir = path.join(root, '021EV-2026-12-14-02', '文案');
+  mkdirSync(copyDir, { recursive: true });
+
+  write(path.join(copyDir, 'locked-evidence.json'), {
+    facts: [
+      {
+        fact_id: 'F01',
+        url: 'https://arxiv.org/abs/2612.09981',
+        evidenceRole: 'primary_doc',
+        origin: 'conflict_lens_verified',
+        locked: true,
+      },
+    ],
+  });
+  write(path.join(copyDir, 'research-dossier.json'), {
+    facts: [
+      { fact_id: 'F01', url: 'https://arxiv.org/abs/2612.09981' },
+      { fact_id: 'F02', url: 'https://www.nature.com/articles/s41586-026-09981-x' },
+    ],
+  });
+  // Script only cites F02, completely ignoring locked upstream primary anchor F01
+  write(path.join(copyDir, 'vernacular-ledger.json'), {
+    facts: [
+      {
+        fact_id: 'F02',
+        plain_conclusion: '高温下光刻薄膜直接破裂导致三成晶圆报废。',
+        rmb_or_sensory_anchor: '停机一天亏掉一千三百万人民币',
+        spoken_source_alias: { first: '自然杂志实测报告', subsequent: '这份实测报告' },
+        visual_only_terms: ['s41586-026-09981-x'],
+        invariants: {
+          modality_boundary: { epistemic_level: 'verified_actual' },
+          quantitative_anchors: [],
+        },
+      },
+    ],
+  });
+  write(path.join(copyDir, 'script.json'), {
+    schema_version: 2,
+    segments: [
+      {
+        id: 'S01',
+        display_text: '高温下光刻薄膜破裂，停机一天亏掉 1,300 万。',
+        tts_text: '高温下光刻薄膜破裂，停机一天亏掉 1,300 万。',
+        fact_ids: ['F02'],
+      },
+    ],
+  });
+
+  const zombieBlocked = run('ledger-check', copyDir, false);
+  assert.equal(zombieBlocked.ok, false);
+  assert.ok(
+    zombieBlocked.blockers.some((b) => b.includes('F01') && b.includes('上下游契约断链')),
+    `expected locked anchor consumption blocker, got ${JSON.stringify(zombieBlocked)}`
+  );
+
+  // Register F01 in vernacular-ledger with explicit superseded_by -> F02
+  write(path.join(copyDir, 'vernacular-ledger.json'), {
+    facts: [
+      {
+        fact_id: 'F01',
+        superseded_by: 'F02',
+        plain_conclusion: '预印本首次披露光刻薄膜在六百瓦功率下出现热衰减。',
+        rmb_or_sensory_anchor: '相当于三成产线白跑',
+        spoken_source_alias: { first: '半导体良率预印本', subsequent: '早期预印本' },
+        visual_only_terms: ['arXiv:2612.09981'],
+        invariants: {
+          modality_boundary: { epistemic_level: 'verified_actual' },
+          quantitative_anchors: [],
+        },
+      },
+      {
+        fact_id: 'F02',
+        plain_conclusion: '正式刊发论文证实薄膜破裂导致三成晶圆报废。',
+        rmb_or_sensory_anchor: '停机一天亏掉一千三百万人民币',
+        spoken_source_alias: { first: '自然杂志实测报告', subsequent: '这份实测报告' },
+        visual_only_terms: ['s41586-026-09981-x'],
+        invariants: {
+          modality_boundary: { epistemic_level: 'verified_actual' },
+          quantitative_anchors: [],
+        },
+      },
+    ],
+  });
+
+  const upgradedOk = run('ledger-check', copyDir, true);
+  assert.equal(upgradedOk.ok, true);
+});

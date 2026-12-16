@@ -12,6 +12,24 @@ declare global {
   }
 }
 
+/** 工作台实时连续播放态（非正式渲染且浏览器正在播放） */
+export function isWorkbenchLivePlaying(isRendering: boolean): boolean {
+  return (
+    !isRendering &&
+    typeof window !== 'undefined' &&
+    window.__WB_PREVIEW_PLAYING__ === true
+  );
+}
+
+/** 工作台降负预览画质态（流畅 smooth / 极速 fast；原画 full 与正式导出均返回 false） */
+export function isWorkbenchReducedPreview(isRendering: boolean): boolean {
+  return (
+    !isRendering &&
+    typeof window !== 'undefined' &&
+    (window.__WB_PREVIEW_QUALITY__ === 'smooth' || window.__WB_PREVIEW_QUALITY__ === 'fast')
+  );
+}
+
 /**
  * 幂等资源路径解析（带工作台实时预览代理双轨物理隔离）：
  * - 已含 `/public/`、`http://`、`https://`、`data:`、`blob:`、`file:` 或以 `/` 开头的路径原样返回；
@@ -35,9 +53,7 @@ export function resolveAssetSrc(src: string): string {
   }
 
   if (
-    !isRendering &&
-    typeof window !== 'undefined' &&
-    (window.__WB_PREVIEW_QUALITY__ === 'smooth' || window.__WB_PREVIEW_QUALITY__ === 'fast') &&
+    isWorkbenchReducedPreview(isRendering) &&
     PROXYABLE_EXT_RE.test(normalized) &&
     !SKIP_PROXY_DIR_RE.test(normalized)
   ) {

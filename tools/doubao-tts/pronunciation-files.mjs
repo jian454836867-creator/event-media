@@ -76,6 +76,7 @@ export const spokenText = (segment) =>
   String(segment.tts_text || segment.vo || segment.text || segment.display_text || '');
 
 const ALLOWED_FACT_EXEMPT = new Set(['hook', 'bookend', 'beat']);
+const ALLOWED_ALTITUDE = new Set(['concrete', 'abstract']);
 
 export function validateScript(script) {
   if (!Array.isArray(script?.segments) || !script.segments.length) {
@@ -88,6 +89,16 @@ export function validateScript(script) {
   if (ids.some((id) => !/^[\p{L}\p{N}_-]+$/u.test(id)) || new Set(ids).size !== ids.length) {
     throw new Error('分镜 ID 必须唯一，且仅使用字母、数字、下划线或短横线');
   }
+  for (let i = 0; i < script.segments.length; i++) {
+    const seg = script.segments[i];
+    const id = ids[i];
+    if (seg.hold_after_s !== undefined && seg.hold_after_s !== null) {
+      const h = Number(seg.hold_after_s);
+      if (!Number.isFinite(h) || h < 0 || h > 6.0) {
+        throw new Error(`script.json 分镜 ${id} 的 hold_after_s=${JSON.stringify(seg.hold_after_s)} 非法（必须在 0.0–6.0 之间）`);
+      }
+    }
+  }
   if (Number(script.schema_version) >= 2) {
     const total = script.segments.length;
     for (let i = 0; i < total; i++) {
@@ -95,6 +106,9 @@ export function validateScript(script) {
       const id = ids[i];
       if (!Array.isArray(seg.fact_ids) || seg.fact_ids.some((x) => typeof x !== 'string' || !x.trim())) {
         throw new Error(`script.json (v2) 分镜 ${id} 缺少有效的 fact_ids 字符串数组`);
+      }
+      if (seg.altitude !== undefined && seg.altitude !== null && !ALLOWED_ALTITUDE.has(String(seg.altitude))) {
+        throw new Error(`script.json (v2) 分镜 ${id} 的 altitude=${JSON.stringify(seg.altitude)} 非法（仅允许 concrete|abstract）`);
       }
       if (seg.fact_exempt !== undefined && seg.fact_exempt !== null && seg.fact_exempt !== '') {
         if (!ALLOWED_FACT_EXEMPT.has(String(seg.fact_exempt))) {
@@ -118,21 +132,31 @@ export function computeSpokenTextHash(script) {
   validateScript(script);
   const payload = script.segments.map((segment, index) => ({
     id: segmentId(segment, index),
-    display_text: String(segment.display_text ?? ''),
-    tts_text: String(segment.tts_text ?? ''),
+    tts_text: spokenText(segment),
   }));
   return sha256Json(payload);
 }
 
 export function computeScriptAudioFingerprint(script, masterMap) {
-  const fullVo = (script.segments || []).map(spokenText).join('\n');
+  const segs = Array.isArray(script?.segments) ? script.segments : [];
+  const spokenPayload = segs.map((segment, index) => ({
+    id: segmentId(segment, index),
+    tts_text: spokenText(segment),
+    role: segment?.role ?? '',
+    voice_direction: segment?.voice_direction ?? '',
+    speed_pct: segment?.speed_pct ?? null,
+    gap_before_s: segment?.gap_before_s ?? null,
+    hold_after_s: segment?.hold_after_s ?? null,
+    voice_block_break: Boolean(segment?.voice_block_break),
+  }));
+  const fullVo = segs.map(spokenText).join('\n');
   const matchedMaster = Object.create(null);
   for (const [k, v] of Object.entries(masterMap || {})) {
     if (fullVo.includes(k)) matchedMaster[k] = v;
   }
   return {
-    fingerprint: sha256Json({ script, masterMap: matchedMaster }),
-    script_text_hash: sha256Json(script),
+    fingerprint: sha256Json({ spokenPayload, masterMap: matchedMaster }),
+    script_text_hash: sha256Json(spokenPayload),
     master_anchor_hash: sha256Json(matchedMaster),
     segment_count: script.segments.length,
     segment_ids: script.segments.map(segmentId),

@@ -4,7 +4,11 @@ import { ChannelBadge } from './ChannelBadge';
 import { PageCam, type CamKey } from './PageCam';
 import { SourceCredit } from './SourceCredit';
 import { resolveAssetSrc } from './helpers/resolveAssetSrc';
-import { clampHighlightTiming } from './helpers/subshotMetrics';
+import {
+  EVIDENCE_MAX_SINGLE_VIEW_SPAN_Y,
+  analyzeEvidenceFocusSpan,
+  clampHighlightTiming,
+} from './helpers/subshotMetrics';
 
 export interface EvidenceFocusBox {
   x: number;
@@ -65,8 +69,8 @@ const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 const CLAMP_OUT_QUAD = { ...CLAMP, easing: Easing.out(Easing.quad) } as const;
 const CLAMP_IN_QUAD = { ...CLAMP, easing: Easing.in(Easing.quad) } as const;
 const CLAMP_OUT_CUBIC = { ...CLAMP, easing: Easing.out(Easing.cubic) } as const;
-/** 1920 映射坐标系下可单屏同框全包的最大纵向跨度（超出则自动启用按激活帧平滑纵摇相机，防止缩太小看不清字） */
-const MAX_SINGLE_VIEW_SPAN_Y = 460;
+/** 1920 映射坐标系下可单屏同框全包的最大纵向跨度（引用 subshotMetrics 单一事实源） */
+const MAX_SINGLE_VIEW_SPAN_Y = EVIDENCE_MAX_SINGLE_VIEW_SPAN_Y;
 const DARK_BG_LUMINANCE_THRESHOLD = 0.38;
 
 /**
@@ -135,7 +139,17 @@ export const EvidenceShot: React.FC<EvidenceShotProps> = ({
           })
         : [];
 
-    const primaryRaw = focusBox ?? highlights?.[0]?.box ?? null;
+    const focusAnalysis = analyzeEvidenceFocusSpan(
+      focusBox,
+      highlights ? highlights.map((h) => h.box) : [],
+      pageW,
+      MAX_SINGLE_VIEW_SPAN_Y,
+    );
+    const primaryRaw =
+      (focusAnalysis.includeFocusInFraming ? focusBox : null) ??
+      highlights?.[0]?.box ??
+      focusBox ??
+      null;
     const fallbackBox = primaryRaw
       ? mapBox(primaryRaw)
       : {
@@ -170,7 +184,7 @@ export const EvidenceShot: React.FC<EvidenceShotProps> = ({
           : [];
 
     const unionCandidates = [
-      ...(focusBox ? [mapBox(focusBox)] : []),
+      ...(focusBox && focusAnalysis.includeFocusInFraming ? [mapBox(focusBox)] : []),
       ...mappedHighlights.map((m) => m.rect),
     ];
 

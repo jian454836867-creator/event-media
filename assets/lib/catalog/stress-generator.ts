@@ -76,8 +76,8 @@ export function generateWorstCaseProps<T extends Record<string, unknown>>(
   sampleProps: T,
 ): T {
   const entry = CATALOG_BY_COMPONENT[component];
+  if (!entry || entry.kind === 'transition' || entry.kind === 'primitive') return sampleProps;
   const out = deepClone(sampleProps) as Record<string, unknown>;
-  if (!entry || entry.kind === 'transition') return out as T;
 
   // 1. Expand all count-bounded arrays to rule.max
   for (const rule of entry.rules) {
@@ -119,6 +119,16 @@ export function generateWorstCaseProps<T extends Record<string, unknown>>(
         parent[key] = makeFullWidthStressString(rule.max, idx * 3);
       }
     });
+  }
+
+  // 3.5 Sync arrayMembersOf subset arrays (e.g. ChipsBurstShot.highlighted subset of items)
+  for (const rule of entry.rules) {
+    if (rule.kind !== 'arrayMembersOf') continue;
+    const superset = out[rule.of];
+    const subset = out[rule.path];
+    if (Array.isArray(superset) && Array.isArray(subset) && superset.length > 0) {
+      out[rule.path] = superset.slice(0, Math.min(subset.length, superset.length));
+    }
   }
 
   // 4. Stress header.title to exact 26 full-width CJK chars (if header present and not hidden)

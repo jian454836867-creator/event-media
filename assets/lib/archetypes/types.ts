@@ -7,8 +7,6 @@ export interface ArchetypeHeaderSpec {
   readonly eyebrow?: string;
   /** 主标题（建议 <= 22 中文字符） */
   readonly title: string;
-  /** 可选副标题（建议 <= 36 中文字符） */
-  readonly subtitle?: string;
 }
 
 export interface ArchetypeSourceSpec {

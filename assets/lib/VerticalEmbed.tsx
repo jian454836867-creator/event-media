@@ -56,6 +56,7 @@ const VerticalLoopVideo: React.FC<{
       muted={muted}
       volume={muted ? 0 : baseVolume * opacity}
       startFrom={startFrom}
+      pauseWhenBuffering={false}
       style={{ ...videoStyle, opacity }}
     />
   );
@@ -157,6 +158,7 @@ export const VerticalEmbed: React.FC<VerticalEmbedProps> = ({
               src={resolvedSrc}
               muted
               startFrom={startFrom}
+              pauseWhenBuffering={false}
               style={backdropVideoStyle}
             />
           )}
@@ -205,6 +207,7 @@ export const VerticalEmbed: React.FC<VerticalEmbedProps> = ({
               muted={muted}
               volume={muted ? 0 : safeVolume}
               startFrom={startFrom}
+              pauseWhenBuffering={false}
               style={mainVideoStyle}
             />
           )}

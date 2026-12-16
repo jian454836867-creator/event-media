@@ -22,8 +22,8 @@ const CLAMP_LINEAR = {
 } as const;
 
 /**
- * 编辑部转场遮罩：胶片漏光烧灼 / 角落聚光扩张（LightBurnTransition）
- * 在 cutFrame 处达到峰值亮度覆盖硬切接缝，首末帧干净消散至完全透明
+ * 编辑部转场遮罩：胶片漏光烧灼 / 角落聚光扩张（LightBurnTransition · Optical Bento 3.0）
+ * 多阶有机变形宽银幕光学炫光 + 峰值白热光核，在 cutFrame 处严密覆盖硬切接缝，首末帧干净消散
  */
 export const LightBurnTransition: React.FC<LightBurnTransitionProps> = (props) => {
   const { duration, cutFrame, theme, variant = 'leak', peakOpacity = 0.94 } = props;
@@ -46,18 +46,17 @@ export const LightBurnTransition: React.FC<LightBurnTransitionProps> = (props) =
     );
   }
 
-  // 钟形包络：0 -> 1 (cutFrame) -> 0 (lastFrame)
   const envelope =
     frame <= resolvedCut
       ? interpolate(frame, [0, resolvedCut], [0, 1], CLAMP_IN_OUT)
       : interpolate(frame, [resolvedCut, lastFrame], [1, 0], CLAMP_IN_OUT);
 
   const sweepT = interpolate(frame, [0, lastFrame], [0, 1], CLAMP_LINEAR);
-  const hotCore = Math.pow(envelope, 2.2);
+  const hotCore = Math.pow(envelope, 2.1);
 
   if (variant === 'spotlight') {
-    const radiusPct = (18 + 152 * envelope).toFixed(2);
-    const coreRadiusPct = (8 + 86 * hotCore).toFixed(2);
+    const radiusPct = (20 + 152 * envelope).toFixed(2);
+    const coreRadiusPct = (10 + 90 * hotCore).toFixed(2);
     const washOpacity = clampedPeak * envelope;
 
     return (
@@ -71,33 +70,46 @@ export const LightBurnTransition: React.FC<LightBurnTransitionProps> = (props) =
             overflow: 'hidden',
           }}
         >
-          {/* 角落扩张主暖光斑 */}
+          {/* 峰值全屏光学底幕，确保 cutFrame 严密遮盖硬切 */}
           <div
             style={{
               position: 'absolute',
               inset: 0,
-              background: `radial-gradient(circle ${radiusPct}% at 86% 14%, color-mix(in srgb, ${tokens.maskWhite} 88%, ${tokens.accent}) 0%, ${tokens.accent} 28%, color-mix(in srgb, ${tokens.leakWarm} 92%, ${tokens.accent}) 58%, ${tokens.leakGlow} 84%, transparent 100%)`,
+              opacity: Math.pow(envelope, 1.4),
+              background: `linear-gradient(215deg, color-mix(in srgb, ${tokens.maskWhite} 76%, ${tokens.accent}) 0%, color-mix(in srgb, ${tokens.accent} 88%, ${tokens.warn}) 46%, color-mix(in srgb, ${tokens.warn} 90%, ${tokens.darkPanelBg}) 100%)`,
             }}
           />
 
-          {/* 峰值全屏柔光底座，确保 cutFrame 完整遮住底层硬切 */}
+          {/* 多阶角落有机径向光学聚光斑 */}
           <div
             style={{
               position: 'absolute',
               inset: 0,
-              opacity: Math.pow(envelope, 1.6),
-              background: `linear-gradient(215deg, color-mix(in srgb, ${tokens.maskWhite} 72%, ${tokens.accent}) 0%, color-mix(in srgb, ${tokens.accent} 86%, ${tokens.leakWarm}) 48%, color-mix(in srgb, ${tokens.leakWarm} 90%, ${tokens.darkPanelBg}) 100%)`,
+              background: `radial-gradient(circle ${radiusPct}% at 86% 14%, color-mix(in srgb, ${tokens.maskWhite} 90%, ${tokens.accent}) 0%, ${tokens.accent} 28%, ${tokens.leakWarm} 60%, ${tokens.leakGlow} 84%, transparent 100%)`,
             }}
           />
 
-          {/* 过曝白热高光核 */}
+          {/* 变形宽银幕水平炫光拉丝 */}
+          <div
+            style={{
+              position: 'absolute',
+              left: '-10%',
+              right: '-10%',
+              top: '24%',
+              height: 18,
+              opacity: hotCore * 0.85,
+              background: `linear-gradient(90deg, transparent 0%, ${tokens.accent} 28%, ${tokens.maskWhite} 72%, transparent 100%)`,
+            }}
+          />
+
+          {/* 白热过曝光学核心 */}
           <div
             style={{
               position: 'absolute',
               inset: 0,
-              opacity: hotCore * 0.9,
+              opacity: hotCore * 0.92,
               mixBlendMode: 'screen',
-              background: `radial-gradient(circle ${coreRadiusPct}% at 72% 24%, ${tokens.maskWhite} 0%, ${tokens.accent} 42%, transparent 80%)`,
+              background: `radial-gradient(circle ${coreRadiusPct}% at 74% 22%, ${tokens.maskWhite} 0%, ${tokens.accent} 44%, transparent 82%)`,
             }}
           />
         </div>
@@ -105,11 +117,10 @@ export const LightBurnTransition: React.FC<LightBurnTransitionProps> = (props) =
     );
   }
 
-  // 'leak' 变体：对角暖色编辑部漏光横扫
-  const primaryX = (-18 + sweepT * 136).toFixed(2);
-  const primaryY = (76 - sweepT * 52).toFixed(2);
-  const secondaryX = (114 - sweepT * 124).toFixed(2);
-  const secondaryY = (24 + sweepT * 48).toFixed(2);
+  const primaryX = (-16 + sweepT * 132).toFixed(2);
+  const primaryY = (74 - sweepT * 48).toFixed(2);
+  const secondaryX = (112 - sweepT * 124).toFixed(2);
+  const secondaryY = (22 + sweepT * 50).toFixed(2);
 
   return (
     <TransitionStage {...props} component="LightBurnTransition" contractProps={props}>
@@ -122,44 +133,58 @@ export const LightBurnTransition: React.FC<LightBurnTransitionProps> = (props) =
           overflow: 'hidden',
         }}
       >
-        {/* 对角全屏暖光烧灼底幕 */}
+        {/* 对角全屏有机暖金炫光底幕 */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: `linear-gradient(128deg, color-mix(in srgb, ${tokens.leakWarm} 92%, ${tokens.accent}) 0%, color-mix(in srgb, ${tokens.accent} 82%, ${tokens.leakGlow}) 46%, color-mix(in srgb, ${tokens.leakWarm} 88%, ${tokens.darkPanelBg}) 100%)`,
+            background: `linear-gradient(128deg, color-mix(in srgb, ${tokens.warn} 92%, ${tokens.accent}) 0%, color-mix(in srgb, ${tokens.accent} 86%, ${tokens.maskWhite}) 48%, color-mix(in srgb, ${tokens.warn} 88%, ${tokens.darkPanelBg}) 100%)`,
           }}
         />
 
-        {/* 主对角扫掠漏光光团 */}
+        {/* 主对角扫掠有机炫光团 */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
             mixBlendMode: 'screen',
-            background: `radial-gradient(ellipse 68% 92% at ${primaryX}% ${primaryY}%, color-mix(in srgb, ${tokens.maskWhite} 78%, ${tokens.accent}) 0%, ${tokens.accent} 34%, ${tokens.leakWarm} 64%, transparent 88%)`,
+            background: `radial-gradient(ellipse 70% 94% at ${primaryX}% ${primaryY}%, color-mix(in srgb, ${tokens.maskWhite} 84%, ${tokens.accent}) 0%, ${tokens.accent} 34%, ${tokens.leakWarm} 66%, transparent 88%)`,
           }}
         />
 
-        {/* 反向对角互补暖光晕 */}
+        {/* 反向对角互补散景光晕 */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            opacity: 0.78 * envelope,
+            opacity: 0.82 * envelope,
             mixBlendMode: 'screen',
-            background: `radial-gradient(ellipse 58% 80% at ${secondaryX}% ${secondaryY}%, ${tokens.leakGlow} 0%, ${tokens.leakWarm} 46%, transparent 82%)`,
+            background: `radial-gradient(ellipse 58% 82% at ${secondaryX}% ${secondaryY}%, ${tokens.leakGlow} 0%, ${tokens.leakWarm} 46%, transparent 84%)`,
           }}
         />
 
-        {/* cutFrame 峰值过曝核心闪白 */}
+        {/* 变形宽银幕双道水平镜头拉丝光束 */}
+        <div
+          style={{
+            position: 'absolute',
+            left: '-8%',
+            right: '-8%',
+            top: '46%',
+            height: 14,
+            opacity: hotCore * 0.88,
+            mixBlendMode: 'screen',
+            background: `linear-gradient(90deg, transparent 0%, ${tokens.leakGlow} 20%, ${tokens.maskWhite} 50%, ${tokens.accent} 80%, transparent 100%)`,
+          }}
+        />
+
+        {/* cutFrame 峰值过曝白热闪光核 */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            opacity: hotCore * 0.85,
+            opacity: hotCore * 0.88,
             mixBlendMode: 'screen',
-            background: `linear-gradient(128deg, transparent 8%, color-mix(in srgb, ${tokens.maskWhite} 86%, ${tokens.accent}) 50%, transparent 92%)`,
+            background: `linear-gradient(128deg, transparent 6%, color-mix(in srgb, ${tokens.maskWhite} 90%, ${tokens.accent}) 50%, transparent 94%)`,
           }}
         />
       </div>

@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface PushStackBridgeShotProps extends BaseArchetypeProps {
@@ -33,8 +34,8 @@ const CLAMP_IN_OUT = {
 } as const;
 
 /**
- * 受控叙事母版：章节底部推入换幕（PushStackBridgeShot）
- * 上一章卡稳态驻留 → 到达 pushFrame 时下一章带强调竖条的主卡自底部上推，将旧卡平滑顶出并居中锁位
+ * 受控叙事母版：章节底部推入换幕（PushStackBridgeShot · Optical Bento 3.0）
+ * BentoChassis + 双侧发光光学推进导轨：上一章 PaperChamber 被自底上推的 TitaniumVault 顶至顶部退景归档位，新章节金库主舱居中锁位
  */
 export const PushStackBridgeShot: React.FC<PushStackBridgeShotProps> = (props) => {
   const {
@@ -51,172 +52,211 @@ export const PushStackBridgeShot: React.FC<PushStackBridgeShotProps> = (props) =
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
 
-  const cardBg = tokens.preferLightSurface ? tokens.paperBg : tokens.surfaceAltBg;
-  const cardInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
-  const cardMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
   const introP = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
   const pushP = interpolate(frame, [pushFrame, pushFrame + 22], [0, 1], CLAMP_IN_OUT);
   const subP = interpolate(frame, [pushFrame + 10, pushFrame + 24], [0, 1], CLAMP_OUT);
 
-  const prevOpacity = introP * interpolate(pushP, [0, 0.72], [1, 0], CLAMP_OUT);
-  const prevTranslateY = (1 - introP) * 28 - pushP * 260;
-  const prevScale = 1 - pushP * 0.05;
+  const prevOffsetY = (1 - pushP) * 96 + (1 - introP) * 16;
+  const prevTitleSize = interpolate(pushP, [0, 1], [44, 28]);
+  const prevDim = interpolate(pushP, [0, 1], [1, 0.78]);
 
-  const nextOpacity = interpolate(pushP, [0.04, 0.45], [0, 1], CLAMP_OUT);
-  const nextTranslateY = (1 - pushP) * 340;
-  const nextScale = 0.96 + pushP * 0.04;
-
-  const showPrev = prevOpacity > 0.01;
-  const showNext = nextOpacity > 0.01;
+  const nextOpacity = interpolate(pushP, [0.05, 0.48], [0, 1], CLAMP_OUT);
+  const nextTranslateY = (1 - pushP) * 140;
+  const nextTitleSize = nextTitle.length > 24 ? 46 : 56;
 
   return (
     <ArchetypeStage {...props} hideHeader component="PushStackBridgeShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={120} bottom={180} padX={110}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={120} bottom={180} padX={80}>
+        <BentoChassis
+          tokens={tokens}
+          padding={14}
+          gap={14}
           style={{
             position: 'relative',
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            width: '88%',
+            maxWidth: 1340,
+            height: 'auto',
+            minHeight: 380,
+            maxHeight: '100%',
+            overflow: pushP < 0.99 ? 'hidden' : 'visible',
+            opacity: introP,
           }}
         >
-          {/* 上一章章节卡（推入开始后向上滑出并卸载） */}
-          {showPrev && (
+          {/* 左侧双层发光光学推进导轨 */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'relative',
+              width: 18,
+              flexShrink: 0,
+              borderRadius: 999,
+              background: tokens.darkPanelBg,
+              border: `1px solid ${tokens.darkPanelBorder}`,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              padding: 3,
+              boxSizing: 'border-box',
+            }}
+          >
             <div
               style={{
-                position: 'absolute',
                 width: '100%',
-                maxWidth: 1220,
-                borderRadius: 24,
-                background: tokens.darkPanelBg,
-                border: `2px solid ${tokens.darkPanelBorder}`,
-                boxShadow: tokens.shadowMd,
-                padding: '48px 56px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 20,
-                opacity: prevOpacity,
-                transform: `translateY(${prevTranslateY.toFixed(2)}px) scale(${prevScale.toFixed(3)})`,
+                height: `${(18 + pushP * 82).toFixed(1)}%`,
+                borderRadius: 999,
+                background: `linear-gradient(180deg, ${tokens.accent} 0%, ${tokens.info} 100%)`,
+                boxShadow: `0 0 14px ${tokens.accentGlow}`,
+              }}
+            />
+          </div>
+
+          {/* 中央叠推双舱区 */}
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            {/* 上一章 PaperChamber（开场居中，随后被向上推入顶部退景归档槽） */}
+            <PaperChamber
+              tokens={tokens}
+              dots
+              borderRadius={20}
+              style={{
+                padding: pushP > 0.6 ? '14px 26px' : '24px 32px',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 18,
+                flexShrink: 0,
+                opacity: prevDim,
+                transform: `translateY(${prevOffsetY.toFixed(2)}px)`,
+                zIndex: 1,
               }}
             >
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 14,
+                  gap: 16,
+                  minWidth: 0,
+                  flex: 1,
                 }}
               >
                 <span
                   style={{
-                    padding: '8px 20px',
+                    padding: '6px 16px',
                     borderRadius: 999,
-                    background: `color-mix(in srgb, ${tokens.darkPanelText} 12%, transparent)`,
-                    color: tokens.darkPanelMuted,
-                    fontSize: 28,
+                    background: tokens.recessedWellBg,
+                    border: `1px solid ${tokens.surfaceBorder}`,
+                    color: paperMuted,
+                    fontSize: 26,
                     fontWeight: 800,
-                    letterSpacing: '0.06em',
                     fontFamily: tokens.monoFamily,
+                    lineHeight: 1.15,
+                    flexShrink: 0,
                   }}
                 >
                   {prevTag}
                 </span>
+                <div
+                  style={{
+                    fontSize: Number(prevTitleSize.toFixed(1)),
+                    fontWeight: 900,
+                    lineHeight: 1.22,
+                    color: paperInk,
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {prevTitle}
+                </div>
               </div>
-              <div
-                style={{
-                  fontSize: 54,
-                  fontWeight: 900,
-                  lineHeight: 1.25,
-                  color: tokens.darkPanelText,
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                {prevTitle}
-              </div>
-            </div>
-          )}
+              <VectorIcon name="up" color={paperMuted} size={24} />
+            </PaperChamber>
 
-          {/* 下一章编辑部主卡（自底部物理上推并锁位居中） */}
-          {showNext && (
-            <div
-              style={{
-                position: 'relative',
-                width: '100%',
-                maxWidth: 1340,
-                borderRadius: 28,
-                background: cardBg,
-                border: `2px solid ${tokens.surfaceBorder}`,
-                boxShadow: tokens.shadowLg,
-                display: 'flex',
-                alignItems: 'stretch',
-                opacity: nextOpacity,
-                transform: `translateY(${nextTranslateY.toFixed(2)}px) scale(${nextScale.toFixed(3)})`,
-              }}
-            >
-              {/* 左侧强调竖条 */}
-              <div
-                aria-hidden="true"
+            {/* 下一章 TitaniumVault 主舱（自底部强势上推接管舞台） */}
+            {nextOpacity > 0.01 && (
+              <TitaniumVault
+                tokens={tokens}
+                topBeamColor={tokens.accent}
+                topBeamGlow={tokens.accentGlow}
+                glowColor={tokens.accentSoft}
+                borderColor={tokens.accent}
+                watermark="NEXT"
+                borderRadius={24}
                 style={{
-                  width: 16,
-                  flexShrink: 0,
-                  borderTopLeftRadius: 26,
-                  borderBottomLeftRadius: 26,
-                  background: tokens.accent,
-                }}
-              />
-
-              <div
-                style={{
-                  flex: 1,
-                  padding: '52px 60px',
-                  display: 'flex',
-                  flexDirection: 'column',
+                  padding: '28px 42px',
                   justifyContent: 'center',
-                  gap: 24,
+                  gap: 18,
+                  opacity: nextOpacity,
+                  transform: `translateY(${nextTranslateY.toFixed(2)}px)`,
+                  zIndex: 2,
                 }}
               >
+                {/* 左侧强调激光竖脊 */}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 28,
+                    bottom: 28,
+                    width: 6,
+                    borderTopRightRadius: 6,
+                    borderBottomRightRadius: 6,
+                    background: tokens.accent,
+                    boxShadow: `0 0 16px ${tokens.accentGlow}`,
+                  }}
+                />
+
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 16,
+                    minWidth: 0,
                   }}
                 >
-                  <span
-                    style={{
-                      padding: '10px 24px',
-                      borderRadius: 999,
-                      background: tokens.accent,
-                      color: tokens.accentInk,
-                      fontSize: 28,
-                      fontWeight: 900,
-                      letterSpacing: '0.06em',
-                      fontFamily: tokens.monoFamily,
-                    }}
-                  >
-                    {nextTag}
-                  </span>
+                  <BentoPill
+                    tokens={tokens}
+                    text={nextTag}
+                    bg={tokens.accent}
+                    fg={tokens.accentInk}
+                    icon="bolt"
+                    mono
+                    style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                  />
                   <div
                     aria-hidden="true"
                     style={{
-                      width: `${(48 + pushP * 112).toFixed(1)}px`,
-                      height: 6,
-                      borderRadius: 3,
+                      width: `${(48 + pushP * 110).toFixed(1)}px`,
+                      height: 4,
+                      borderRadius: 999,
                       background: `linear-gradient(90deg, ${tokens.accent}, transparent)`,
+                      flexShrink: 0,
                     }}
                   />
                 </div>
 
                 <div
                   style={{
-                    fontSize: 64,
+                    fontSize: nextTitleSize,
                     fontWeight: 900,
                     lineHeight: 1.2,
-                    color: cardInk,
+                    color: tokens.darkPanelText,
                     letterSpacing: '-0.02em',
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {nextTitle}
@@ -226,27 +266,29 @@ export const PushStackBridgeShot: React.FC<PushStackBridgeShotProps> = (props) =
                   aria-hidden="true"
                   style={{
                     width: '100%',
-                    height: 2,
-                    background: `color-mix(in srgb, ${cardInk} 12%, transparent)`,
+                    height: 1,
+                    background: tokens.vaultWellBorder,
                   }}
                 />
 
                 <div
                   style={{
-                    fontSize: 34,
-                    fontWeight: 600,
-                    lineHeight: 1.45,
-                    color: cardMuted,
+                    fontSize: 31,
+                    fontWeight: 700,
+                    lineHeight: 1.38,
+                    color: tokens.textSecondary,
                     opacity: subP,
-                    transform: `translateY(${((1 - subP) * 14).toFixed(2)}px)`,
+                    transform: `translateY(${((1 - subP) * 12).toFixed(2)}px)`,
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {nextSubtitle}
                 </div>
-              </div>
-            </div>
-          )}
-        </div>
+              </TitaniumVault>
+            )}
+          </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

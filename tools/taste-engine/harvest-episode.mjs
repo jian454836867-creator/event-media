@@ -4,7 +4,7 @@
  *
  * Terminal-Commit-Only silent background distillation engine.
  * Triggered ONLY by:
- *   - `--event promote`       (tools/topic-radar/promote.mjs)
+ *   - `--event promote`       (tools/conflict-lens/src/promote-bridge.ts)
  *   - `--event save-platform` (workbench/cover-studio-plugin.ts)
  *   - `--event export`        (workbench/scripts/render-queue.mjs markTopicExported)
  *
@@ -21,6 +21,7 @@ import { writeFileAtomic } from '../shared/fs-clean.mjs';
 import { isTermDeniedFromGlobalPromotion } from '../doubao-tts/pronunciation-guard.mjs';
 import {
   appendEvolutionJournal,
+  CANONICAL_NARRATIVE_TYPES,
   CONSENSUS_MIN_EPISODES,
   CONSENSUS_WINDOW_EPISODES,
   CREATOR_PROFILE_BOUNDS,
@@ -49,7 +50,7 @@ const CANDIDATE_FILLER_PHRASES = [
 ];
 
 /**
- * 纯函数：只读 script.segments[].display_text（缺失时用同段 tts_text）；
+ * 纯函数：同时读取 script.segments[].display_text 与 tts_text 双轨内容（两者不同时合并输出，防漏读 tts_text 改稿差异）；
  * segments 非数组直接抛错，不做任何回退（R2）。
  */
 export function extractSegmentTexts(script) {
@@ -58,7 +59,10 @@ export function extractSegmentTexts(script) {
   }
   return script.segments.map((seg) => {
     if (!seg || typeof seg !== 'object') return '';
-    return String(seg.display_text || seg.tts_text || '').trim();
+    const disp = String(seg.display_text || '').trim();
+    const tts = String(seg.tts_text || '').trim();
+    if (disp && tts && disp !== tts) return `${disp}\n${tts}`;
+    return disp || tts;
   });
 }
 
@@ -194,10 +198,10 @@ export function harvestPromoteEvent({ topicDir, trackId, narrativeType, profileD
   const tid = String(trackId || meta?.trackId || '').trim();
   const nid = String(narrativeType || meta?.narrativeType || '').trim();
 
-  if (tid) {
+  if (tid && !CANONICAL_NARRATIVE_TYPES.includes(tid)) {
     profile.trackWeights[tid] = Number(Math.min(3.0, (Number(profile.trackWeights[tid]) || 1.0) * 1.15).toFixed(4));
   }
-  if (nid) {
+  if (nid && CANONICAL_NARRATIVE_TYPES.includes(nid)) {
     profile.narrativeWeights[nid] = Number(
       Math.min(3.0, (Number(profile.narrativeWeights[nid]) || 1.0) * 1.12).toFixed(4),
     );
@@ -285,6 +289,47 @@ export function harvestExportEvent({
     syncUserScriptLint(profileDir, newlyPromotedPhrases);
   }
 
+  // 2b) 节律信号采集：closing_rewrite / dual_track_divergence / altitude_rebalance / rhythm_pause_edit
+  const v0Segs = Array.isArray(v0Script?.payload?.script?.segments) ? v0Script.payload.script.segments : [];
+  const finalSegs = Array.isArray(scriptJson?.segments) ? scriptJson.segments : [];
+  if (finalSegs.length > 0) {
+    const dualDivCount = finalSegs.filter(
+      (s) => s?.display_text && s?.tts_text && String(s.display_text).trim() !== String(s.tts_text).trim(),
+    ).length;
+    if (dualDivCount > 0) {
+      profile.observations.dual_track_divergence = [
+        ...(profile.observations.dual_track_divergence || []).filter((x) => x?.episodeId !== topicId),
+        { episodeId: topicId, count: dualDivCount },
+      ].slice(-SLIDING_WINDOW_EPISODES);
+    }
+    const pauseEditCount = finalSegs.filter(
+      (s) => Number(s?.hold_after_s || 0) > 0 || /\[(?:beat|breath)(?:=\d+ms)?\]/i.test(String(s?.tts_text || '')),
+    ).length;
+    if (pauseEditCount > 0) {
+      profile.observations.rhythm_pause_edit = [
+        ...(profile.observations.rhythm_pause_edit || []).filter((x) => x?.episodeId !== topicId),
+        { episodeId: topicId, count: pauseEditCount },
+      ].slice(-SLIDING_WINDOW_EPISODES);
+    }
+    if (v0Segs.length > 0) {
+      const v0Tail = String(v0Segs[v0Segs.length - 1]?.tts_text || v0Segs[v0Segs.length - 1]?.display_text || '');
+      const fTail = String(finalSegs[finalSegs.length - 1]?.tts_text || finalSegs[finalSegs.length - 1]?.display_text || '');
+      if (v0Tail && fTail && v0Tail !== fTail) {
+        profile.observations.closing_rewrite = [
+          ...(profile.observations.closing_rewrite || []).filter((x) => x?.episodeId !== topicId),
+          { episodeId: topicId, changed: true },
+        ].slice(-SLIDING_WINDOW_EPISODES);
+      }
+      const altChanged = finalSegs.some((s, i) => v0Segs[i]?.altitude && s?.altitude && v0Segs[i].altitude !== s.altitude);
+      if (altChanged) {
+        profile.observations.altitude_rebalance = [
+          ...(profile.observations.altitude_rebalance || []).filter((x) => x?.episodeId !== topicId),
+          { episodeId: topicId, changed: true },
+        ].slice(-SLIDING_WINDOW_EPISODES);
+      }
+    }
+  }
+
   const lexiconAdded = mergeUserPronunciationLexicon(profileDir, pronJson);
 
   // 3) Sensor C: EWMA + Hard Clamp for mix & pacing parameters
@@ -347,7 +392,8 @@ export function harvestExportEvent({
 
   // 5) Sensor E: Golden hook & 8-platform titles into Top-3 rolling pool
   const exemplars = loadGoldenExemplars(profileDir);
-  const narrativeType = String(meta?.narrativeType || 'ledger');
+  const rawNarrative = String(meta?.narrativeType || '').trim();
+  const narrativeType = CANONICAL_NARRATIVE_TYPES.includes(rawNarrative) ? rawNarrative : 'ledger';
   const firstShotText = extractOpeningHook(scriptJson);
   if (firstShotText.length >= 12) {
     exemplars.hooksByNarrative[narrativeType] = pushTop3Unique(

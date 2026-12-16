@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface FlashCropStage {
@@ -36,34 +37,31 @@ const CLAMP_LINEAR = {
 
 const STAGE_STYLES = [
   {
-    widthPct: '74%',
-    padding: '38px 48px',
-    textSize: 42,
-    badgeSize: 26,
-    borderWidth: 2,
-    frameCode: 'WIDE · 1.0x',
+    widthPct: '80%',
+    padding: '28px 38px',
+    textSize: 40,
+    zoomTag: '1.0×',
+    frameCode: 'WIDE · 1.0×',
   },
   {
-    widthPct: '85%',
-    padding: '44px 54px',
-    textSize: 52,
-    badgeSize: 28,
-    borderWidth: 3,
-    frameCode: 'MID · 1.5x',
+    widthPct: '90%',
+    padding: '32px 44px',
+    textSize: 48,
+    zoomTag: '2.0×',
+    frameCode: 'MID · 2.0×',
   },
   {
-    widthPct: '96%',
-    padding: '50px 60px',
-    textSize: 62,
-    badgeSize: 30,
-    borderWidth: 4,
-    frameCode: 'CLOSE · 2.4x',
+    widthPct: '100%',
+    padding: '34px 48px',
+    textSize: 54,
+    zoomTag: '4.0×',
+    frameCode: 'MACRO · 4.0×',
   },
 ] as const;
 
 /**
- * 受控叙事母版：三段递进特写硬切（FlashCropsShot）
- * 融合快门闪光硬切（flash）与取景步进硬切（jump），通过字号与画幅递进放大焦点
+ * 受控叙事母版：三段递进特写硬切（FlashCropsShot · Optical Bento 3.0）
+ * 三级递进 Bento 取景舱：前两级 PaperChamber 蓄力退景 → 第三级核心真相采用 TitaniumVault（配光学取景角标与 4.0× 放大标）强势撞击
  */
 export const FlashCropsShot: React.FC<FlashCropsShotProps> = (props) => {
   const {
@@ -81,24 +79,20 @@ export const FlashCropsShot: React.FC<FlashCropsShotProps> = (props) => {
   const stageIndex: 0 | 1 | 2 = frame < cut1 ? 0 : frame < cut2 ? 1 : 2;
   const currentStage = stages[stageIndex];
   const stageVisual = STAGE_STYLES[stageIndex];
+  const isFinalVault = stageIndex === 2;
 
-  const isPaperCard = tokens.preferLightSurface;
-  const cardBg = isPaperCard ? tokens.paperBg : tokens.surfaceBg;
-  const ink = isPaperCard ? tokens.paperInk : tokens.textPrimary;
-  const muted = isPaperCard ? tokens.paperInkMuted : tokens.textMuted;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
-  // 首段入场动效（阻尼归零，零抖动）
   const introP = interpolate(frame, [0, 10], [0, 1], CLAMP_OUT);
 
-  // 每次硬切后的微幅定格冲击（严格 <= 1.06，满足 DOM 缩放 <= 1.12 门禁）
   const stageStartFrame = stageIndex === 0 ? 0 : stageIndex === 1 ? cut1 : cut2;
   const localFrame = Math.max(0, frame - stageStartFrame);
   const punchScale =
     stageIndex === 0
       ? 1
-      : interpolate(localFrame, [0, 5], [1.06, 1], CLAMP_OUT);
+      : interpolate(localFrame, [0, 5], [1.05, 1], CLAMP_OUT);
 
-  // flash 模式：每次硬切触发 3 帧快门白闪（0.65 -> 0）
   const flash1 =
     frame >= cut1 && frame < cut1 + 3
       ? interpolate(frame - cut1, [0, 3], [0.65, 0], CLAMP_LINEAR)
@@ -109,268 +103,333 @@ export const FlashCropsShot: React.FC<FlashCropsShotProps> = (props) => {
       : 0;
   const flashOpacity = variant === 'flash' ? Math.max(flash1, flash2) : 0;
 
-  const borderColor =
-    stageIndex === 2
+  const adaptiveTextSize =
+    currentStage.text.length > 42
+      ? Math.min(stageVisual.textSize, 42)
+      : stageVisual.textSize;
+
+  const stepLabel = `0${stageIndex + 1} / 03`;
+
+  const renderInterior = (isVault: boolean) => {
+    const bracketColor = isVault
       ? tokens.accent
       : stageIndex === 1
         ? tokens.info
         : tokens.surfaceBorder;
 
-  const badgeBg =
-    stageIndex === 2
-      ? tokens.accent
-      : stageIndex === 1
-        ? tokens.info
-        : tokens.darkPanelBg;
+    return (
+      <>
+        {/* 精密四角光学取景框 */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          style={{
+            position: 'absolute',
+            inset: 14,
+            width: 'calc(100% - 28px)',
+            height: 'calc(100% - 28px)',
+            pointerEvents: 'none',
+            overflow: 'visible',
+          }}
+        >
+          <g
+            fill="none"
+            stroke={bracketColor}
+            strokeWidth={isVault ? '2.4' : '1.6'}
+            vectorEffect="non-scaling-stroke"
+            strokeLinecap="round"
+          >
+            <path d="M 0 11 L 0 0 L 8 0" />
+            <path d="M 92 0 L 100 0 L 100 11" />
+            <path d="M 0 89 L 0 100 L 8 100" />
+            <path d="M 92 100 L 100 100 L 100 89" />
+          </g>
+        </svg>
 
-  const badgeColor =
-    stageIndex === 2
-      ? tokens.accentInk
-      : stageIndex === 1
-        ? tokens.maskWhite
-        : tokens.darkPanelText;
+        {/* 顶部景别胶囊与倍率角标 */}
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 14,
+            minWidth: 0,
+          }}
+        >
+          <BentoPill
+            tokens={tokens}
+            text={currentStage.badge}
+            bg={isVault ? tokens.accent : stageIndex === 1 ? tokens.info : tokens.darkPanelBg}
+            fg={isVault ? tokens.accentInk : tokens.darkPanelText}
+            icon={isVault ? 'target' : 'search'}
+            style={{ whiteSpace: 'normal', flexShrink: 1 }}
+          />
 
-  const stepLabel = `0${stageIndex + 1} / 03`;
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+            <span
+              style={{
+                padding: '6px 16px',
+                borderRadius: 999,
+                background: isVault ? tokens.vaultWellBg : tokens.recessedWellBg,
+                border: `1px solid ${isVault ? tokens.accent : tokens.surfaceBorder}`,
+                color: isVault ? tokens.accent : paperInk,
+                fontSize: 26,
+                fontWeight: 900,
+                fontFamily: tokens.monoFamily,
+                lineHeight: 1.15,
+              }}
+            >
+              {stageVisual.zoomTag}
+            </span>
+            <span
+              style={{
+                fontSize: 26,
+                fontWeight: 800,
+                color: isVault ? tokens.darkPanelMuted : paperMuted,
+                fontFamily: tokens.monoFamily,
+                lineHeight: 1.15,
+              }}
+            >
+              {stepLabel}
+            </span>
+          </div>
+        </div>
+
+        {/* 核心递进特写文案 */}
+        <div
+          style={{
+            position: 'relative',
+            flex: 1,
+            minHeight: 0,
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'center',
+            fontSize: adaptiveTextSize,
+            fontWeight: 900,
+            color: isVault ? tokens.darkPanelText : paperInk,
+            lineHeight: 1.24,
+            letterSpacing: '-0.015em',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {currentStage.text}
+        </div>
+
+        {/* 底部三级光学焦距标尺 */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          {[0, 1, 2].map((idx) => {
+            const active = idx === stageIndex;
+            return (
+              <div
+                key={`crop-bar-${idx}`}
+                style={{
+                  flex: active ? 2.2 : 1,
+                  height: 7,
+                  borderRadius: 999,
+                  background: active
+                    ? isVault
+                      ? tokens.accent
+                      : tokens.info
+                    : isVault
+                      ? tokens.vaultWellBg
+                      : tokens.recessedWellBg,
+                  boxShadow: active && isVault ? `0 0 12px ${tokens.accentGlow}` : undefined,
+                }}
+              />
+            );
+          })}
+        </div>
+      </>
+    );
+  };
 
   return (
     <ArchetypeStage {...props} component="FlashCropsShot" contractProps={props}>
       <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
-        <div
+        <BentoChassis
+          tokens={tokens}
+          padding={14}
+          gap={12}
           style={{
             position: 'relative',
-            width: '100%',
-            height: '100%',
-            display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
+            opacity: introP,
           }}
         >
-          {/* 取景器顶栏状态条 */}
+          {/* 顶部光学倍率遥测导栏 */}
           <div
             style={{
-              width: stageVisual.widthPct,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              marginBottom: 18,
-              opacity: introP,
+              gap: 16,
+              padding: '8px 18px',
+              borderRadius: 18,
+              background: tokens.darkPanelBg,
+              border: `1px solid ${tokens.darkPanelBorder}`,
+              flexShrink: 0,
+              minWidth: 0,
             }}
           >
             <div
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: 14,
+                gap: 10,
+                minWidth: 0,
+                flexShrink: 1,
               }}
             >
-              <span
-                style={{
-                  display: 'inline-block',
-                  width: 14,
-                  height: 14,
-                  borderRadius: 999,
-                  background: stageIndex === 2 ? tokens.danger : tokens.accent,
-                }}
+              <VectorIcon
+                name="target"
+                color={isFinalVault ? tokens.accent : tokens.info}
+                size={23}
               />
               <span
                 style={{
                   fontSize: 26,
                   fontWeight: 800,
-                  color: tokens.textPrimary,
+                  color: tokens.darkPanelText,
                   fontFamily: tokens.monoFamily,
-                  letterSpacing: 1,
+                  lineHeight: 1.18,
+                  minWidth: 0,
+                  overflowWrap: 'anywhere',
                 }}
               >
                 {kicker ?? stageVisual.frameCode}
               </span>
             </div>
 
-            {variant === 'jump' ? (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 16,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {[0, 1, 2].map((idx) => (
-                    <div
-                      key={`step-seg-${idx}`}
-                      style={{
-                        width: idx === stageIndex ? 44 : 20,
-                        height: 8,
-                        borderRadius: 999,
-                        background:
-                          idx <= stageIndex
-                            ? tokens.accent
-                            : tokens.darkPanelBorder,
-                      }}
-                    />
-                  ))}
-                </div>
-                <span
-                  style={{
-                    fontSize: 28,
-                    fontWeight: 900,
-                    color: tokens.accent,
-                    fontFamily: tokens.monoFamily,
-                  }}
-                >
-                  {stepLabel}
-                </span>
-              </div>
-            ) : (
-              <span
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  color: tokens.textSecondary,
-                  fontFamily: tokens.monoFamily,
-                }}
-              >
-                {`${stageVisual.frameCode} · ${stepLabel}`}
-              </span>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              {STAGE_STYLES.map((st, idx) => {
+                const active = idx === stageIndex;
+                return (
+                  <span
+                    key={`zoom-pill-${st.zoomTag}`}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      background: active
+                        ? idx === 2
+                          ? tokens.accent
+                          : tokens.info
+                        : tokens.vaultWellBg,
+                      color: active
+                        ? idx === 2
+                          ? tokens.accentInk
+                          : tokens.darkPanelText
+                        : tokens.darkPanelMuted,
+                      fontSize: 26,
+                      fontWeight: 900,
+                      fontFamily: tokens.monoFamily,
+                      lineHeight: 1.15,
+                    }}
+                  >
+                    {st.zoomTag}
+                  </span>
+                );
+              })}
+            </div>
           </div>
 
-          {/* 三段递进主卡片 */}
+          {/* 主取景舞台（第三级带 PaperChamber 叠层景深背衬） */}
           <div
             style={{
               position: 'relative',
-              width: stageVisual.widthPct,
-              borderRadius: 24,
-              background: cardBg,
-              border: `${stageVisual.borderWidth}px solid ${borderColor}`,
-              boxShadow: tokens.shadowLg,
-              padding: stageVisual.padding,
-              boxSizing: 'border-box',
+              flex: 1,
+              minHeight: 0,
+              minWidth: 0,
               display: 'flex',
-              flexDirection: 'column',
-              gap: 24,
-              opacity: introP,
-              transform: `translateY(${((1 - introP) * 18).toFixed(2)}px) scale(${punchScale.toFixed(4)})`,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingTop: isFinalVault ? 14 : 0,
             }}
           >
-            {/* 四角取景框标线（SVG overflow: visible） */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              style={{
-                position: 'absolute',
-                inset: 14,
-                width: 'calc(100% - 28px)',
-                height: 'calc(100% - 28px)',
-                pointerEvents: 'none',
-                overflow: 'visible',
-              }}
-            >
-              <path
-                d="M 0 10 L 0 0 L 10 0"
-                fill="none"
-                stroke={borderColor}
-                strokeWidth="1.2"
-                vectorEffect="non-scaling-stroke"
-              />
-              <path
-                d="M 90 0 L 100 0 L 100 10"
-                fill="none"
-                stroke={borderColor}
-                strokeWidth="1.2"
-                vectorEffect="non-scaling-stroke"
-              />
-              <path
-                d="M 0 90 L 0 100 L 10 100"
-                fill="none"
-                stroke={borderColor}
-                strokeWidth="1.2"
-                vectorEffect="non-scaling-stroke"
-              />
-              <path
-                d="M 90 100 L 100 100 L 100 90"
-                fill="none"
-                stroke={borderColor}
-                strokeWidth="1.2"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-
-            {/* 阶段徽标行 */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 16,
-              }}
-            >
-              <span
-                style={{
-                  display: 'inline-block',
-                  padding: '8px 22px',
-                  borderRadius: 999,
-                  background: badgeBg,
-                  color: badgeColor,
-                  fontSize: stageVisual.badgeSize,
-                  fontWeight: 900,
-                  lineHeight: 1.2,
-                }}
-              >
-                {currentStage.badge}
-              </span>
-              <span
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  color: muted,
-                  fontFamily: tokens.monoFamily,
-                }}
-              >
-                {`CROP ${stepLabel}`}
-              </span>
-            </div>
-
-            {/* 递进特写主文案 */}
-            <div
-              style={{
-                fontSize: stageVisual.textSize,
-                fontWeight: 900,
-                color: ink,
-                lineHeight: 1.25,
-                letterSpacing: -0.5,
-              }}
-            >
-              {currentStage.text}
-            </div>
-
-            {/* 底部焦距进度条 */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                paddingTop: 6,
-              }}
-            >
-              {[0, 1, 2].map((idx) => (
+            {/* 前两级退景 PaperChamber 叠层卡檐（在终极 4.0× 撞击态呈现立体景深层次） */}
+            {isFinalVault && (
+              <>
                 <div
-                  key={`crop-bar-${idx}`}
+                  aria-hidden="true"
                   style={{
-                    flex: idx === stageIndex ? 2 : 1,
-                    height: 8,
-                    borderRadius: 999,
-                    background:
-                      idx === stageIndex
-                        ? stageIndex === 2
-                          ? tokens.accent
-                          : tokens.info
-                        : tokens.chartGrid,
+                    position: 'absolute',
+                    top: 0,
+                    width: '88%',
+                    height: 36,
+                    borderRadius: 20,
+                    background: tokens.paperGradient,
+                    border: `1px solid ${tokens.surfaceBorder}`,
+                    opacity: 0.42,
+                    pointerEvents: 'none',
                   }}
                 />
-              ))}
-            </div>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    top: 7,
+                    width: '94%',
+                    height: 36,
+                    borderRadius: 20,
+                    background: tokens.paperGradient,
+                    border: `1px solid ${tokens.surfaceBorder}`,
+                    opacity: 0.68,
+                    pointerEvents: 'none',
+                  }}
+                />
+              </>
+            )}
+
+            {isFinalVault ? (
+              <TitaniumVault
+                tokens={tokens}
+                topBeamColor={tokens.accent}
+                topBeamGlow={tokens.accentGlow}
+                glowColor={tokens.accentSoft}
+                borderColor={tokens.accent}
+                watermark="4.0×"
+                borderRadius={24}
+                style={{
+                  width: stageVisual.widthPct,
+                  height: '100%',
+                  padding: stageVisual.padding,
+                  justifyContent: 'space-between',
+                  gap: 18,
+                  transform: `scale(${punchScale.toFixed(4)})`,
+                  transformOrigin: 'center center',
+                }}
+              >
+                {renderInterior(true)}
+              </TitaniumVault>
+            ) : (
+              <PaperChamber
+                tokens={tokens}
+                dots
+                borderColor={stageIndex === 1 ? tokens.info : tokens.surfaceBorder}
+                borderRadius={24}
+                style={{
+                  width: stageVisual.widthPct,
+                  height: stageIndex === 1 ? '94%' : '86%',
+                  padding: stageVisual.padding,
+                  justifyContent: 'space-between',
+                  gap: 18,
+                  transform: `translateY(${((1 - introP) * 16).toFixed(2)}px) scale(${punchScale.toFixed(4)})`,
+                  transformOrigin: 'center center',
+                }}
+              >
+                {renderInterior(false)}
+              </PaperChamber>
+            )}
           </div>
 
           {/* flash 模式 3 帧快门白闪层 */}
@@ -380,14 +439,15 @@ export const FlashCropsShot: React.FC<FlashCropsShotProps> = (props) => {
               style={{
                 position: 'absolute',
                 inset: 0,
-                borderRadius: 24,
+                borderRadius: 28,
                 background: tokens.maskWhite,
                 opacity: flashOpacity,
                 pointerEvents: 'none',
+                zIndex: 10,
               }}
             />
           )}
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

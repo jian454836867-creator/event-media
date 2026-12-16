@@ -41,19 +41,25 @@ export const RemotionRoot: React.FC = () => {
           height: props.project.height,
         })}
       />
-      {MANIFEST && (
-        <Composition
-          id="ProjImported"
-          component={Main}
-          durationInFrames={Math.max(2, MANIFEST.total)}
-          fps={MANIFEST.fps}
-          width={MANIFEST.width}
-          height={MANIFEST.height}
-          defaultProps={{ project: buildProjectFromManifest(MANIFEST), renderExact: true }}
-        />
-      )}
+      {MANIFEST && (() => {
+        const importedProject = buildProjectFromManifest(MANIFEST);
+        return (
+          <Composition
+            id="ProjImported"
+            component={Main}
+            durationInFrames={Math.max(2, MANIFEST.total)}
+            fps={importedProject.fps}
+            width={importedProject.width}
+            height={importedProject.height}
+            defaultProps={{ project: importedProject, renderExact: true }}
+          />
+        );
+      })()}
       {MANIFEST && ORIGINAL && (() => {
         const manifest = MANIFEST;
+        const origFps = Number.isFinite(manifest.fps) && manifest.fps > 0 ? manifest.fps : 30;
+        const origWidth = Number.isFinite(manifest.width) && manifest.width > 0 ? manifest.width : 1920;
+        const origHeight = Number.isFinite(manifest.height) && manifest.height > 0 ? manifest.height : 1080;
         const Orig = ORIGINAL;
         const Comp: React.ComponentType<Record<string, unknown>> = manifest.narrationPlan
           ? () => (
@@ -80,9 +86,9 @@ export const RemotionRoot: React.FC = () => {
             id="ProjOriginal"
             component={Comp}
             durationInFrames={Math.max(2, manifest.total)}
-            fps={manifest.fps}
-            width={manifest.width}
-            height={manifest.height}
+            fps={origFps}
+            width={origWidth}
+            height={origHeight}
           />
         );
       })()}

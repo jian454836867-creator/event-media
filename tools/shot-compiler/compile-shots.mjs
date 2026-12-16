@@ -5,8 +5,7 @@
  * Zero-browser, 10ms deterministic compiler from `文案/shots-plan.json` ->
  *   - `工程/src/shots/Shot*.tsx`
  *   - `工程/src/shotRegistry.ts`
- *   - `工程/src/timeline.ts`
- *   - `工程/src/workbench.ts` (auto-wired with `buildArchetypeSchema()` PropField[] schemas!)
+ *   (Timeline `timeline.ts` and `workbench.ts` are wired separately via `narration.generated.json` & `withNarration()`)
  *
  * Enforces "Construct-by-Compliance" before writing a single TSX file:
  *   1. Validates every editorial archetype shot against `validateArchetypeProps()`
@@ -20,6 +19,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CATALOG_BY_COMPONENT, validateArchetypeProps } from '../../assets/lib/catalog/validate.ts';
 import { writeFileAtomic } from '../shared/fs-clean.mjs';
+import {
+  extractArchetypeComponentsFromTsx,
+  isPreShotMixGateExempt,
+  validateVisualMotifFidelity,
+} from '../shared/investigation-rules.mjs';
 import { buildStageReceipt, sha256File, sha256Json, writeStageReceipt } from '../shared/provenance-kernel.mjs';
 
 function toComponentIdent(subId) {
@@ -35,15 +39,25 @@ function normalizeRelAssetPath(raw) {
 /**
  * Validates `shots-plan.json` offline in <10ms.
  */
-export function validateShotsPlan(plan, { manifestMap = new Map() } = {}) {
+export function validateShotsPlan(
+  plan,
+  { manifestMap = new Map(), topicBrief = null, durationTier = '', topicId = '', customComponents = [] } = {},
+) {
   const errors = [];
   if (!plan || typeof plan !== 'object' || !Array.isArray(plan.shots) || plan.shots.length === 0) {
     return { ok: false, errors: ['shots-plan.json 缺少非空 shots 数组'], stats: {} };
   }
 
+  const resolvedTopicId = String(topicId || plan?.topicId || topicBrief?.topicId || '').trim();
+  const exemptShotMix = isPreShotMixGateExempt(resolvedTopicId);
+
   let editorialCount = 0;
   let customMotionCount = 0;
   const seenIds = new Set();
+  const usedArchetypeSet = new Set(
+    (Array.isArray(customComponents) ? customComponents : []).map((c) => String(c || '').trim()).filter(Boolean),
+  );
+  let prevMotionShotId = '';
 
   for (let i = 0; i < plan.shots.length; i += 1) {
     const s = plan.shots[i];
@@ -61,6 +75,18 @@ export function validateShotsPlan(plan, { manifestMap = new Map() } = {}) {
     seenIds.add(id);
     if (!parentId) errors.push(`${id}: 缺少 parentId`);
 
+    const isMotionKind = kind === 'archetype' || kind === 'custom';
+    if (isMotionKind) {
+      if (!exemptShotMix && prevMotionShotId) {
+        errors.push(
+          `${id}: 动效模板严禁连续出现（${prevMotionShotId} → ${id}），两个动效镜头之间必须穿插 pure_evidence 证据视频或 evidence_doc 一手原件`,
+        );
+      }
+      prevMotionShotId = id;
+    } else {
+      prevMotionShotId = '';
+    }
+
     if (kind === 'archetype') {
       const comp = String(s.component || '').trim();
       const entry = CATALOG_BY_COMPONENT[comp];
@@ -69,16 +95,24 @@ export function validateShotsPlan(plan, { manifestMap = new Map() } = {}) {
         continue;
       }
       if (entry.countsAsEditorial) editorialCount += 1;
+      usedArchetypeSet.add(comp);
+      const role = s.role || 'mechanism_canvas';
+      const bgVideoSrc = s.videoSrc || s.bgVideoSrc || s.props?.background?.videoSrc || '';
+      if (!exemptShotMix && role === 'bridge_data' && !String(bgVideoSrc).trim()) {
+        errors.push(
+          `${id} [${comp}]: role="bridge_data" 必须提供过桥底片 videoSrc（或 props.background.videoSrc），严禁漏挂底片退化为全屏纯字墙模板`,
+        );
+      }
       const sampleDuration = Number(s.durationFrames) || 180;
       const checkProps = {
         shotId: id,
-        role: s.role || 'mechanism_canvas',
+        role,
         duration: sampleDuration,
         ...(s.props || {}),
       };
       const violations = validateArchetypeProps(comp, checkProps);
       for (const v of violations) {
-        errors.push(`${id} [${comp}] 违反母版契约 (${v.rule}): ${v.message}`);
+        errors.push(`${id} [${comp}] 违反母版契约 (${v.rule?.kind || 'contract'}): ${v.detail}`);
       }
     } else if (kind === 'custom') {
       customMotionCount += 1;
@@ -106,11 +140,21 @@ export function validateShotsPlan(plan, { manifestMap = new Map() } = {}) {
 
   const totalMotion = editorialCount + customMotionCount;
   const customRatio = totalMotion > 0 ? customMotionCount / totalMotion : 0;
-  if (totalMotion > 0 && customRatio > 0.2 + 1e-9) {
+  if (
+    (totalMotion > 0 && totalMotion < 5 && customMotionCount > 1) ||
+    (totalMotion >= 5 && customRatio > 0.2 + 1e-9)
+  ) {
     errors.push(
-      `违反 8:2 编辑部母版硬配比：编辑部母版 ${editorialCount} 个、定制镜头 ${customMotionCount} 个（定制占比 ${(customRatio * 100).toFixed(1)}% > 20%）`,
+      `违反 8:2 编辑部母版硬配比：编辑部母版 ${editorialCount} 个、定制镜头 ${customMotionCount} 个（定制占比 ${(customRatio * 100).toFixed(1)}% > 20%，<5 镜最多允许 1 个定制镜头）`,
     );
   }
+
+  const motifRes = validateVisualMotifFidelity({
+    topicBrief,
+    usedArchetypeComponents: [...usedArchetypeSet],
+    durationTier,
+  });
+  errors.push(...motifRes.blockers);
 
   return {
     ok: errors.length === 0,
@@ -120,6 +164,8 @@ export function validateShotsPlan(plan, { manifestMap = new Map() } = {}) {
       editorialCount,
       customMotionCount,
       customRatio: Number(customRatio.toFixed(4)),
+      visualMotifMatched: motifRes.matchedFamilies,
+      visualMotifMissing: motifRes.missingFamilies,
     },
   };
 }
@@ -152,14 +198,28 @@ function renderEvidenceDocTsx(shot, manifestItem) {
   const src = normalizeRelAssetPath(manifestItem?.publicFile || shot.src || `evidence/${shot.factId}.png`);
   const pageW = Number(manifestItem?.pageW || shot.pageW || 1440);
   const pageH = Number(manifestItem?.pageH || shot.pageH || 1400);
-  const focusBox = manifestItem?.focusBox || shot.focusBox || { cx: 720, cy: 520, w: 600, h: 120 };
+  const rawFocus = manifestItem?.focusBox || shot.focusBox || { x: 420, y: 460, w: 600, h: 120, cx: 720, cy: 520 };
+  const focusBox = {
+    x: Number(rawFocus.x ?? Math.round((rawFocus.cx ?? 720) - (rawFocus.w ?? 600) / 2)),
+    y: Number(rawFocus.y ?? Math.round((rawFocus.cy ?? 520) - (rawFocus.h ?? 120) / 2)),
+    w: Number(rawFocus.w ?? 600),
+    h: Number(rawFocus.h ?? 120),
+    cx: Number(rawFocus.cx ?? Math.round((rawFocus.x ?? 420) + (rawFocus.w ?? 600) / 2)),
+    cy: Number(rawFocus.cy ?? Math.round((rawFocus.y ?? 460) + (rawFocus.h ?? 120) / 2)),
+  };
   const highlights = Array.isArray(shot.highlights)
     ? shot.highlights
     : (Array.isArray(manifestItem?.anchorBoxes) ? manifestItem.anchorBoxes.slice(0, 2).map((b, idx) => ({
-        box: { x: b.x, y: b.y, w: b.w, h: b.h },
+        box: {
+          x: b.x,
+          y: b.y,
+          w: b.w,
+          h: b.h,
+          cx: b.cx ?? Math.round(b.x + b.w / 2),
+          cy: b.cy ?? Math.round(b.y + b.h / 2),
+        },
         at: 24 + idx * 36,
-        dur: 24,
-        style: idx === 0 ? 'highlight' : 'underline',
+        duration: 24,
       })) : []);
   return `import React from 'react';
 import { EvidenceShot } from '../lib/EvidenceShot';
@@ -194,11 +254,10 @@ import { CinematicHook } from '../lib/CinematicHook';
 import { SUBSHOT_MAP } from '../timeline';
 
 export const ${ident}: React.FC<{ duration?: number }> = ({ duration }) => {
-  const dur = duration ?? SUBSHOT_MAP[${JSON.stringify(shot.id)}].duration;
+  void duration;
   return (
     <CinematicHook
       clips={${JSON.stringify(cleanClips, null, 2)}}
-      duration={dur}
     />
   );
 };
@@ -209,15 +268,23 @@ function renderArchetypeTsx(shot) {
   const ident = toComponentIdent(shot.id);
   const comp = shot.component;
   const role = shot.role || 'mechanism_canvas';
+  const rawBgVideo = shot.videoSrc || shot.bgVideoSrc || shot.props?.background?.videoSrc || '';
   const basePropsObj = {
     ...(shot.props || {}),
   };
+  if (role === 'bridge_data' && String(rawBgVideo).trim()) {
+    basePropsObj.background = {
+      mode: 'looping_video',
+      ...(shot.props?.background || {}),
+      videoSrc: normalizeRelAssetPath(rawBgVideo),
+    };
+  }
   return `import React from 'react';
-import { ${comp} } from '../lib/archetypes';
+import { ${comp}, type ${comp}Props } from '../lib/archetypes';
 import { applyFlatArchetypeOverrides } from '../lib/catalog/schema-builder';
 import { SUBSHOT_MAP } from '../timeline';
 
-export const BASE_PROPS: Record<string, unknown> = ${JSON.stringify(basePropsObj, null, 2)};
+export const BASE_PROPS: Omit<${comp}Props, 'shotId' | 'role' | 'duration'> = ${JSON.stringify(basePropsObj, null, 2)};
 
 export const ${ident}: React.FC<Record<string, unknown> & { duration?: number }> = ({
   duration,
@@ -228,14 +295,13 @@ export const ${ident}: React.FC<Record<string, unknown> & { duration?: number }>
     BASE_PROPS,
     flatOverrides,
   );
-  return React.createElement(
-    ${comp} as React.ComponentType<Record<string, unknown>>,
-    {
-      ...merged,
-      shotId: ${JSON.stringify(shot.id)},
-      role: ${JSON.stringify(role)},
-      duration: dur,
-    },
+  return (
+    <${comp}
+      {...merged}
+      shotId={${JSON.stringify(shot.id)}}
+      role={${JSON.stringify(role)}}
+      duration={dur}
+    />
   );
 };
 `;
@@ -266,7 +332,52 @@ export function compileShotsPlan(topicDir, { planPath, dryRun = false } = {}) {
     }
   }
 
-  const validation = validateShotsPlan(plan, { manifestMap });
+  let topicBrief = null;
+  const briefPath = path.join(absTopic, '文案', 'topic-brief.json');
+  if (fs.existsSync(briefPath)) {
+    try {
+      topicBrief = JSON.parse(fs.readFileSync(briefPath, 'utf8'));
+    } catch {
+      /* ignore unreadable brief during compile validation */
+    }
+  }
+  let durationTier = '';
+  let topicId = String(plan?.topicId || topicBrief?.topicId || path.basename(absTopic) || '').trim();
+  const metaPath = path.join(absTopic, '选题.json');
+  if (fs.existsSync(metaPath)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      durationTier = String(m?.durationTier || m?.duration_tier || '').trim();
+      if (m?.id || m?.topicId) topicId = String(m.id || m.topicId).trim();
+    } catch {
+      /* ignore unreadable meta */
+    }
+  }
+
+  const customComponents = [];
+  const existingShotsDir = path.join(absTopic, '工程', 'src', 'shots');
+  if (fs.existsSync(existingShotsDir)) {
+    for (const s of Array.isArray(plan?.shots) ? plan.shots : []) {
+      if (s?.kind === 'custom' && s?.componentFile) {
+        const cf = path.join(existingShotsDir, String(s.componentFile));
+        if (fs.existsSync(cf)) {
+          try {
+            customComponents.push(...extractArchetypeComponentsFromTsx(fs.readFileSync(cf, 'utf8')));
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+  }
+
+  const validation = validateShotsPlan(plan, {
+    manifestMap,
+    topicBrief,
+    durationTier,
+    topicId,
+    customComponents,
+  });
   if (!validation.ok) {
     return { ok: false, errors: validation.errors, stats: validation.stats, generatedFiles: [] };
   }

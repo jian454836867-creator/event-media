@@ -10,11 +10,10 @@
 . scripts/local/env.sh
 python3 tools/doubao-tts/tts_doubao_engine.py \
   --episode-dir /path/to/episode \
-  --shotcraft-project /path/to/film \
-  --shotcraft-fps 30
+  --shotcraft-project /path/to/film
 ```
 
-合成语速为 1.12×。引擎核对完成记录后，将最终 WAV 放进成片工程的 `public/narration/`，把 `narration.generated.json` 和 `narration.workbench.ts` 放进 `src/`。已经完成配音的分期可用 `node tools/narration/prepare.mjs /path/to/episode /path/to/film 30` 重新生成清单。没有完成记录的旧批次可先用原配置加 `--cache-only` 运行批量入口。
+合成基准语速与帧率由 `tools/shared/script-lint-rules.json -> defaultContractLock` 只读死锁为 `1.05×`（`speed_pct = 5`、`fps = 30`、`outroHoldSec = 2.0`，已废除 CLI 覆盖与豁免参数）。引擎核对完成记录后，将最终 WAV 放进成片工程的 `public/narration/`，把 `narration.generated.json` 和 `narration.workbench.ts` 放进 `src/`。已经完成配音的分期可用 `node tools/narration/prepare.mjs /path/to/episode /path/to/film 30` 重新生成清单。没有完成记录的旧批次可先用原配置加 `--cache-only` 运行批量入口。
 
 清单的 `shots` 提供锁定的 `id`、`from` 和 `duration`。按实际 WAV 长度和音频间隔计算后，只在输出时换算成目标帧率。段间停顿算入下一镜头，旁白与字幕从该段实际开口的位置开始。字幕显示定稿原字，匹配时间时才应用热词读音和数字读法。清单的 `estimated` 记录豆包时间缺失且使用估算词轴的镜头，需复核这些字幕。
 
@@ -37,7 +36,7 @@ export const WORKBENCH = withNarration(existingFilm, narrationPlan, CaptionUnit)
 node workbench/scripts/open.mjs /path/to/film --deliver
 ```
 
-预览和导出共用一条由旁白波形计算的背景音乐降音曲线。旁白响起时压低 BGM，停顿时逐步恢复，旁白和音效继续用各自的音量。沿用 v2 的侧链阈值、压缩比以及 60 ms 起音、900 ms 恢复参数，以逐帧音量曲线适配现有 Remotion。复制工程时一起保留 JSON 引用的 WAV 及 BGM 文件。
+预览和导出共用一条由旁白波形计算的背景音乐降音曲线。旁白响起时压低 BGM，停顿时逐步恢复，旁白和音效继续用各自的音量。采用 60 ms 起音、650 ms 恢复的侧链压缩参数，在跨幕 `0.9s` 换挡与句末 `[beat]` 停顿处自然托起配乐呼吸，以逐帧音量曲线适配现有 Remotion。复制工程时一起保留 JSON 引用的 WAV 及 BGM 文件。
 
 生成前会探测 WAV 的编码、实际时长和完整性，并核对其与审校通过的合成记录是否一致。工作台导出前会复查旁白和参与自动降音的背景音乐，缺失或音轨不可读时会指出相关文件。
 

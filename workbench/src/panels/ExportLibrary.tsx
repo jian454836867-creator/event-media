@@ -5,7 +5,7 @@ import type { ExportError } from "../export-errors";
 import { useLocale, useT } from "../i18n";
 import { PROJ_LIBRARY_ID } from "../projMeta";
 import { storageKeyForFilm, useStore } from "../store";
-import { TopicRadarModal } from "./TopicRadarModal";
+import { ConflictLensModal } from "./ConflictLensModal";
 
 type Final = { topicId: string; title: string; savedAt: string; filmId?: string };
 type ArchivedFinal = Final & { exportedAt?: string | null };
@@ -241,7 +241,7 @@ export function ExportLibrary() {
   }, [library.batch, library.history]);
   return (
     <>
-      <TopicRadarModal />
+      <ConflictLensModal />
       <button
         className="btn"
         disabled={!canClickSave || busy}

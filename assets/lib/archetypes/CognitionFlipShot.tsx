@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import { InkStamp, MarkerStroke } from './primitives';
 import type { BaseArchetypeProps } from './types';
 
@@ -36,6 +37,9 @@ const CLAMP_OUT = {
   easing: Easing.out(Easing.cubic),
 } as const;
 
+const colorMix = (color: string, pct: number): string =>
+  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
 function renderWithHighlight(
   text: string,
   word: string | undefined,
@@ -63,9 +67,9 @@ function renderWithHighlight(
 }
 
 /**
- * 新受控叙事母版 6：认知翻转卡（CognitionFlipShot）
- * 复刻 motionlib/renzhi.js rzflip：灰色「你以为」→ 3D 翻面成金边「其实」+ 墨迹角章
- * 严格遵守 CSS 3D 红线：preserve-3d 容器不挂 filter 或半透明 opacity
+ * 受控叙事母版 6：认知翻转卡（CognitionFlipShot · Optical Bento 3.0）
+ * 左侧翻转相位标尺舱 + 右侧 3D 双面翻转舱（正面 PaperChamber 旧认知纸舱 → 背面 TitaniumVault 黑钛底层真相暗舱）
+ * 严格遵守 CSS 3D 红线：preserve-3d 容器及祖先不挂 filter / backdrop-filter / 半透明 opacity
  */
 export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
   const {
@@ -91,136 +95,286 @@ export const CognitionFlipShot: React.FC<CognitionFlipShotProps> = (props) => {
     },
   );
   const rotateY = flipP * 180;
-  const entryY = interpolate(frame, [0, 14], [24, 0], CLAMP_OUT);
+  const entryY = interpolate(frame, [0, 14], [20, 0], CLAMP_OUT);
+  const isFlipped = flipP >= 0.5;
 
-  const faceBase: React.CSSProperties = {
+  const isLight = tokens.preferLightSurface;
+  const paperInk = isLight ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = isLight ? tokens.paperInkMuted : tokens.textMuted;
+
+  const frontSize =
+    front.statement.length > 44
+      ? 36
+      : front.statement.length > 26
+        ? 44
+        : front.statement.length > 15
+          ? 54
+          : 60;
+  const backSize =
+    back.statement.length > 44
+      ? 36
+      : back.statement.length > 26
+        ? 44
+        : back.statement.length > 15
+          ? 54
+          : 60;
+
+  const faceWrapper: React.CSSProperties = {
     position: 'absolute',
     inset: 0,
-    borderRadius: 28,
-    padding: '54px 68px',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 28,
-    boxSizing: 'border-box',
     backfaceVisibility: 'hidden',
     WebkitBackfaceVisibility: 'hidden',
-    overflow: 'hidden',
   };
 
   return (
     <ArchetypeStage {...props} component="CognitionFlipShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={160}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={88}>
+        <BentoChassis
+          tokens={tokens}
+          padding={12}
+          gap={14}
           style={{
-            width: '100%',
-            height: '86%',
-            perspective: 1600,
+            width: '88%',
+            maxWidth: 1340,
+            height: 410,
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
             transform: `translateY(${entryY.toFixed(2)}px)`,
           }}
         >
-          {/* preserve-3d 容器严禁挂 filter 或 opacity */}
-          <div
+          {/* 左舱：翻转相位指示轨（不翻转，提供非对称 Bento 锚定感） */}
+          <PaperChamber
+            tokens={tokens}
+            borderColor={isFlipped ? colorMix(tokens.accent, 48) : undefined}
             style={{
-              position: 'relative',
-              width: '100%',
-              height: '100%',
-              transformStyle: 'preserve-3d',
-              transform: `rotateY(${rotateY.toFixed(2)}deg)`,
+              width: 172,
+              flexShrink: 0,
+              padding: '24px 18px',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
             }}
           >
-            {/* 正面：你以为 */}
             <div
               style={{
-                ...faceBase,
-                background: tokens.darkPanelAltBg,
-                border: `2px solid ${tokens.darkPanelBorder}`,
-                boxShadow: tokens.shadowLg,
+                width: 50,
+                height: 50,
+                borderRadius: 15,
+                background: isFlipped ? tokens.accent : tokens.recessedWellBg,
+                boxShadow: isFlipped
+                  ? `0 0 18px ${tokens.accentGlow}`
+                  : tokens.recessedWellShadow,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
-              <div
-                style={{
-                  alignSelf: 'flex-start',
-                  padding: '8px 22px',
-                  borderRadius: 999,
-                  background: `color-mix(in srgb, ${tokens.darkPanelText} 10%, transparent)`,
-                  color: tokens.darkPanelMuted,
-                  fontSize: 30,
-                  fontWeight: 800,
-                  letterSpacing: '0.06em',
-                }}
-              >
-                {front.kicker}
-              </div>
-              <div
-                style={{
-                  fontSize: 56,
-                  fontWeight: 900,
-                  lineHeight: 1.32,
-                  color: tokens.darkPanelText,
-                }}
-              >
-                {front.statement}
-              </div>
+              <VectorIcon
+                name={isFlipped ? 'bolt' : 'search'}
+                color={isFlipped ? tokens.accentInk : paperMuted}
+                size={27}
+              />
             </div>
 
-            {/* 背面：其实 */}
+            {/* 满量程内凹翻转进度条 */}
             <div
+              aria-hidden="true"
               style={{
-                ...faceBase,
-                background: tokens.preferLightSurface ? tokens.paperBg : tokens.surfaceAltBg,
-                border: `3px solid ${tokens.accent}`,
-                boxShadow: tokens.shadowLg,
-                transform: 'rotateY(180deg)',
+                flex: 1,
+                width: 16,
+                borderRadius: 999,
+                background: tokens.recessedWellBg,
+                boxShadow: tokens.recessedWellShadow,
+                border: `1px solid ${tokens.surfaceBorder}`,
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'flex-start',
               }}
             >
               <div
                 style={{
-                  alignSelf: 'flex-start',
-                  padding: '8px 24px',
+                  width: '100%',
+                  height: `${(25 + flipP * 75).toFixed(1)}%`,
                   borderRadius: 999,
-                  background: tokens.accent,
-                  color: tokens.accentInk,
-                  fontSize: 30,
-                  fontWeight: 900,
-                  letterSpacing: '0.06em',
+                  background: isFlipped
+                    ? `linear-gradient(180deg, ${tokens.info} 0%, ${tokens.accent} 100%)`
+                    : colorMix(paperInk, 30),
+                  boxShadow: isFlipped ? `0 0 12px ${tokens.accentGlow}` : 'none',
                 }}
-              >
-                {back.kicker}
-              </div>
-              <div
-                style={{
-                  fontSize: 56,
-                  fontWeight: 900,
-                  lineHeight: 1.32,
-                  color: tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary,
-                  paddingRight: stamp ? 180 : 0,
-                }}
-              >
-                {renderWithHighlight(
-                  back.statement,
-                  back.highlightWord,
-                  flipStartFrame + flipDurationFrames + 4,
-                  tokens.accent,
-                  tokens.accentInk,
-                )}
+              />
+            </div>
+
+            <div
+              style={{
+                padding: '7px 16px',
+                borderRadius: 999,
+                background: isFlipped ? tokens.darkPanelBg : tokens.recessedWellBg,
+                color: isFlipped ? tokens.accent : paperMuted,
+                fontFamily: tokens.monoFamily,
+                fontSize: 28,
+                fontWeight: 900,
+              }}
+            >
+              {isFlipped ? '02/02' : '01/02'}
+            </div>
+          </PaperChamber>
+
+          {/* 右舱：3D 翻转舞台（preserve-3d 严禁挂 filter 或 opacity） */}
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              perspective: 1600,
+            }}
+          >
+            <div
+              style={{
+                position: 'relative',
+                width: '100%',
+                height: '100%',
+                transformStyle: 'preserve-3d',
+                transform: `rotateY(${rotateY.toFixed(2)}deg)`,
+              }}
+            >
+              {/* 正面：PaperChamber 旧认知 / 表面误区 */}
+              <div style={faceWrapper}>
+                <PaperChamber
+                  tokens={tokens}
+                  dots
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    padding: '32px 46px',
+                    justifyContent: 'center',
+                    gap: 22,
+                  }}
+                >
+                  <div
+                    style={{
+                      alignSelf: 'flex-start',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 11,
+                      padding: '10px 26px',
+                      borderRadius: 999,
+                      background: tokens.recessedWellBg,
+                      boxShadow: tokens.recessedWellShadow,
+                      border: `1px solid ${tokens.surfaceBorder}`,
+                      color: paperMuted,
+                      fontSize: 32,
+                      fontWeight: 800,
+                      letterSpacing: '0.04em',
+                      maxWidth: '100%',
+                    }}
+                  >
+                    <VectorIcon name="cross" color={tokens.danger} size={26} />
+                    <span style={{ minWidth: 0 }}>{front.kicker}</span>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: frontSize,
+                      fontWeight: 900,
+                      lineHeight: 1.35,
+                      color: paperInk,
+                      textWrap: 'balance',
+                      minWidth: 0,
+                    }}
+                  >
+                    {renderWithHighlight(
+                      front.statement,
+                      front.highlightWord,
+                      12,
+                      tokens.dangerSoft,
+                      tokens.danger,
+                    )}
+                  </div>
+                </PaperChamber>
               </div>
 
-              {stamp && (
-                <div style={{ position: 'absolute', right: 44, bottom: 28 }}>
-                  <InkStamp
-                    text={stamp.text}
-                    subtext={stamp.subtext ?? 'INSIGHT'}
-                    startFrame={stamp.revealFrame}
-                    color={tokens.accent}
-                    size={172}
-                    rotateDeg={-10}
-                  />
-                </div>
-              )}
+              {/* 背面：TitaniumVault 阳极黑钛底层真相暗舱 */}
+              <div
+                style={{
+                  ...faceWrapper,
+                  transform: 'rotateY(180deg)',
+                }}
+              >
+                <TitaniumVault
+                  tokens={tokens}
+                  topBeamColor={tokens.accent}
+                  topBeamGlow={tokens.accentGlow}
+                  glowColor={tokens.accentSoft}
+                  borderColor={colorMix(tokens.accent, 52)}
+                  watermark="02"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    padding: '32px 46px',
+                    justifyContent: 'center',
+                    gap: 22,
+                  }}
+                >
+                  <div
+                    style={{
+                      alignSelf: 'flex-start',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 11,
+                      padding: '10px 26px',
+                      borderRadius: 999,
+                      background: tokens.accent,
+                      color: tokens.accentInk,
+                      boxShadow: `0 0 22px ${tokens.accentGlow}`,
+                      fontSize: 32,
+                      fontWeight: 900,
+                      letterSpacing: '0.04em',
+                      maxWidth: '100%',
+                    }}
+                  >
+                    <VectorIcon name="check" color={tokens.accentInk} size={26} />
+                    <span style={{ minWidth: 0 }}>{back.kicker}</span>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: backSize,
+                      fontWeight: 900,
+                      lineHeight: 1.35,
+                      color: tokens.darkPanelText,
+                      paddingRight: stamp ? 180 : 0,
+                      textWrap: 'balance',
+                      minWidth: 0,
+                    }}
+                  >
+                    {renderWithHighlight(
+                      back.statement,
+                      back.highlightWord,
+                      flipStartFrame + flipDurationFrames + 4,
+                      tokens.accent,
+                      tokens.accentInk,
+                    )}
+                  </div>
+
+                  {stamp && (
+                    <div style={{ position: 'absolute', right: 34, bottom: 22 }}>
+                      <InkStamp
+                        text={stamp.text}
+                        subtext={stamp.subtext ?? 'INSIGHT'}
+                        startFrame={stamp.revealFrame}
+                        color={tokens.accent}
+                        size={152}
+                        rotateDeg={-10}
+                      />
+                    </div>
+                  )}
+                </TitaniumVault>
+              </div>
             </div>
           </div>
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

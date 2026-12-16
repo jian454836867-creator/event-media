@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface SearchFilterCandidate {
@@ -34,9 +35,8 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 受控叙事母版：实时搜索与网格筛选收敛（SearchFilterShot）
- * 顶部编辑部搜索栏逐字输入关键词，下方 2×2 / 2×3 候选网格在 matchFrame 收敛：
- * 非命中项柔和退暗，命中项亮起强调描边、展示 resultBadge 与补充 detail。
+ * 受控叙事母版：Optical Bento 3.0 实时搜索与网格筛选收敛（SearchFilterShot）
+ * 顶部黑钛检索控制台 + 下方非命中项在 PaperChamber 柔和退景、命中项以 TitaniumVault 立体拔高锁定。
  */
 export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
   const {
@@ -79,85 +79,74 @@ export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
   const isFiltered = frame >= resolvedMatchFrame;
   const showCaret = frame >= 4 && frame < resolvedMatchFrame + 8;
 
-  const gridColumns = items.length <= 4 ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))';
+  const threeCols = items.length > 4;
+  const gridColumns = threeCols ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))';
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
   return (
     <ArchetypeStage {...props} component="SearchFilterShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={84} gap={24}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '90%',
+            maxWidth: 1420,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            gap: 16,
-            minHeight: 0,
           }}
         >
-          {/* 顶部编辑部搜索栏 */}
-          <div
+          {/* 顶部黑钛检索控制台 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={isFiltered ? tokens.accent : tokens.info}
+            topBeamGlow={isFiltered ? tokens.accentGlow : tokens.infoGlow}
+            glowColor={isFiltered ? tokens.accentSoft : tokens.infoSoft}
+            borderColor={isFiltered ? tokens.accent : tokens.vaultBorder}
+            borderRadius={20}
             style={{
               flexShrink: 0,
-              borderRadius: 20,
-              background: tokens.paperBg,
-              border: `2.5px solid ${isFiltered ? tokens.accent : tokens.surfaceBorder}`,
-              boxShadow: isFiltered
-                ? `${tokens.shadowMd}, 0 0 0 5px ${tokens.accentSoft}`
-                : tokens.shadowMd,
-              padding: '18px 28px',
-              display: 'flex',
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 20,
+              padding: '12px 24px',
+              gap: 18,
               opacity: barIn,
               transform: `translateY(${((1 - barIn) * 14).toFixed(2)}px)`,
             }}
           >
             <div
               style={{
+                flex: 1,
+                minWidth: 0,
                 display: 'flex',
                 alignItems: 'center',
-                gap: 18,
-                minWidth: 0,
-                flex: 1,
+                gap: 14,
+                padding: '8px 18px',
+                borderRadius: 13,
+                background: tokens.darkPanelBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
               }}
             >
-              <svg
-                aria-hidden="true"
-                width={32}
-                height={32}
-                viewBox="0 0 32 32"
-                style={{ overflow: 'visible', flexShrink: 0 }}
-              >
-                <circle
-                  cx={14}
-                  cy={14}
-                  r={9.5}
-                  fill="none"
-                  stroke={isFiltered ? tokens.accent : tokens.paperInkMuted}
-                  strokeWidth={3}
-                />
-                <line
-                  x1={21.5}
-                  y1={21.5}
-                  x2={28.5}
-                  y2={28.5}
-                  stroke={isFiltered ? tokens.accent : tokens.paperInkMuted}
-                  strokeWidth={3.2}
-                  strokeLinecap="round"
-                />
-              </svg>
+              <VectorIcon
+                name="search"
+                color={isFiltered ? tokens.accent : tokens.darkPanelMuted}
+                size={26}
+              />
 
               <div
                 style={{
-                  fontSize: 34,
+                  fontSize: 30,
                   fontWeight: 800,
-                  lineHeight: 1.2,
-                  color: tokens.paperInk,
+                  lineHeight: 1.25,
+                  color: tokens.darkPanelText,
                   fontFamily: tokens.monoFamily,
                   display: 'flex',
                   alignItems: 'center',
-                  minHeight: 42,
+                  minHeight: 38,
+                  minWidth: 0,
+                  wordBreak: 'break-word',
                 }}
               >
                 <span>{visibleQuery}</span>
@@ -167,43 +156,38 @@ export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
                     style={{
                       display: 'inline-block',
                       width: 4,
-                      height: 36,
-                      marginLeft: 4,
+                      height: 32,
+                      marginLeft: 6,
                       borderRadius: 2,
                       background: tokens.accent,
+                      boxShadow: `0 0 10px ${tokens.accentGlow}`,
+                      flexShrink: 0,
                     }}
                   />
                 )}
               </div>
             </div>
 
-            <div
-              style={{
-                flexShrink: 0,
-                padding: '8px 20px',
-                borderRadius: 12,
-                background: isFiltered ? tokens.accent : tokens.surfaceAltBg,
-                color: isFiltered ? tokens.accentInk : tokens.paperInkMuted,
-                border: `1.5px solid ${isFiltered ? tokens.accent : tokens.surfaceBorder}`,
-                fontSize: 26,
-                fontWeight: 800,
-                lineHeight: 1.2,
-                fontFamily: tokens.monoFamily,
-              }}
-            >
-              {isFiltered ? `${matchedCount} MATCHED` : `${items.length} ITEMS`}
-            </div>
-          </div>
+            <BentoPill
+              tokens={tokens}
+              text={isFiltered ? `${matchedCount} MATCHED` : `${items.length} ITEMS`}
+              bg={isFiltered ? tokens.accent : tokens.vaultWellBg}
+              fg={isFiltered ? tokens.accentInk : tokens.darkPanelMuted}
+              borderColor={isFiltered ? tokens.accent : tokens.vaultWellBorder}
+              ledColor={isFiltered ? tokens.accentInk : tokens.info}
+              mono
+            />
+          </TitaniumVault>
 
           {/* 候选卡片网格 */}
           <div
             style={{
-              flex: 1,
               minHeight: 0,
+              minWidth: 0,
               display: 'grid',
               gridTemplateColumns: gridColumns,
-              gridAutoRows: 'minmax(0, 1fr)',
-              gap: 16,
+              gridAutoRows: 'auto',
+              gap: 12,
               alignItems: 'stretch',
             }}
           >
@@ -221,37 +205,125 @@ export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
                   : 0;
               const highlightP = isMatched ? filterP : 0;
 
-              const cardOpacity = enterP * (1 - 0.72 * dimP);
-              const translateY = (1 - enterP) * 14 - highlightP * 4;
-              const scale = 1 - 0.02 * dimP + 0.01 * highlightP;
+              const cardOpacity = enterP * (1 - 0.62 * dimP);
+              const translateY = (1 - enterP) * 14 - highlightP * 3;
+              const titleFontSize = threeCols || item.title.length > 18 ? 29 : 32;
 
-              const cardBg =
-                highlightP > 0.05
-                  ? `color-mix(in srgb, ${tokens.paperBg} 88%, ${tokens.accentSoft})`
-                  : tokens.paperBg;
+              if (isMatched && isFiltered) {
+                return (
+                  <TitaniumVault
+                    key={`${item.title}-${idx}`}
+                    tokens={tokens}
+                    topBeamColor={tokens.accent}
+                    topBeamGlow={tokens.accentGlow}
+                    glowColor={tokens.accentSoft}
+                    borderColor={tokens.accent}
+                    borderRadius={20}
+                    style={{
+                      padding: '16px 22px',
+                      justifyContent: 'flex-start',
+                      gap: 10,
+                      opacity: cardOpacity,
+                      transform: `translateY(${translateY.toFixed(2)}px)`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: '4px 12px',
+                          borderRadius: 9,
+                          background: tokens.vaultWellBg,
+                          border: `1px solid ${tokens.vaultWellBorder}`,
+                          color: tokens.textSecondary,
+                          fontSize: 26,
+                          fontWeight: 800,
+                          lineHeight: 1.2,
+                          fontFamily: tokens.monoFamily,
+                        }}
+                      >
+                        {item.tag}
+                      </div>
+
+                      <div
+                        style={{
+                          padding: '4px 13px',
+                          borderRadius: 9,
+                          background: tokens.accent,
+                          color: tokens.accentInk,
+                          fontSize: 26,
+                          fontWeight: 900,
+                          lineHeight: 1.2,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          opacity: highlightP,
+                        }}
+                      >
+                        <VectorIcon name="target" color={tokens.accentInk} size={21} />
+                        <span>{resultBadge}</span>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: titleFontSize,
+                        fontWeight: 900,
+                        lineHeight: 1.26,
+                        color: tokens.darkPanelText,
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {item.title}
+                    </div>
+
+                    {item.detail ? (
+                      <div
+                        style={{
+                          fontSize: 26,
+                          fontWeight: 600,
+                          lineHeight: 1.32,
+                          color: tokens.textSecondary,
+                          opacity: 0.4 + 0.6 * highlightP,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {item.detail}
+                      </div>
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          height: 6,
+                          width: '64%',
+                          borderRadius: 999,
+                          background: tokens.accent,
+                        }}
+                      />
+                    )}
+                  </TitaniumVault>
+                );
+              }
 
               return (
-                <div
+                <PaperChamber
                   key={`${item.title}-${idx}`}
+                  tokens={tokens}
+                  dots={!isFiltered}
+                  borderRadius={20}
                   style={{
-                    borderRadius: 20,
-                    background: cardBg,
-                    border: `${highlightP > 0.05 ? 3 : 1.5}px solid ${
-                      highlightP > 0.05 ? tokens.accent : tokens.surfaceBorder
-                    }`,
-                    boxShadow:
-                      highlightP > 0.05
-                        ? `${tokens.shadowLg}, 0 0 0 6px ${tokens.accentSoft}`
-                        : tokens.shadowSm,
-                    padding: '16px 24px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: 8,
+                    padding: '16px 22px',
+                    justifyContent: 'flex-start',
+                    gap: 10,
                     opacity: cardOpacity,
-                    transform: `translateY(${translateY.toFixed(2)}px) scale(${scale.toFixed(4)})`,
-                    boxSizing: 'border-box',
-                    minHeight: 0,
+                    transform: `translateY(${translateY.toFixed(2)}px)`,
                   }}
                 >
                   <div
@@ -259,51 +331,34 @@ export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: 12,
+                      gap: 10,
                       flexWrap: 'wrap',
                     }}
                   >
                     <div
                       style={{
-                        padding: '4px 14px',
-                        borderRadius: 8,
-                        background:
-                          highlightP > 0.05 ? tokens.darkPanelBg : tokens.surfaceAltBg,
-                        color:
-                          highlightP > 0.05 ? tokens.darkPanelText : tokens.paperInkMuted,
-                        fontSize: 28,
+                        padding: '4px 12px',
+                        borderRadius: 9,
+                        background: tokens.recessedWellBg,
+                        border: `1px solid ${tokens.surfaceBorder}`,
+                        color: paperMuted,
+                        fontSize: 26,
                         fontWeight: 700,
-                        lineHeight: 1.25,
+                        lineHeight: 1.2,
                         fontFamily: tokens.monoFamily,
                       }}
                     >
                       {item.tag}
                     </div>
-
-                    {isMatched && highlightP > 0.02 && (
-                      <div
-                        style={{
-                          padding: '4px 14px',
-                          borderRadius: 8,
-                          background: tokens.accent,
-                          color: tokens.accentInk,
-                          fontSize: 26,
-                          fontWeight: 900,
-                          lineHeight: 1.25,
-                          opacity: highlightP,
-                        }}
-                      >
-                        {resultBadge}
-                      </div>
-                    )}
                   </div>
 
                   <div
                     style={{
-                      fontSize: 32,
+                      fontSize: titleFontSize,
                       fontWeight: 900,
                       lineHeight: 1.26,
-                      color: tokens.paperInk,
+                      color: paperInk,
+                      wordBreak: 'break-word',
                     }}
                   >
                     {item.title}
@@ -314,9 +369,9 @@ export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
                       style={{
                         fontSize: 26,
                         fontWeight: 600,
-                        lineHeight: 1.36,
-                        color: tokens.paperInkMuted,
-                        opacity: isMatched ? 0.35 + 0.65 * highlightP : 0.72,
+                        lineHeight: 1.32,
+                        color: paperMuted,
+                        wordBreak: 'break-word',
                       }}
                     >
                       {item.detail}
@@ -326,17 +381,17 @@ export const SearchFilterShot: React.FC<SearchFilterShotProps> = (props) => {
                       aria-hidden="true"
                       style={{
                         height: 6,
-                        width: isMatched ? '64%' : '42%',
+                        width: '42%',
                         borderRadius: 999,
-                        background: highlightP > 0.05 ? tokens.accent : tokens.skeletonSoft,
+                        background: tokens.skeletonSoft,
                       }}
                     />
                   )}
-                </div>
+                </PaperChamber>
               );
             })}
           </div>
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

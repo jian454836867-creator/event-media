@@ -43,7 +43,7 @@ const isInside = (parent, file) => {
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 };
 
-export function archiveFilm(wb, projectDir, srcDir, title) {
+export function archiveFilm(wb, projectDir, srcDir, title, options = {}) {
   const source = realpathSync(projectDir);
   const sourceDir = relative(source, realpathSync(srcDir));
   wb = realpathSync(wb);
@@ -107,11 +107,30 @@ export function archiveFilm(wb, projectDir, srcDir, title) {
         }
       }
     } catch { /* non-fatal diagnostic */ }
-    const entry = { id, title: name, sourceDir, deliveredAt: new Date().toISOString() };
+    const deliveredAt = new Date().toISOString();
+    const gateOverridden = options?.gateOverridden === true;
+    const overrideReason = gateOverridden ? String(options?.overrideReason || "").trim() : "";
+    const entry = {
+      id,
+      title: name,
+      sourceDir,
+      deliveredAt,
+      ...(gateOverridden ? { gateOverridden: true, overrideReason } : {}),
+    };
     writeFileSync(join(stage, "entry.json"), JSON.stringify(entry));
     purgeJunkFiles(stage);
     const finalDir = join(library, id);
     renameSync(stage, finalDir);
+    if (gateOverridden) {
+      const overridePayload = {
+        overriddenAt: deliveredAt,
+        archiveId: id,
+        topicId: topic.id,
+        reason: overrideReason,
+        gateError: options?.gateError ? String(options.gateError) : null,
+      };
+      writeFileSync(join(library, "archive-override.json"), JSON.stringify(overridePayload, null, 2) + "\n", "utf8");
+    }
     purgeJunkFiles(topic.dir);
     return { ...entry, topicId: topic.id };
   } finally {

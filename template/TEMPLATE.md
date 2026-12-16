@@ -1,13 +1,14 @@
 # template/ — 成片模板 Ink Press：纸墨晨读风产品宣传片（36.2s）
 
-一支已验收的完整宣传片工程，作为"极度相似复现"的模板：换一个 web/桌面
-产品的截图素材，按本文档逐镜头替换适配，即可得到同等质感的成片。
+> **⚠️ 隔离声明**：本目录仅作为**工作台主题与编译回归测试夹具**（供 `workbench/scripts/test-themes.mjs` 验证），**非 `event-media-v3` 制作模板，新选题严禁套用或拷代码**。新选题镜头选型统一走 `references/editorial-archetypes-index.md`。
+
+一支已验收的完整宣传片工程，作为工作台回归夹具保留：
 
 - 规格：1920×1080 @ 30fps，1085 帧（36.2s），SFX-only（无 BGM 版）
 - 风格：纸墨琥珀（纸底 `#f2eee6`，墨字，衬线大标题，琥珀强调色）
-- 跑起来：`npm install && npx remotion studio src/index.ts`（预览）
-  / `npx remotion render src/index.ts AiflPromo out/promo.mp4`（渲染）
-- 验收静帧：`npx remotion still src/index.ts AiflPromo out/qa/f150.png --frame=150`
+- 跑起来：`../workbench/node_modules/.bin/remotion studio src/index.ts`（预览）
+  / `../workbench/node_modules/.bin/remotion render src/index.ts AiflPromo out/promo.mp4`（渲染）
+- 验收静帧：`../workbench/node_modules/.bin/remotion still src/index.ts AiflPromo out/qa/f150.png --frame=150`
 
 ## 一、片子结构（src/aifl/Main.tsx 的 AIFL_SHOTS）
 
@@ -80,7 +81,7 @@ import，动效工作台据此把成片拆成多轨，见 ../references/workbenc
    本工程 `public/audio/sfx/` 并保留来源/署名清单。沿用 SFX 的动作语义与钉帧结构，
    更新 `src`、时长和增益，按新文件峰值重对。历史音频保留供模板原样预览/回归，
    用户点名复现原声音时遵守其要求并核实原许可。
-6. **验收与交付**：每改完一个镜头 `npx remotion still` 出静帧自检（每镜头至少
+6. **验收与交付**：每改完一个镜头用 `../workbench/node_modules/.bin/remotion still` 出静帧自检（每镜头至少
    入场中/动作峰值/落定后三帧），并对照 `../references/aesthetic-rules.md` 与 `../references/final-review.md` 完成独立审查；
    通过后执行 `--deliver --no-open` 归档放进「成片库」即任务完成（**不预先执行整片 MP4 渲染，也不替用户打开工作台面板**，由用户自行审核定稿并在「导出库」触发渲染）。
 7. **时长伸缩**：加/删镜头时整体平移 AIFL_SHOTS 的 from（它是单一事实源），

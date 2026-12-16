@@ -88,6 +88,7 @@ export const BrandSignOutroShot: React.FC<BrandSignOutroShotProps> = (props) => 
                 src={shijianLogoOutroVideo}
                 muted
                 volume={0}
+                pauseWhenBuffering={false}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -117,7 +118,7 @@ export const BrandSignOutroShot: React.FC<BrandSignOutroShotProps> = (props) => 
           <div
             style={{
               fontSize: 38,
-              fontWeight: 700,
+              fontWeight: 800,
               color: tokens.accent,
               opacity: textP,
             }}
@@ -126,12 +127,24 @@ export const BrandSignOutroShot: React.FC<BrandSignOutroShotProps> = (props) => 
           </div>
 
           <div
+            aria-hidden="true"
+            style={{
+              width: 240,
+              height: 2,
+              borderRadius: 2,
+              background: tokens.accent,
+              boxShadow: `0 0 16px ${tokens.accentGlow}`,
+              opacity: textP,
+            }}
+          />
+
+          <div
             style={{
               fontSize: 26,
               fontWeight: 700,
               color: tokens.textMuted,
               fontFamily: tokens.monoFamily,
-              letterSpacing: '0.1em',
+              letterSpacing: '0.12em',
               opacity: textP,
             }}
           >

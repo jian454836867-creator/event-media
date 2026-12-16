@@ -1,12 +1,16 @@
 {
   "ok": true,
-  "generatedAt": "2026-12-11T04:14:14.160Z",
-  "srcFingerprint": "29e5b5fdc6efcf0f",
+  "generatedAt": "2026-12-15T09:17:47.890Z",
+  "srcFingerprint": "1f7f48e5349ad8dc",
   "catalogCount": 76,
   "themesTested": [
-    "light-ui"
+    "light-ui",
+    "cut-desk",
+    "renzhi",
+    "xuge",
+    "zhangfei"
   ],
-  "checkedFrames": 76,
+  "checkedFrames": 380,
   "faultInjectionVerified": true,
   "blockerCount": 0,
   "blockers": []

@@ -6,6 +6,7 @@ import {
   computeCaptureClip,
   detectBlockedPage,
   findChromeBinary,
+  matchAnchorQueryInText,
   VIEWPORT_CSS_HEIGHT,
 } from '../capture.mjs';
 
@@ -75,15 +76,26 @@ test('3. computeCaptureClip 保证超长页面围绕 focusBox 精准裁剪并同
   assert.equal(shortPage.clipH, VIEWPORT_CSS_HEIGHT);
 });
 
-test('4. buildInspectScript 内置 TreeWalker + Range.getClientRects() 词/单行级测绘与 sampleBgLuminance', () => {
+test('4. buildInspectScript 内置 TreeWalker + Range.getClientRects() 词/单行级测绘、边界防护与页眉降级', () => {
   const script = buildInspectScript(['756Wh', '821Wh'], ['756Wh', '821Wh', '9%', '내년 하반기']);
   assert.ok(script.includes('createTreeWalker'));
   assert.ok(script.includes('getClientRects()'));
   assert.ok(script.includes('sampleBgLuminance'));
+  assert.ok(script.includes('anchorHeaderFallbacks'));
   assert.ok(script.includes('내년 하반기'));
+  // 确保注入到 page.evaluate 的脚本本身语法合法
+  assert.doesNotThrow(() => new Function(script));
 });
 
-test('5. findChromeBinary 在本机能自动发现可用的 Chrome/Chromium', () => {
+test('5. matchAnchorQueryInText 对短数字启用词边界防护，避免 "20" 误中 "2026"', () => {
+  assert.equal(matchAnchorQueryInText('Published: November 24 2026', '20'), -1);
+  assert.equal(matchAnchorQueryInText('Rate rose to 3.20%', '20'), -1);
+  assert.equal(matchAnchorQueryInText('Intake > 20 servings per week', '20'), 9);
+  assert.equal(matchAnchorQueryInText('Contains 20mg sodium', '20'), 9);
+  assert.equal(matchAnchorQueryInText('1756Wh cell vs 756Wh', '756Wh'), 15);
+});
+
+test('6. findChromeBinary 在本机能自动发现可用的 Chrome/Chromium', () => {
   const bin = findChromeBinary();
   assert.ok(bin && bin.length > 0, '本机应能探测到可用 Chromium 二进制');
 });

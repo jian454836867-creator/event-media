@@ -25,7 +25,7 @@ export type { DynamicIslandShotProps } from './DynamicIslandShot';
 export { EditorialListShot } from './EditorialListShot';
 export type { EditorialListItemSpec, EditorialListShotProps } from './EditorialListShot';
 export { EvidenceMetricShot } from './EvidenceMetricShot';
-export type { EvidenceMetricShotProps } from './EvidenceMetricShot';
+export type { EvidenceLedgerRow, EvidenceMetricShotProps } from './EvidenceMetricShot';
 export { FilmLeakShot } from './FilmLeakShot';
 export type { FilmLeakShotProps } from './FilmLeakShot';
 export { FlipBoardShot } from './FlipBoardShot';

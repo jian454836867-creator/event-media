@@ -288,7 +288,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
     <GrowZoomShot
       {...baseProps('GrowZoomShot', o)}
       summaryRows={['阶段一 · 试水', '阶段二 · 关键拐点', '阶段三 · 洗牌']}
-      detailCard={{ tag: 'FOCUS · STAGE 02', heading: '为什么拐点发生在第二季度', body: '渠道备货周期与终端消费增速出现剪刀差，库存天数骤增 45%。', expandFrame: 20 }}
+      detailCard={{ tag: 'FOCUS · STAGE 02', heading: '为什么拐点发生在第二季度', body: '渠道备货与终端增速背离，库存骤增 45%', expandFrame: 20 }}
     />
   ),
   FocusCalloutShot: (o = {}) => (
@@ -308,7 +308,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       unit="亿元"
       caption="单季度经营性现金流净流出"
       deltaBadge="↑ 同比扩大 38%"
-      sourceFootnote="SOURCE · ANNUAL REPORT 2026 P.42"
+      sourceFootnote="2026 年度财报 · 第 42 页"
     />
   ),
   LoupeZoomShot: (o = {}) => (
@@ -329,11 +329,11 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       sheetTag="DOSSIER · P.01"
       items={[
         { text: '官方年报原始数据已交叉比对', state: 'yes', markFrame: 14, meta: 'STEP 1' },
-        { text: '网传全员降薪无公开信源佐证', state: 'no', markFrame: 28, meta: 'STEP 2' },
-        { text: '三家独立机构测算口径完全一致', state: 'yes', markFrame: 42, meta: 'STEP 3' },
-        { text: '得出可验证的前瞻观察指标', state: 'pending', markFrame: 56, meta: 'STEP 4' },
+        { text: '网传全员降薪无公开信源佐证', state: 'no', markFrame: 24, meta: 'STEP 2' },
+        { text: '三家独立机构测算口径完全一致', state: 'yes', markFrame: 34, meta: 'STEP 3' },
+        { text: '得出可验证的前瞻观察指标', state: 'pending', markFrame: 44, meta: 'STEP 4' },
       ]}
-      stamp={{ text: '已核实', subtext: 'VERIFIED', revealFrame: 68, tone: 'danger' }}
+      stamp={{ text: '已核实', subtext: 'VERIFIED', revealFrame: 56, tone: 'danger' }}
     />
   ),
   PhoneCastShot: (o = {}) => (
@@ -348,7 +348,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
     <PromptTypeShot
       {...baseProps('PromptTypeShot', o)}
       fileName="fact-check.brief"
-      promptText="提取最近三年年报的经营性现金流与存货周转天数，标注所有口径变更项。"
+      promptText="检索近三年现金流与存货口径变更项"
       sendFrame={42}
       sendLabel="执行核查"
     />
@@ -375,7 +375,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
             author: '陈工',
             handle: '@supply_chain_cn',
             avatarChar: '陈',
-            content: '上游电芯报价已经连续六周横盘，所谓降本一半靠的是压缩包装与质检。',
+            content: '上游电芯连续六周横盘，降本全靠压质检',
             highlightWord: '连续六周横盘',
             metricLabel: '1.8 万赞 · 420 万阅读',
             revealFrame: 8,
@@ -385,7 +385,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
             handle: '@macro_desk',
             avatarChar: '林',
             avatarColor: tokens.danger,
-            content: '看懂这份年报只需要盯住经营性现金流净额，它比利润表诚实十倍。',
+            content: '只盯经营性现金流净额，比利润表诚实',
             highlightWord: '经营性现金流净额',
             metricLabel: '9,600 赞 · 210 万阅读',
             revealFrame: 24,
@@ -413,7 +413,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
         { sender: '券商研究员', text: '重点看经营性现金流净额' },
         { sender: '海外买手', text: '欧洲仓直发时效压到了两周内' },
       ]}
-      featured={{ tag: '核心证言', sender: '一线供应链负责人', text: '真正决定生死的不是发布会参数，而是常压量产良率能不能稳在 85% 以上。', revealFrame: 16 }}
+      featured={{ tag: '核心证言', sender: '一线供应链负责人', text: '生死线不在参数，而在常压良率过 85%', revealFrame: 16 }}
     />
   ),
   TextSwapShot: (o = {}) => (
@@ -503,7 +503,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       {...baseProps('RulerChapterShot', o)}
       chapters={['01 现象起底', '02 账本真相', '03 行业格局', '04 终局判断']}
       activeIndex={1}
-      summary="剥离公关口径后，我们把最近四个季度的现金流与库存明细逐行对了一遍。"
+      summary="逐行核对近四季度真实现金流与库存明细"
     />
   ),
   EditorialListShot: (o = {}) => (
@@ -624,7 +624,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       highlightLabel="实现稳定盈利"
       restLabel="仍在盈亏线以下"
       bigNumber="17%"
-      caption="每 100 家跨界入局企业中，仅 17 家跑出正向现金流"
+      caption="每百家跨界企业仅 17 家跑出正向现金流"
       regroupFrame={32}
       tone="accent"
     />
@@ -695,7 +695,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
         { label: '海外直营仓', tag: '毛利 38%', tone: 'positive' },
       ]}
       connectFrame={16}
-      takeaway="四条资金与货物流向最终全部回流至同一结算中枢"
+      takeaway="四条资金与货物流全部回流同一结算中枢"
     />
   ),
 
@@ -751,7 +751,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       frameLabel="发布会实测画面 · 02:14"
       headline="测试环境温度参数小字"
       annotationTitle="被忽略的恒温前提"
-      annotationDetail="画面左下角标注该数据仅在 60°C 恒温测试箱下录得"
+      annotationDetail="左下角注：仅限 60°C 恒温箱测试"
       focusPct={{ x: 46, y: 54 }}
       freezeFrame={24}
     />
@@ -761,7 +761,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       {...baseProps('DocPillsShot', o)}
       docTitle="年报审计意见摘要"
       docBadge="AUDIT · 2026"
-      docExcerpt="报告期内前五大客户贡献营收占比 64%，其中两家成立不足一年。"
+      docExcerpt="前五大客户占营收 64%，两家新设未满年"
       pills={[
         { index: '01', title: '客户集中度骤升', detail: '单一渠道贡献超过三成收入', revealFrame: 12 },
         { index: '02', title: '新设实体突击下单', detail: '注册资本与采购体量明显倒挂', revealFrame: 28 },
@@ -775,9 +775,9 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       stackTitle="独立交叉验证卷宗"
       counterLabel="FILES"
       cards={[
-        { code: 'DOC-01', title: '海关月度出口明细统计', author: '海关总署公开库', summary: '三季度同品类均价环比回落 14%，与官方口径相反。', revealFrame: 8 },
-        { code: 'DOC-02', title: '上游电芯厂商产能调研', author: '产业研究纪要', summary: '产线开工率连续两个月维持在 62% 低位。', revealFrame: 26 },
-        { code: 'DOC-03', title: '第三方拆车实验室报告', author: '独立检测中心', summary: '常温条件下实际续航较标称值低 21%。', revealFrame: 44 },
+        { code: 'DOC-01', title: '海关月度出口明细统计', author: '海关总署公开库', summary: '三季度同品类均价环比回落 14%', revealFrame: 8 },
+        { code: 'DOC-02', title: '上游电芯厂商产能调研', author: '产业研究纪要', summary: '产线开工率连续两月停在 62%', revealFrame: 26 },
+        { code: 'DOC-03', title: '第三方拆车实验室报告', author: '独立检测中心', summary: '常温实测续航较标称值低 21%', revealFrame: 44 },
       ]}
     />
   ),
@@ -809,7 +809,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       }}
       vsLabel="VS"
       impactFrame={14}
-      verdict="检验硬科技只有一条线：常温量产良率与正向现金流"
+      verdict="硬标尺：常温量产良率与正向现金流"
     />
   ),
 
@@ -837,7 +837,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
         { label: '研发资本化率', value: '52.1%' },
         { label: '存货周转天数', value: '118 天' },
       ]}
-      summary="三项先行指标同时亮红灯，账面利润与现金流出现明显背离。"
+      summary="三项指标亮红灯，账面利润与现金流背离"
       settleFrame={34}
     />
   ),
@@ -874,8 +874,8 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       variant="flash"
       kicker="ZOOM IN · 逐级聚焦"
       stages={[
-        { badge: '01 全景条款', text: '本产品在特定测试条件下综合续航可达 1000 公里' },
-        { badge: '02 附注小字', text: '仅限 60°C 实验室恒温箱单体样本测试' },
+        { badge: '01 全景条款', text: '特定测试条件下综合续航达 1000 公里' },
+        { badge: '02 附注小字', text: '仅限 60°C 恒温箱单体样本测试' },
         { badge: '03 核心真相', text: '并非常温量产整车实测' },
       ]}
       cutFrames={[22, 46]}
@@ -947,7 +947,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
       portalGlyph="破"
       chapterTag="CHAPTER 03 · 终局推演"
       headline="击穿泡沫后的真实护城河"
-      subheadline="唯有常压良率与正向现金流能够穿越补贴退坡周期"
+      subheadline="唯有常压良率与正向现金流能穿越周期"
       openFrame={22}
     />
   ),
@@ -987,10 +987,11 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
     />
   ),
 
-  // 原语演示包装
+  // 原语演示包装（Optical Bento 3.0 标本展示台）
   MarkerStroke: (o = {}) => {
     const bp = baseProps('MarkerStroke', o);
     const tokens = resolveArchetypeTheme(o.theme);
+    const cardInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
     return (
       <ArchetypeStage {...bp}>
         <ShotFrame shotId={bp.shotId}>
@@ -998,21 +999,31 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
             style={{
               width: '100%',
               height: '100%',
+              borderRadius: 30,
+              padding: 10,
+              background: tokens.chassisBg,
+              border: `1px solid ${tokens.chassisBorder}`,
+              boxShadow: tokens.chassisShadow,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              boxSizing: 'border-box',
             }}
           >
             <div
               style={{
-                backgroundColor: tokens.paperBg,
-                color: tokens.paperInk,
-                borderRadius: 20,
-                padding: '48px 64px',
-                boxShadow: tokens.shadowLg,
-                fontSize: 48,
-                fontWeight: 800,
-                lineHeight: 1.7,
+                flex: 1,
+                background: tokens.paperGradient,
+                color: cardInk,
+                border: `1px solid ${tokens.surfaceBorder}`,
+                boxShadow: tokens.paperShadow,
+                borderRadius: 22,
+                padding: '48px 68px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 18,
+                fontSize: 50,
+                fontWeight: 900,
+                lineHeight: 1.65,
               }}
             >
               <div>
@@ -1044,6 +1055,7 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
   InkStamp: (o = {}) => {
     const bp = baseProps('InkStamp', o);
     const tokens = resolveArchetypeTheme(o.theme);
+    const cardInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
     return (
       <ArchetypeStage {...bp}>
         <ShotFrame shotId={bp.shotId}>
@@ -1051,26 +1063,33 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
             style={{
               width: '100%',
               height: '100%',
+              borderRadius: 30,
+              padding: 10,
+              background: tokens.chassisBg,
+              border: `1px solid ${tokens.chassisBorder}`,
+              boxShadow: tokens.chassisShadow,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              boxSizing: 'border-box',
             }}
           >
             <div
               style={{
-                backgroundColor: tokens.paperBg,
-                color: tokens.paperInk,
-                borderRadius: 20,
+                flex: 1,
+                background: tokens.paperGradient,
+                color: cardInk,
+                border: `1px solid ${tokens.surfaceBorder}`,
+                boxShadow: tokens.paperShadow,
+                borderRadius: 22,
                 padding: '44px 68px',
-                boxShadow: tokens.shadowLg,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: 28,
+                justifyContent: 'center',
+                gap: 32,
               }}
             >
-              <div style={{ fontSize: 36, fontWeight: 800 }}>墨迹缺口双环圆章原语</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 64 }}>
+              <div style={{ fontSize: 38, fontWeight: 900 }}>墨迹缺口双环圆章原语</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 76 }}>
                 <InkStamp text="已核实" subtext="VERIFIED" startFrame={12} color={tokens.danger} />
                 <InkStamp text="认知×2" subtext="INSIGHT" startFrame={26} color={tokens.positive} rotateDeg={8} />
               </div>
@@ -1086,22 +1105,38 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
     return (
       <ArchetypeStage {...bp}>
         <ShotFrame shotId={bp.shotId}>
-          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: 30,
+              padding: 10,
+              background: tokens.chassisBg,
+              border: `1px solid ${tokens.chassisBorder}`,
+              boxShadow: tokens.chassisShadow,
+              display: 'flex',
+              boxSizing: 'border-box',
+            }}
+          >
             <div
               style={{
+                flex: 1,
                 position: 'relative',
-                backgroundColor: tokens.darkPanelBg,
+                background: `radial-gradient(90% 80% at 18% 0%, ${tokens.accentSoft} 0%, transparent 68%), ${tokens.vaultGradient}`,
                 color: tokens.darkPanelText,
-                border: `2px solid ${tokens.accent}`,
-                borderRadius: 20,
+                border: `1.5px solid ${tokens.accent}`,
+                borderRadius: 22,
                 padding: '56px 88px',
-                boxShadow: tokens.shadowLg,
-                fontSize: 44,
-                fontWeight: 800,
+                boxShadow: tokens.vaultShadow,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 48,
+                fontWeight: 900,
               }}
             >
               单次 38° 高光扫带质感原语
-              <SheenSweep startFrame={16} durationFrames={28} color={tokens.maskWhite} borderRadius={20} />
+              <SheenSweep startFrame={16} durationFrames={28} color={tokens.maskWhite} borderRadius={22} />
             </div>
           </div>
         </ShotFrame>
@@ -1114,16 +1149,33 @@ export const CATALOG_SAMPLE_RENDERERS: Readonly<Record<string, SampleRenderer>> 
     return (
       <ArchetypeStage {...bp}>
         <ShotFrame shotId={bp.shotId}>
-          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: 30,
+              padding: 10,
+              background: tokens.chassisBg,
+              border: `1px solid ${tokens.chassisBorder}`,
+              boxShadow: tokens.chassisShadow,
+              display: 'flex',
+              boxSizing: 'border-box',
+            }}
+          >
             <div
               style={{
-                backgroundColor: tokens.paperBg,
-                color: tokens.paperInk,
-                borderRadius: 20,
+                flex: 1,
+                background: `radial-gradient(90% 80% at 18% 0%, ${tokens.accentSoft} 0%, transparent 68%), ${tokens.vaultGradient}`,
+                color: tokens.darkPanelText,
+                border: `1px solid ${tokens.vaultBorder}`,
+                boxShadow: tokens.vaultShadow,
+                borderRadius: 22,
                 padding: '56px 76px',
-                boxShadow: tokens.shadowLg,
-                fontSize: 52,
-                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 56,
+                fontWeight: 900,
               }}
             >
               <TextReveal text="剥离公关修辞 还原底层账本" startFrame={12} staggerFrames={5} />

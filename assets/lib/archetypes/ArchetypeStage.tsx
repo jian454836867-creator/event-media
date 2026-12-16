@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { AbsoluteFill, getRemotionEnvironment, useCurrentFrame } from 'remotion';
 import '../motionFonts.css';
 import { validateArchetypeProps } from '../catalog/validate.ts';
 import { ChannelBadge } from '../ChannelBadge';
+import { isWorkbenchLivePlaying } from '../helpers/resolveAssetSrc';
 import { LoopingBgVideo } from '../LoopingBgVideo';
 import { ShotHeader } from '../ShotHeader';
 import { SourceCredit } from '../SourceCredit';
@@ -16,6 +17,81 @@ export interface ArchetypeStageProps extends BaseArchetypeProps {
   /** 供契约校验的完整组件 Props（由母版内部传入） */
   readonly contractProps?: object;
 }
+
+interface BrandWallParityStripProps {
+  readonly parity: 0 | 1;
+  readonly wallPrimary: string;
+  readonly wallSecondary: string;
+  readonly wallInkPrimary: string;
+  readonly wallInkOutline: string;
+  readonly fontFamily: string;
+  readonly latinFamily: string;
+}
+
+/**
+ * 静态光栅化品牌字墙奇偶行层：
+ * SVG 内部 <text> 几何坐标完全恒定（React.memo 播放期零重渲染、零矢量字形重排），
+ * 仅由外层 GPU 合成层通过 CSS translate3d 驱动水平缓移，彻底消除 Safari/WebKit 与 Chromium 30fps 全屏软件光栅化卡顿。
+ */
+const BrandWallParityStrip: React.FC<BrandWallParityStripProps> = React.memo(
+  ({
+    parity,
+    wallPrimary,
+    wallSecondary,
+    wallInkPrimary,
+    wallInkOutline,
+    fontFamily,
+    latinFamily,
+  }) => (
+    <svg
+      viewBox="0 0 3600 1080"
+      width="3600"
+      height="1080"
+      style={{ display: 'block', overflow: 'visible' }}
+    >
+      {Array.from({ length: 5 }, (_, idx) => {
+        const r = idx * 2 + parity;
+        const y = r * 132 + 44;
+        return (
+          <g key={`wall-row-${r}`}>
+            {Array.from({ length: 5 }, (_, k) => {
+              const colX = k * 720;
+              return (
+                <g key={`cell-${r}-${k}`}>
+                  <text
+                    x={colX}
+                    y={y}
+                    fill={wallInkPrimary}
+                    fontSize="92"
+                    fontWeight="900"
+                    fontFamily={fontFamily}
+                  >
+                    {wallPrimary}
+                  </text>
+                  <text
+                    x={colX + 240}
+                    y={y}
+                    fill="none"
+                    stroke={wallInkOutline}
+                    strokeWidth="2.5"
+                    fontSize="92"
+                    fontWeight="900"
+                    fontStyle="italic"
+                    letterSpacing="4"
+                    fontFamily={latinFamily}
+                  >
+                    {wallSecondary}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </svg>
+  ),
+);
+BrandWallParityStrip.displayName = 'BrandWallParityStrip';
 
 /**
  * 所有受控叙事母版的统一底层舞台（默认「编辑部浅色 UI」light-ui）：
@@ -44,17 +120,32 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
   const useBrandWall = tokens.preset === 'light-ui' || tokens.preset === 'zhangfei';
   const tSec = frame / 30;
   const isRendering = getRemotionEnvironment().isRendering;
+  const livePlaying = isWorkbenchLivePlaying(isRendering);
+  const validationCacheRef = useRef<{
+    key: string;
+    violations: ReturnType<typeof validateArchetypeProps>;
+  } | null>(null);
+  const cacheKey = `${component ?? ''}\0${shotId}\0${duration}\0${header?.eyebrow ?? ''}\0${header?.title ?? ''}\0${String(hideHeader)}`;
 
   const contractViolations = useMemo(() => {
     if (!component) return [];
+    if (livePlaying && validationCacheRef.current?.key === cacheKey) {
+      return validationCacheRef.current.violations;
+    }
     const target = contractProps ?? { shotId, duration, header, hideHeader };
-    return validateArchetypeProps(component, target);
-  }, [component, contractProps, shotId, duration, header, hideHeader]);
+    const violations = validateArchetypeProps(component, target);
+    validationCacheRef.current = { key: cacheKey, violations };
+    return violations;
+  }, [component, contractProps, shotId, duration, header, hideHeader, livePlaying, cacheKey]);
+
+  const evenShift = -((tSec * 14) % 720) - 220;
+  const oddShift = -((tSec * 14 + 260) % 720) - 220;
 
   return (
     <AbsoluteFill
       style={{
         backgroundColor: tokens.canvasBg,
+        backgroundImage: tokens.canvasGradient,
         color: tokens.textPrimary,
         fontFamily: tokens.fontFamily,
         overflow: 'hidden',
@@ -79,61 +170,57 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
             overflow: 'hidden',
           }}
         >
-          {/* 编辑部浅色 UI（light-ui）与 zhangfei 标志性品牌字墙：「事件」+「SHIJIAN」 */}
+          {/* 编辑部浅色 UI（light-ui）与 zhangfei 标志性品牌字墙：「事件」+「SHIJIAN」（双静态 SVG + GPU translate3d 零重光栅化） */}
           {bgMode === 'canvas_grid' && useBrandWall && (
             <>
-              <svg
-                viewBox="0 0 1920 1080"
-                width="1920"
-                height="1080"
-                style={{ position: 'absolute', inset: 0 }}
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: 3600,
+                  height: 1080,
+                  transform: `translate3d(${evenShift.toFixed(2)}px, 0, 0)`,
+                  willChange: 'transform',
+                }}
               >
-                {Array.from({ length: 10 }, (_, r) => {
-                  const y = r * 132 + 44;
-                  const shift = -((tSec * 14 + (r % 2) * 260) % 720) - 220;
-                  return (
-                    <g key={`wall-row-${r}`}>
-                      {Array.from({ length: 5 }, (_, k) => {
-                        const baseX = shift + k * 720;
-                        return (
-                          <g key={`cell-${r}-${k}`}>
-                            <text
-                              x={baseX}
-                              y={y}
-                              fill={tokens.wallInkPrimary}
-                              fontSize="92"
-                              fontWeight="900"
-                              fontFamily={tokens.fontFamily}
-                            >
-                              {wallPrimary}
-                            </text>
-                            <text
-                              x={baseX + 240}
-                              y={y}
-                              fill="none"
-                              stroke={tokens.wallInkOutline}
-                              strokeWidth="2.5"
-                              fontSize="92"
-                              fontWeight="900"
-                              fontStyle="italic"
-                              letterSpacing="4"
-                              fontFamily={tokens.latinFamily}
-                            >
-                              {wallSecondary}
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </g>
-                  );
-                })}
-              </svg>
-              {/* 复刻 core.js wallBg 的柔焦径向暗角 */}
+                <BrandWallParityStrip
+                  parity={0}
+                  wallPrimary={wallPrimary}
+                  wallSecondary={wallSecondary}
+                  wallInkPrimary={tokens.wallInkPrimary}
+                  wallInkOutline={tokens.wallInkOutline}
+                  fontFamily={tokens.fontFamily}
+                  latinFamily={tokens.latinFamily}
+                />
+              </div>
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: 3600,
+                  height: 1080,
+                  transform: `translate3d(${oddShift.toFixed(2)}px, 0, 0)`,
+                  willChange: 'transform',
+                }}
+              >
+                <BrandWallParityStrip
+                  parity={1}
+                  wallPrimary={wallPrimary}
+                  wallSecondary={wallSecondary}
+                  wallInkPrimary={tokens.wallInkPrimary}
+                  wallInkOutline={tokens.wallInkOutline}
+                  fontFamily={tokens.fontFamily}
+                  latinFamily={tokens.latinFamily}
+                />
+              </div>
+              {/* 双点体积聚光 + 柔焦径向暗角 */}
               <div
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  background: `radial-gradient(circle 1250px at 38% 40%, ${tokens.vignetteCenter} 0%, ${tokens.vignetteEdge} 100%)`,
+                  background: `radial-gradient(ellipse 58% 52% at 20% 10%, ${tokens.stageGlowA} 0%, transparent 70%), radial-gradient(ellipse 52% 48% at 86% 90%, ${tokens.stageGlowB} 0%, transparent 72%), radial-gradient(circle 1220px at 46% 44%, ${tokens.vignetteCenter} 0%, ${tokens.vignetteEdge} 100%)`,
                 }}
               />
             </>
@@ -187,6 +274,24 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
               </svg>
             </>
           )}
+
+          {/* 精密电影取景框四角 1.5px 校准准星 */}
+          {bgMode === 'canvas_grid' && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 34,
+                bottom: 34,
+                left: 44,
+                right: 44,
+              }}
+            >
+              <div style={{ position: 'absolute', top: 0, left: 0, width: 18, height: 18, borderTop: `1.5px solid ${tokens.registrationTick}`, borderLeft: `1.5px solid ${tokens.registrationTick}` }} />
+              <div style={{ position: 'absolute', top: 0, right: 0, width: 18, height: 18, borderTop: `1.5px solid ${tokens.registrationTick}`, borderRight: `1.5px solid ${tokens.registrationTick}` }} />
+              <div style={{ position: 'absolute', bottom: 0, left: 0, width: 18, height: 18, borderBottom: `1.5px solid ${tokens.registrationTick}`, borderLeft: `1.5px solid ${tokens.registrationTick}` }} />
+              <div style={{ position: 'absolute', bottom: 0, right: 0, width: 18, height: 18, borderBottom: `1.5px solid ${tokens.registrationTick}`, borderRight: `1.5px solid ${tokens.registrationTick}` }} />
+            </div>
+          )}
         </div>
       )}
 
@@ -194,7 +299,6 @@ export const ArchetypeStage: React.FC<ArchetypeStageProps> = ({
         <ShotHeader
           eyebrow={header.eyebrow}
           title={header.title}
-          subtitle={header.subtitle}
           theme={tokens}
         />
       )}

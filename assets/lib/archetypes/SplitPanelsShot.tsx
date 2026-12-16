@@ -4,6 +4,7 @@ import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import type { ArchetypeThemeTokens } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export type SplitPanelTone = 'accent' | 'danger' | 'positive' | 'info';
@@ -37,6 +38,7 @@ const CLAMP_OUT = {
 interface ToneColors {
   readonly main: string;
   readonly soft: string;
+  readonly glow: string;
   readonly onMain: string;
 }
 
@@ -49,18 +51,21 @@ function resolveToneColors(
       return {
         main: tokens.danger,
         soft: tokens.dangerSoft,
+        glow: tokens.dangerGlow,
         onMain: tokens.maskWhite,
       };
     case 'positive':
       return {
         main: tokens.positive,
         soft: tokens.positiveSoft,
+        glow: tokens.positiveGlow,
         onMain: tokens.maskWhite,
       };
     case 'info':
       return {
         main: tokens.info,
         soft: tokens.infoSoft,
+        glow: tokens.infoGlow,
         onMain: tokens.maskWhite,
       };
     case 'accent':
@@ -68,15 +73,33 @@ function resolveToneColors(
       return {
         main: tokens.accent,
         soft: tokens.accentSoft,
+        glow: tokens.accentGlow,
         onMain: tokens.accentInk,
       };
   }
 }
 
 /**
- * 受控叙事母版：多格并行分栏（SplitPanelsShot）
- * - diag3：3 列编辑部竖栏 + 斜切色块顶眉错峰砸入
- * - quad4：2×2 四象限并行场景网格错峰弹出
+ * 依据 tone（尤其 danger / 焦点列）决定哪些分舱使用 TitaniumVault，确保必有黑钛 × 亮纸明暗节奏对比
+ */
+function pickVaultFlags(items: readonly SplitPanelItem[]): readonly boolean[] {
+  const tones = items.map((p) => p.tone ?? 'accent');
+  const dangerFlags = tones.map((t) => t === 'danger');
+  const dangerCount = dangerFlags.filter(Boolean).length;
+  if (dangerCount > 0 && dangerCount < items.length) {
+    return dangerFlags;
+  }
+  const accentFlags = tones.map((t) => t === 'accent');
+  const accentCount = accentFlags.filter(Boolean).length;
+  if (accentCount > 0 && accentCount < items.length) {
+    return accentFlags;
+  }
+  return items.map((_, idx) => idx === items.length - 1);
+}
+
+/**
+ * 受控叙事母版：多格并行分栏（SplitPanelsShot · Optical Bento 3.0）
+ * 三联 / 四象限 Bento 分镜舱，依据 tone（尤其 danger / 焦点列）做 TitaniumVault × PaperChamber 明暗节奏对比
  */
 export const SplitPanelsShot: React.FC<SplitPanelsShotProps> = (props) => {
   const {
@@ -89,281 +112,242 @@ export const SplitPanelsShot: React.FC<SplitPanelsShotProps> = (props) => {
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
 
-  const isPaperCard = tokens.preferLightSurface;
-  const cardBg = isPaperCard ? tokens.paperBg : tokens.surfaceBg;
-  const ink = isPaperCard ? tokens.paperInk : tokens.textPrimary;
-  const muted = isPaperCard ? tokens.paperInkMuted : tokens.textMuted;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
-  if (variant === 'quad4') {
-    const items = panels.slice(0, 4);
+  const isQuad = variant === 'quad4';
+  const items = panels.slice(0, isQuad ? 4 : 3);
+  const vaultFlags = pickVaultFlags(items);
 
-    return (
-      <ArchetypeStage {...props} component="SplitPanelsShot" contractProps={props}>
-        <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
+  return (
+    <ArchetypeStage {...props} component="SplitPanelsShot" contractProps={props}>
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
+          padding={12}
+          gap={14}
+          style={{
+            width: '90%',
+            maxWidth: 1440,
+            height: 'auto',
+            maxHeight: '100%',
+          }}
+        >
           <div
             style={{
               width: '100%',
-              height: '100%',
+              minWidth: 0,
+              minHeight: 0,
               display: 'grid',
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-              gap: 24,
+              gridTemplateColumns: isQuad
+                ? 'repeat(2, minmax(0, 1fr))'
+                : `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))`,
+              gridTemplateRows: isQuad ? 'repeat(2, auto)' : 'auto',
+              gap: 14,
               boxSizing: 'border-box',
             }}
           >
             {items.map((panel, idx) => {
               const start = idx * staggerFrames;
               const p = interpolate(frame, [start, start + 12], [0, 1], CLAMP_OUT);
-              const scale = interpolate(p, [0, 1], [0.94, 1]);
+              const scale = isQuad
+                ? interpolate(p, [0, 1], [0.98, 1])
+                : interpolate(p, [0, 1], [1.05, 1]);
+              const translateY = isQuad ? (1 - p) * 18 : (1 - p) * -22;
+
               const tone = panel.tone ?? 'accent';
               const toneColors = resolveToneColors(tokens, tone);
-              const metricColor =
-                isPaperCard && tone === 'accent' ? tokens.paperInk : toneColors.main;
+              const isVault = vaultFlags[idx] ?? false;
+              const indexCode = `0${idx + 1}`;
 
-              return (
-                <div
-                  key={`quad-${idx}`}
-                  style={{
-                    borderRadius: 22,
-                    background: cardBg,
-                    border: `2px solid ${tokens.surfaceBorder}`,
-                    boxShadow: tokens.shadowMd,
-                    padding: '26px 32px',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: 14,
-                    opacity: p,
-                    transform: `translateY(${((1 - p) * 20).toFixed(2)}px) scale(${scale.toFixed(4)})`,
-                  }}
-                >
-                  {/* 顶部色条与标签行 */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                    <div
-                      style={{
-                        width: '100%',
-                        height: 6,
-                        borderRadius: 999,
-                        background: toneColors.main,
-                      }}
-                    />
+              const cardPadding = isQuad ? '20px 24px' : '28px 26px';
+              const titleSize = isQuad ? 31 : 36;
+              const metricSize = isQuad ? 36 : 42;
+
+              if (isVault) {
+                return (
+                  <TitaniumVault
+                    key={`panel-${idx}`}
+                    tokens={tokens}
+                    topBeamColor={toneColors.main}
+                    topBeamGlow={toneColors.glow}
+                    glowColor={toneColors.soft}
+                    borderColor={`color-mix(in srgb, ${toneColors.main} 56%, ${tokens.vaultBorder})`}
+                    watermark={indexCode}
+                    borderRadius={22}
+                    style={{
+                      padding: cardPadding,
+                      justifyContent: 'center',
+                      gap: isQuad ? 14 : 20,
+                      opacity: p,
+                      transform: `translateY(${translateY.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+                    }}
+                  >
                     <div
                       style={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: 12,
+                        gap: 10,
+                        minWidth: 0,
                       }}
                     >
+                      <BentoPill
+                        tokens={tokens}
+                        text={panel.tag}
+                        bg={toneColors.main}
+                        fg={toneColors.onMain}
+                        style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                      />
                       <span
                         style={{
-                          display: 'inline-block',
-                          padding: '6px 18px',
-                          borderRadius: 999,
-                          background: toneColors.main,
-                          color: toneColors.onMain,
                           fontSize: 26,
                           fontWeight: 900,
-                          lineHeight: 1.2,
-                        }}
-                      >
-                        {panel.tag}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 26,
-                          fontWeight: 800,
-                          color: muted,
+                          color: tokens.darkPanelMuted,
                           fontFamily: tokens.monoFamily,
+                          lineHeight: 1.15,
+                          flexShrink: 0,
                         }}
                       >
-                        {`0${idx + 1}`}
+                        {indexCode}
                       </span>
                     </div>
-                  </div>
 
-                  {/* 标题 */}
+                    <div
+                      style={{
+                        fontSize: titleSize,
+                        fontWeight: 900,
+                        color: tokens.darkPanelText,
+                        lineHeight: 1.24,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {panel.title}
+                    </div>
+
+                    <div
+                      style={{
+                        padding: isQuad ? '10px 18px' : '14px 20px',
+                        borderRadius: 16,
+                        background: tokens.vaultWellBg,
+                        border: `1px solid ${tokens.vaultWellBorder}`,
+                        borderLeft: `6px solid ${toneColors.main}`,
+                        fontSize: metricSize,
+                        fontWeight: 900,
+                        color: toneColors.main,
+                        fontFamily: tokens.monoFamily,
+                        lineHeight: 1.14,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {panel.metric}
+                    </div>
+                  </TitaniumVault>
+                );
+              }
+
+              const paperMetricColor =
+                tokens.preferLightSurface && tone === 'accent'
+                  ? tokens.paperInk
+                  : toneColors.main;
+
+              return (
+                <PaperChamber
+                  key={`panel-${idx}`}
+                  tokens={tokens}
+                  dots
+                  borderRadius={22}
+                  style={{
+                    padding: cardPadding,
+                    justifyContent: 'center',
+                    gap: isQuad ? 14 : 20,
+                    opacity: p,
+                    transform: `translateY(${translateY.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+                  }}
+                >
+                  {/* 顶部语义色脊条 */}
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 24,
+                      right: 24,
+                      height: 4,
+                      borderBottomLeftRadius: 4,
+                      borderBottomRightRadius: 4,
+                      background: toneColors.main,
+                    }}
+                  />
+
                   <div
                     style={{
-                      fontSize: 34,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      minWidth: 0,
+                    }}
+                  >
+                    <BentoPill
+                      tokens={tokens}
+                      text={panel.tag}
+                      bg={toneColors.soft}
+                      fg={paperMetricColor}
+                      borderColor={`color-mix(in srgb, ${toneColors.main} 35%, transparent)`}
+                      style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                    />
+                    <span
+                      style={{
+                        fontSize: 26,
+                        fontWeight: 900,
+                        color: paperMuted,
+                        fontFamily: tokens.monoFamily,
+                        lineHeight: 1.15,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {indexCode}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: titleSize,
                       fontWeight: 900,
-                      color: ink,
-                      lineHeight: 1.25,
+                      color: paperInk,
+                      lineHeight: 1.24,
+                      minWidth: 0,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {panel.title}
                   </div>
 
-                  {/* 核心指标 */}
                   <div
                     style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      alignSelf: 'flex-start',
-                      padding: '8px 18px',
-                      borderRadius: 12,
-                      background: toneColors.soft,
+                      padding: isQuad ? '10px 18px' : '14px 20px',
+                      borderRadius: 16,
+                      background: tokens.recessedWellBg,
                       borderLeft: `6px solid ${toneColors.main}`,
-                      fontSize: 40,
+                      fontSize: metricSize,
                       fontWeight: 900,
-                      color: metricColor,
+                      color: paperMetricColor,
                       fontFamily: tokens.monoFamily,
-                      lineHeight: 1.15,
+                      lineHeight: 1.14,
+                      minWidth: 0,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {panel.metric}
                   </div>
-                </div>
+                </PaperChamber>
               );
             })}
           </div>
-        </ShotFrame>
-      </ArchetypeStage>
-    );
-  }
-
-  // 默认 'diag3'：3 列斜角顶眉竖栏
-  const items = panels.slice(0, 3);
-
-  return (
-    <ArchetypeStage {...props} component="SplitPanelsShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="grid-3card" top={168} bottom={180} padX={76} gap={28}>
-        {items.map((panel, idx) => {
-          const start = idx * staggerFrames;
-          const p = interpolate(frame, [start, start + 12], [0, 1], CLAMP_OUT);
-          const slamScale = interpolate(p, [0, 1], [1.06, 1]);
-          const tone = panel.tone ?? 'accent';
-          const toneColors = resolveToneColors(tokens, tone);
-          const metricColor =
-            isPaperCard && tone === 'accent' ? tokens.paperInk : toneColors.main;
-
-          return (
-            <div
-              key={`diag-${idx}`}
-              style={{
-                position: 'relative',
-                borderRadius: 24,
-                background: cardBg,
-                border: `2px solid ${tokens.surfaceBorder}`,
-                boxShadow: tokens.shadowLg,
-                boxSizing: 'border-box',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                opacity: p,
-                transform: `translateY(${((1 - p) * -28).toFixed(2)}px) scale(${slamScale.toFixed(4)})`,
-              }}
-            >
-              {/* 斜切顶部色块装饰层 + 顶眉文案 */}
-              <div
-                style={{
-                  position: 'relative',
-                  padding: '28px 30px 42px 30px',
-                }}
-              >
-                <div
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    borderTopLeftRadius: 22,
-                    borderTopRightRadius: 22,
-                    background: toneColors.main,
-                    clipPath: 'polygon(0 0, 100% 0, 100% 76%, 0 100%)',
-                    pointerEvents: 'none',
-                  }}
-                />
-
-                <div
-                  style={{
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 28,
-                      fontWeight: 900,
-                      color: toneColors.onMain,
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {panel.tag}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 26,
-                      fontWeight: 900,
-                      color: toneColors.onMain,
-                      fontFamily: tokens.monoFamily,
-                      opacity: 0.85,
-                    }}
-                  >
-                    {`0${idx + 1}`}
-                  </span>
-                </div>
-              </div>
-
-              {/* 栏体主标题与核心指标 */}
-              <div
-                style={{
-                  flex: 1,
-                  padding: '24px 30px 34px 30px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: 24,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 38,
-                    fontWeight: 900,
-                    color: ink,
-                    lineHeight: 1.28,
-                  }}
-                >
-                  {panel.title}
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 16,
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '100%',
-                      height: 2,
-                      background: tokens.chartGrid,
-                    }}
-                  />
-                  <div
-                    style={{
-                      padding: '14px 20px',
-                      borderRadius: 14,
-                      background: toneColors.soft,
-                      borderLeft: `6px solid ${toneColors.main}`,
-                      fontSize: 44,
-                      fontWeight: 900,
-                      color: metricColor,
-                      fontFamily: tokens.monoFamily,
-                      lineHeight: 1.15,
-                    }}
-                  >
-                    {panel.metric}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

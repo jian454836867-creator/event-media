@@ -4,6 +4,7 @@ import { resolveAssetSrc } from '../helpers/resolveAssetSrc';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface ShowcaseWallShotProps extends BaseArchetypeProps {
@@ -22,8 +23,8 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 受控叙事母版 23：开场多格网页/封面展示墙（ShowcaseWallShot）
- * 复刻 motionlib/showcase.js：多格作品/页面网格微倾排布 + 中心主标题卡压场
+ * 受控叙事母版 23：开场多格网页/封面展示墙（ShowcaseWallShot · Optical Bento 3.0）
+ * 背景 4×2 光学纸舱档案墙柔和景深退后 + 中央阳极黑钛金库主匾聚光破屏
  */
 export const ShowcaseWallShot: React.FC<ShowcaseWallShotProps> = (props) => {
   const { shotId, theme, tiles, headline, subheadline } = props;
@@ -31,116 +32,230 @@ export const ShowcaseWallShot: React.FC<ShowcaseWallShotProps> = (props) => {
   const tokens = resolveArchetypeTheme(theme);
 
   const wallP = interpolate(frame, [0, 18], [0, 1], CLAMP_OUT);
-  const heroP = interpolate(frame, [12, 26], [0, 1], CLAMP_OUT);
+  const heroP = interpolate(frame, [10, 26], [0, 1], CLAMP_OUT);
+  const heroScale = interpolate(heroP, [0, 1], [0.98, 1.02], CLAMP_OUT);
+
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
   return (
     <ArchetypeStage {...props} hideHeader component="ShowcaseWallShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={120} bottom={180} padX={76}>
-        <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: 24 }}>
-          {/* 4×2 展示墙背景格 */}
+      <ShotFrame shotId={shotId} layout="single" top={120} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
+          padding={14}
+          style={{ position: 'relative', overflow: 'hidden' }}
+        >
+          {/* 4×2 光学白纸档案墙背景层（柔和退景） */}
           <div
             style={{
               position: 'absolute',
-              inset: 0,
+              inset: 14,
               display: 'grid',
               gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
               gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-              gap: 18,
-              padding: 16,
-              opacity: wallP * 0.42,
+              gap: 14,
+              opacity: wallP * 0.46,
               boxSizing: 'border-box',
+              minWidth: 0,
+              minHeight: 0,
             }}
           >
             {tiles.slice(0, 8).map((tile, idx) => (
-              <div
+              <PaperChamber
                 key={`sw-${idx}`}
-                style={{
-                  borderRadius: 16,
-                  background: tokens.paperBg,
-                  border: `1.5px solid ${tokens.surfaceBorder}`,
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
+                tokens={tokens}
+                dots
+                borderRadius={18}
+                style={{ minWidth: 0, minHeight: 0 }}
               >
+                {/* 拟真光学视窗顶栏 */}
                 <div
                   aria-hidden="true"
                   style={{
-                    height: 26,
+                    height: 28,
                     background: tokens.windowBarBg,
+                    borderBottom: `1px solid ${tokens.surfaceBorder}`,
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
-                    padding: '0 10px',
+                    justifyContent: 'space-between',
+                    padding: '0 12px',
                     flexShrink: 0,
                   }}
                 >
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tokens.dotRed }} />
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tokens.dotYellow }} />
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: tokens.dotGreen }} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 999, background: tokens.dotRed }} />
+                    <span style={{ width: 8, height: 8, borderRadius: 999, background: tokens.dotYellow }} />
+                    <span style={{ width: 8, height: 8, borderRadius: 999, background: tokens.dotGreen }} />
+                  </div>
+                  <span
+                    style={{
+                      width: 44,
+                      height: 5,
+                      borderRadius: 999,
+                      background: tokens.recessedWellBg,
+                    }}
+                  />
                 </div>
+
                 {tile.imageSrc ? (
-                  <Img src={resolveAssetSrc(tile.imageSrc)} style={{ width: '100%', flex: 1, objectFit: 'cover' }} />
+                  <Img
+                    src={resolveAssetSrc(tile.imageSrc)}
+                    style={{ width: '100%', flex: 1, minHeight: 0, objectFit: 'cover' }}
+                  />
                 ) : (
                   <div
                     style={{
                       flex: 1,
-                      padding: 16,
+                      minWidth: 0,
+                      minHeight: 0,
+                      padding: '14px 18px',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'center',
                       gap: 8,
                     }}
                   >
-                    <div style={{ fontSize: 28, fontWeight: 900, color: tokens.paperInk }}>{tile.label}</div>
+                    <div
+                      style={{
+                        fontSize: 28,
+                        fontWeight: 900,
+                        lineHeight: 1.24,
+                        color: paperInk,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {tile.label}
+                    </div>
                     {tile.tag && (
-                      <div style={{ fontSize: 26, fontWeight: 700, color: tokens.paperInkMuted, fontFamily: tokens.monoFamily }}>
+                      <div
+                        style={{
+                          fontSize: 26,
+                          fontWeight: 700,
+                          lineHeight: 1.2,
+                          color: paperMuted,
+                          fontFamily: tokens.monoFamily,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
                         {tile.tag}
                       </div>
                     )}
                   </div>
                 )}
-              </div>
+              </PaperChamber>
             ))}
           </div>
 
-          {/* 居中压场主标题卡 */}
+          {/* 景深暗角晕染隔离层 */}
           <div
+            aria-hidden="true"
             style={{
               position: 'absolute',
               inset: 0,
+              background: `radial-gradient(ellipse 68% 64% at 50% 50%, ${tokens.scrimStrong} 0%, ${tokens.scrimSoft} 52%, transparent 86%)`,
+              pointerEvents: 'none',
+              opacity: heroP,
+            }}
+          />
+
+          {/* 中央黑钛聚光主匾 */}
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              width: '100%',
+              height: '100%',
+              minWidth: 0,
+              minHeight: 0,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: 40,
+              padding: '20px 32px',
+              boxSizing: 'border-box',
             }}
           >
-            <div
+            <TitaniumVault
+              tokens={tokens}
+              topBeamColor={tokens.accent}
+              topBeamGlow={tokens.accentGlow}
+              glowColor={tokens.accentSoft}
+              borderColor={`color-mix(in srgb, ${tokens.accent} 58%, ${tokens.vaultBorder})`}
+              borderRadius={28}
               style={{
-                borderRadius: 26,
-                background: `color-mix(in srgb, ${tokens.darkPanelBg} 92%, transparent)`,
-                border: `3px solid ${tokens.accent}`,
-                boxShadow: tokens.shadowLg,
-                padding: '44px 68px',
+                maxWidth: 1220,
+                width: '84%',
+                maxHeight: '94%',
+                padding: '38px 56px',
+                alignItems: 'center',
+                justifyContent: 'center',
                 textAlign: 'center',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 18,
+                gap: 16,
                 opacity: heroP,
-                transform: `translateY(${((1 - heroP) * 24).toFixed(2)}px)`,
+                transform: `translateY(${((1 - heroP) * 22).toFixed(2)}px) scale(${heroScale.toFixed(4)})`,
               }}
             >
-              <div style={{ fontSize: 72, fontWeight: 900, color: tokens.darkPanelText, lineHeight: 1.18 }}>
+              {/* 顶部光学装饰导引环 */}
+              <div
+                aria-hidden="true"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '6px 16px',
+                  borderRadius: 999,
+                  background: tokens.vaultWellBg,
+                  border: `1px solid ${tokens.vaultWellBorder}`,
+                  color: tokens.accent,
+                }}
+              >
+                <VectorIcon name="layers" color={tokens.accent} size={22} />
+                <span
+                  style={{
+                    width: 36,
+                    height: 3,
+                    borderRadius: 999,
+                    background: tokens.accent,
+                    boxShadow: `0 0 12px ${tokens.accentGlow}`,
+                  }}
+                />
+              </div>
+
+              <div
+                style={{
+                  fontSize: 58,
+                  fontWeight: 900,
+                  color: tokens.darkPanelText,
+                  lineHeight: 1.2,
+                  letterSpacing: '-0.015em',
+                  maxWidth: '100%',
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 {headline}
               </div>
+
               {subheadline && (
-                <div style={{ fontSize: 34, fontWeight: 700, color: tokens.accent }}>
+                <div
+                  style={{
+                    padding: '10px 26px',
+                    borderRadius: 16,
+                    background: tokens.vaultWellBg,
+                    border: `1px solid ${tokens.vaultWellBorder}`,
+                    fontSize: 32,
+                    fontWeight: 800,
+                    lineHeight: 1.3,
+                    color: tokens.accent,
+                    maxWidth: '100%',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
                   {subheadline}
                 </div>
               )}
-            </div>
+            </TitaniumVault>
           </div>
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

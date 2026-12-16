@@ -1,0 +1,575 @@
+{
+  "feeds": [
+    {
+      "id": "hp-arxiv-econ-soc",
+      "name": "arXiv 经济与社会计算系统最新预印本",
+      "tier": "high_potential",
+      "type": "arxiv_api",
+      "host": "export.arxiv.org",
+      "path": "/api/query?search_query=cat:econ.GN+OR+cat:cs.CY+OR+cat:physics.soc-ph&sortBy=submittedDate&sortOrder=descending&max_results=12",
+      "enabled": true,
+      "tags": [
+        "学术实证",
+        "经济系统",
+        "社会机制"
+      ]
+    },
+    {
+      "id": "hp-arxiv-ai",
+      "name": "arXiv AI 前沿论文原生订阅",
+      "tier": "high_potential",
+      "type": "rss",
+      "host": "rss.arxiv.org",
+      "path": "/rss/cs.AI",
+      "enabled": true,
+      "tags": [
+        "AI底层",
+        "算法突破"
+      ]
+    },
+    {
+      "id": "hp-trending-papers",
+      "name": "Trending Papers 24h 突增高热论文 (HF Daily)",
+      "tier": "high_potential",
+      "type": "hf_papers_api",
+      "host": "huggingface.co",
+      "path": "/api/daily_papers",
+      "enabled": true,
+      "tags": [
+        "学术突增",
+        "前沿增量"
+      ]
+    },
+    {
+      "id": "hp-nature-main",
+      "name": "Nature 最新一期研究摘要",
+      "tier": "high_potential",
+      "type": "rss",
+      "host": "www.nature.com",
+      "path": "/nature.rss",
+      "enabled": true,
+      "tags": [
+        "自然科学",
+        "硬核实验"
+      ]
+    },
+    {
+      "id": "hp-hn-deep",
+      "name": "Hacker News 高分百评技术商业深帖",
+      "tier": "high_potential",
+      "type": "hn_api",
+      "host": "hn.algolia.com",
+      "path": "/api/v1/search?tags=story&numericFilters=points%3E200,num_comments%3E100&hitsPerPage=15",
+      "enabled": true,
+      "tags": [
+        "工程反直觉",
+        "商业暗箱",
+        "一线交锋"
+      ]
+    },
+    {
+      "id": "hp-github-weekly",
+      "name": "GitHub Weekly Trending 架构与工具突破",
+      "tier": "high_potential",
+      "type": "github_trending_html",
+      "host": "github.com",
+      "path": "/trending?since=weekly",
+      "enabled": true,
+      "tags": [
+        "开源突破",
+        "技术机制"
+      ]
+    },
+    {
+      "id": "hp-cloudflare-postmortem",
+      "name": "Cloudflare 基础设施与全球网络事故复盘",
+      "tier": "high_potential",
+      "type": "rss",
+      "host": "blog.cloudflare.com",
+      "path": "/rss/",
+      "enabled": true,
+      "tags": [
+        "基础设施",
+        "系统崩溃复盘"
+      ]
+    },
+    {
+      "id": "hp-stripe-eng",
+      "name": "Stripe 支付清算与金融系统架构工程博客",
+      "tier": "high_potential",
+      "type": "rss",
+      "host": "stripe.com",
+      "path": "/blog/feed.rss",
+      "enabled": true,
+      "tags": [
+        "支付清算",
+        "金融工程"
+      ]
+    },
+    {
+      "id": "hp-arstechnica",
+      "name": "Ars Technica 硬科技与产业法规深度调查",
+      "tier": "high_potential",
+      "type": "rss",
+      "host": "feeds.arstechnica.com",
+      "path": "/arstechnica/index",
+      "enabled": true,
+      "tags": [
+        "硬科技",
+        "政策博弈"
+      ]
+    },
+    {
+      "id": "ps-zhihu-hot",
+      "name": "知乎实时热榜与高赞反驳切口",
+      "tier": "public_sentiment",
+      "type": "zhihu_hot_api",
+      "host": "api.zhihu.com",
+      "path": "/topstory/hot-lists/total?limit=25",
+      "enabled": true,
+      "tags": [
+        "大众误区",
+        "评论区对线"
+      ]
+    },
+    {
+      "id": "ps-bilibili-ranking",
+      "name": "B站热门飙升榜情绪痛点",
+      "tier": "public_sentiment",
+      "type": "bilibili_ranking_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/ranking/v2?rid=0&type=all",
+      "enabled": true,
+      "tags": [
+        "年轻受众痛点",
+        "高热议题"
+      ]
+    },
+    {
+      "id": "ps-douyin-hot",
+      "name": "抖音社会热议切口（仅用于交叉挂靠底层机制）",
+      "tier": "public_sentiment",
+      "type": "douyin_hot_api",
+      "host": "www.iesdouyin.com",
+      "path": "/web/api/v2/hotsearch/billboard/word/",
+      "enabled": true,
+      "tags": [
+        "国民级切口",
+        "现象热搜"
+      ]
+    },
+    {
+      "id": "ps-toutiao-hot",
+      "name": "今日头条大众热议焦点（仅用于交叉挂靠底层机制）",
+      "tier": "public_sentiment",
+      "type": "toutiao_hot_api",
+      "host": "www.toutiao.com",
+      "path": "/hot-event/hot-board/?origin=toutiao_pc",
+      "enabled": true,
+      "tags": [
+        "大众焦点",
+        "社会议题"
+      ]
+    },
+    {
+      "id": "ps-v2ex-tech",
+      "name": "V2EX 技术与行业一线槽点",
+      "tier": "public_sentiment",
+      "type": "rss",
+      "host": "www.v2ex.com",
+      "path": "/feed/tab/tech.xml",
+      "enabled": true,
+      "tags": [
+        "职场潜规则",
+        "技术痛点"
+      ]
+    },
+    {
+      "id": "ob-yt-veritasium",
+      "name": "Veritasium",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCHnyfMqiRRG1u-2MsSQLbXA",
+      "enabled": true,
+      "baselineMedianMetric": 1461384,
+      "outlierMultiplier": 3,
+      "tags": [
+        "反直觉物理",
+        "概率悖论"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.347Z"
+    },
+    {
+      "id": "ob-yt-wendover",
+      "name": "Wendover Productions",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UC9RM-iSvTu1uPJb8X5yp3EQ",
+      "enabled": true,
+      "baselineMedianMetric": 1064243,
+      "outlierMultiplier": 3,
+      "tags": [
+        "隐形物流",
+        "基础设施账本"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.942Z"
+    },
+    {
+      "id": "ob-yt-polymatter",
+      "name": "PolyMatter",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCgNg3vwj3xt7QOrcIDaHdFg",
+      "enabled": true,
+      "baselineMedianMetric": 194451,
+      "outlierMultiplier": 3,
+      "tags": [
+        "宏观经济",
+        "动态信息图"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.944Z"
+    },
+    {
+      "id": "ob-yt-fern",
+      "name": "fern (@fern-tv)",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCODHrzPMGbNv67e84WDZhQQ",
+      "enabled": true,
+      "baselineMedianMetric": 4700000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "三维时间线",
+        "系统漏洞纪实"
+      ]
+    },
+    {
+      "id": "ob-yt-lemmino",
+      "name": "LEMMiNO",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCRcgy6GzDeccI7dkbbBna3Q",
+      "enabled": true,
+      "baselineMedianMetric": 8500160,
+      "outlierMultiplier": 3,
+      "tags": [
+        "深度调查",
+        "空间轨迹拆解"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.948Z"
+    },
+    {
+      "id": "ob-yt-practical-eng",
+      "name": "Practical Engineering",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCMOqf8ab-42UUQIdVoKwjlQ",
+      "enabled": true,
+      "baselineMedianMetric": 1375187,
+      "outlierMultiplier": 3,
+      "tags": [
+        "电网市政",
+        "工程失效"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.951Z"
+    },
+    {
+      "id": "ob-yt-3b1b",
+      "name": "3Blue1Brown",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw",
+      "enabled": true,
+      "baselineMedianMetric": 788042,
+      "outlierMultiplier": 3,
+      "tags": [
+        "程序化动画",
+        "数学算法直觉"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.946Z"
+    },
+    {
+      "id": "ob-yt-kurzgesagt",
+      "name": "Kurzgesagt – In a Nutshell",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCsXVk37bltHxD1rDPwtNM8Q",
+      "enabled": true,
+      "baselineMedianMetric": 1135391,
+      "outlierMultiplier": 3,
+      "tags": [
+        "系统演化",
+        "尺度对比"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:31.958Z"
+    },
+    {
+      "id": "ob-yt-howmoneyworks",
+      "name": "How Money Works",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCkCGANrihzExmu9QiqZpPlQ",
+      "enabled": true,
+      "baselineMedianMetric": 825000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "财报暗箱",
+        "金融博弈"
+      ]
+    },
+    {
+      "id": "ob-yt-real-eng",
+      "name": "Real Engineering",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCR1IuLEqb6UEA_zQ81kwXfg",
+      "enabled": true,
+      "baselineMedianMetric": 668837,
+      "outlierMultiplier": 3,
+      "tags": [
+        "尖端制造",
+        "能源物理"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:32.335Z"
+    },
+    {
+      "id": "ob-yt-coldfusion",
+      "name": "ColdFusion",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UC4QZ_LsYcvcq7qOsOhpAX4A",
+      "enabled": true,
+      "baselineMedianMetric": 1337786,
+      "outlierMultiplier": 3,
+      "tags": [
+        "商业沉浮",
+        "科技泡沫"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:32.637Z"
+    },
+    {
+      "id": "ob-yt-tech-connections",
+      "name": "Technology Connections",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCy0tKL1T7wFoYcxCe0xjN6Q",
+      "enabled": true,
+      "baselineMedianMetric": 2045535,
+      "outlierMultiplier": 3,
+      "tags": [
+        "日常工业品机制",
+        "标准之争"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:32.638Z"
+    },
+    {
+      "id": "ob-yt-econ-explained",
+      "name": "Economics Explained",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UCZ4AMrDcNrfy3X6nsU8-rPg",
+      "enabled": true,
+      "baselineMedianMetric": 618916,
+      "outlierMultiplier": 3,
+      "tags": [
+        "宏观经济体",
+        "国家产业机制"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:32.643Z"
+    },
+    {
+      "id": "ob-yt-cgp-grey",
+      "name": "CGP Grey",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UC2C_jShtL725hvbm1arSV9w",
+      "enabled": true,
+      "baselineMedianMetric": 3622641,
+      "outlierMultiplier": 3,
+      "tags": [
+        "制度规则拆解",
+        "极简图形叙事"
+      ],
+      "lastCalibratedAt": "2026-12-14T02:14:32.639Z"
+    },
+    {
+      "id": "ob-yt-asianometry",
+      "name": "Asianometry",
+      "tier": "outlier_benchmark",
+      "type": "outlier_rss",
+      "host": "www.youtube.com",
+      "path": "/feeds/videos.xml?channel_id=UC1LpsuAUaKoMzzJSEt5WImw",
+      "enabled": true,
+      "baselineMedianMetric": 180000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "半导体光刻",
+        "工业制造史"
+      ]
+    },
+    {
+      "id": "ob-bili-xiaolin",
+      "name": "小Lin说",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=520819684&kw=%E5%B0%8FLin%E8%AF%B4",
+      "enabled": true,
+      "baselineMedianMetric": 2500000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "宏观金融",
+        "商业拆解"
+      ]
+    },
+    {
+      "id": "ob-bili-planet",
+      "name": "星球研究所",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=326427334&kw=%E6%98%9F%E7%90%83%E7%A0%94%E7%A9%B6%E6%89%80",
+      "enabled": true,
+      "baselineMedianMetric": 2000000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "超级工程",
+        "空间尺度可视化"
+      ]
+    },
+    {
+      "id": "ob-bili-mediastorm",
+      "name": "影视飓风",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=946974&kw=%E5%BD%B1%E8%A7%86%E9%A3%93%E9%A3%8E",
+      "enabled": true,
+      "baselineMedianMetric": 2200000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "显示光学硬件",
+        "实测参数拆解"
+      ]
+    },
+    {
+      "id": "ob-bili-khazix",
+      "name": "数字生命卡兹克",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=313468110&kw=%E6%95%B0%E5%AD%97%E7%94%9F%E5%91%BD%E5%8D%A1%E5%85%B9%E5%85%8B",
+      "enabled": true,
+      "baselineMedianMetric": 600000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "AI应用实测",
+        "技术商业落地"
+      ]
+    },
+    {
+      "id": "ob-bili-dalaoli",
+      "name": "大老李聊数学",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=423722633&kw=%E5%A4%A7%E8%80%81%E6%9D%8E%E8%81%8A%E6%95%B0%E5%AD%A6",
+      "enabled": true,
+      "baselineMedianMetric": 80000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "硬核数理前沿",
+        "算法悖论"
+      ]
+    },
+    {
+      "id": "ob-bili-bidao",
+      "name": "毕导",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=254463269&kw=%E6%AF%95%E5%AF%BC",
+      "enabled": true,
+      "baselineMedianMetric": 2500000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "日常荒诞切口",
+        "硬核数理实验"
+      ]
+    },
+    {
+      "id": "ob-bili-hardware-tea",
+      "name": "硬件茶谈",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=14871346&kw=%E7%A1%AC%E4%BB%B6%E8%8C%B6%E8%B0%88",
+      "enabled": true,
+      "baselineMedianMetric": 1200000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "三维硬件拆解",
+        "芯片电路物理"
+      ]
+    },
+    {
+      "id": "ob-bili-funstuff",
+      "name": "芳斯塔芙",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=72270557&kw=%E8%8A%B3%E6%96%AF%E5%A1%94%E8%8A%99",
+      "enabled": true,
+      "baselineMedianMetric": 1500000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "演化生物机制",
+        "反直觉科学史"
+      ]
+    },
+    {
+      "id": "ob-bili-chaping",
+      "name": "差评君",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=19319172&kw=%E5%B7%AE%E8%AF%84%E5%90%9B",
+      "enabled": true,
+      "baselineMedianMetric": 1400000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "技术标准博弈",
+        "灰产商业复盘"
+      ]
+    },
+    {
+      "id": "ob-bili-banfo",
+      "name": "硬核的半佛仙人",
+      "tier": "outlier_benchmark",
+      "type": "bilibili_up_api",
+      "host": "api.bilibili.com",
+      "path": "/x/web-interface/search/type?mid=37663924&kw=%E7%A1%AC%E6%A0%B8%E7%9A%84%E5%8D%8A%E4%BD%9B%E4%BB%99%E4%BA%BA",
+      "enabled": true,
+      "baselineMedianMetric": 1500000,
+      "outlierMultiplier": 3,
+      "tags": [
+        "商业风控漏洞",
+        "消费利益链"
+      ]
+    }
+  ]
+}

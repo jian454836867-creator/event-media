@@ -62,6 +62,9 @@ export function extractShotAliases(alignment) {
     seen.add(key);
     aliases.push({ src: s, spoken: k });
   };
+  for (const rw of Array.isArray(alignment?.spoken_rewrites) ? alignment.spoken_rewrites : []) {
+    pushPair(rw?.display_token, rw?.spoken_token);
+  }
   for (const rec of Array.isArray(alignment?.number_alignments) ? alignment.number_alignments : []) {
     pushPair(rec?.source_token, rec?.spoken_token);
   }
@@ -71,6 +74,37 @@ export function extractShotAliases(alignment) {
   // 按 src 长度降序排列，防止短词先替换截断长词
   aliases.sort((a, b) => b.src.length - a.src.length);
   return aliases;
+}
+
+/**
+ * 从单段 alignment JSON 提取静音停顿窗（段内 [beat]/[breath] + 段尾 hold_after_s 纯视觉呼吸窗）
+ */
+export function extractShotPauses(alignment, fps = 30, voiceOffsetFrames = 0, holdAfterFrames = 0) {
+  const segStartS = Number.isFinite(alignment?.start_s) ? alignment.start_s : 0;
+  const segDurS = Number.isFinite(alignment?.duration_s) ? alignment.duration_s : 0;
+  const out = [];
+  for (const p of Array.isArray(alignment?.pauses) ? alignment.pauses : []) {
+    const kind = p?.kind === 'beat' || p?.kind === 'breath' ? p.kind : 'beat';
+    const relStartS = Number.isFinite(p?.start_s) ? Math.max(0, p.start_s - segStartS) : 0;
+    const relEndS = Number.isFinite(p?.end_s) ? Math.max(relStartS, p.end_s - segStartS) : relStartS;
+    const from = Math.max(0, Math.round(relStartS * fps + voiceOffsetFrames));
+    const to = Math.max(from + 1, Math.round(relEndS * fps + voiceOffsetFrames));
+    const durationMs = Number.isFinite(p?.duration_ms)
+      ? Math.round(p.duration_ms)
+      : Math.round(((to - from) / fps) * 1000);
+    out.push({ kind, from, to, durationMs });
+  }
+  const hFrames = Math.max(0, Math.round(Number(holdAfterFrames) || 0));
+  if (hFrames > 0) {
+    const voiceEndFrame = Math.max(0, Math.round(segDurS * fps + voiceOffsetFrames));
+    out.push({
+      kind: 'hold',
+      from: voiceEndFrame,
+      to: voiceEndFrame + hFrames,
+      durationMs: Math.round((hFrames / fps) * 1000),
+    });
+  }
+  return out;
 }
 
 function expandNormalizedQueries(rawQueries, aliases = []) {
@@ -373,7 +407,7 @@ export function createScopedTimelineCue(timeline, aliases, localOffset = 0, subD
 }
 
 /** 生成 工程/src/cueMap.ts 的完整 TypeScript 源码 */
-export function renderCueMapTs({ fps, shotsMap, aliasesMap = {} }) {
+export function renderCueMapTs({ fps, shotsMap, aliasesMap = {}, pausesMap = {} }) {
   return `// 自动生成，勿手改：node tools/cue-sync/build-cues.mjs
 export interface CueWord {
   readonly w: string;
@@ -384,6 +418,13 @@ export interface CueWord {
 export interface CueAlias {
   readonly src: string;
   readonly spoken: string;
+}
+
+export interface CuePauseWindow {
+  readonly kind: 'beat' | 'breath' | 'hold';
+  readonly from: number;
+  readonly to: number;
+  readonly durationMs: number;
 }
 
 export interface CueOptions {
@@ -760,6 +801,19 @@ export function scopedCue(
 
   return fn;
 }
+
+export const CUE_PAUSES: Record<string, readonly CuePauseWindow[]> = ${JSON.stringify(pausesMap, null, 2)};
+
+/** 查询母分镜内第 nth 处 [beat] 悬停重锤静音窗（从 1 起算，供大字重锤卡精准卡在蓄力结束帧砸出） */
+export function beatWindow(shotId: string, nth = 1): CuePauseWindow | null {
+  const list = (CUE_PAUSES[shotId] || []).filter((p) => p.kind === 'beat');
+  return list[Math.max(0, nth - 1)] || null;
+}
+
+/** 查询母分镜尾部的 hold_after_s 纯视觉呼吸窗（无字幕、BGM 侧链回升） */
+export function holdWindow(shotId: string): CuePauseWindow | null {
+  return (CUE_PAUSES[shotId] || []).find((p) => p.kind === 'hold') || null;
+}
 `;
 }
 
@@ -793,6 +847,7 @@ export function buildTopicCueMap(topicDir, options = {}) {
   const planPath = join(absTopic, '工程', 'src', 'narration.generated.json');
   let fps = Number(options.fps) || 30;
   const offsetByShot = new Map();
+  const holdFramesByShot = new Map();
   if (existsSync(planPath)) {
     const plan = JSON.parse(readFileSync(planPath, 'utf8'));
     if (!options.fps && Number.isFinite(plan.fps) && plan.fps > 0) fps = plan.fps;
@@ -803,6 +858,9 @@ export function buildTopicCueMap(topicDir, options = {}) {
       const vo = matchVoiceoverForShot(s, voiceovers);
       if (vo && Number.isFinite(vo.from)) {
         offsetByShot.set(s.id, Math.max(0, vo.from - s.from));
+      }
+      if (Number.isFinite(s.holdAfterFrames) && s.holdAfterFrames > 0) {
+        holdFramesByShot.set(s.id, s.holdAfterFrames);
       }
     }
   }
@@ -816,6 +874,7 @@ export function buildTopicCueMap(topicDir, options = {}) {
 
   const shotsMap = {};
   const aliasesMap = {};
+  const pausesMap = {};
   let totalWords = 0;
   for (const file of alignFiles) {
     const raw = JSON.parse(readFileSync(join(cacheDir, file), 'utf8'));
@@ -823,16 +882,21 @@ export function buildTopicCueMap(topicDir, options = {}) {
     const voiceOffset = offsetByShot.has(shotId)
       ? offsetByShot.get(shotId)
       : Math.round((Number(raw.gap_before_s) || 0) * fps);
+    const holdFrames = holdFramesByShot.has(shotId)
+      ? holdFramesByShot.get(shotId)
+      : Math.round((Number(raw.hold_after_s) || 0) * fps);
     const timeline = extractShotWordTimeline(raw, fps, voiceOffset);
     const aliases = extractShotAliases(raw);
+    const pauses = extractShotPauses(raw, fps, voiceOffset, holdFrames);
     shotsMap[shotId] = timeline;
     if (aliases.length > 0) aliasesMap[shotId] = aliases;
+    if (pauses.length > 0) pausesMap[shotId] = pauses;
     totalWords += timeline.length;
   }
 
   const outPath = resolve(options.out || join(absTopic, '工程', 'src', 'cueMap.ts'));
   mkdirSync(dirname(outPath), { recursive: true });
-  writeFileAtomic(outPath, renderCueMapTs({ fps, shotsMap, aliasesMap }), 'utf8');
+  writeFileAtomic(outPath, renderCueMapTs({ fps, shotsMap, aliasesMap, pausesMap }), 'utf8');
 
   return {
     outPath,
@@ -841,6 +905,7 @@ export function buildTopicCueMap(topicDir, options = {}) {
     totalWords,
     shotsMap,
     aliasesMap,
+    pausesMap,
   };
 }
 

@@ -154,8 +154,12 @@ export function extractEpisodePronEntries(rawPron) {
   return { out, metaList };
 }
 
+const CONTROL_TAG_STRIP_RE = /<break\b[^>]*\/?>|\[(?:pause|breath|beat|sil|break)(?:=[^\]]*)?\]|\|+/giu;
+
 export function detectSuspiciousScriptTerms(segments) {
-  const fullVo = (segments || []).map((s) => spokenText(s)).join('\n');
+  // 仅在热词扫描前剥离合法 [breath]/[beat] 控制标签，防误报 breath/beat/600ms；
+  // computeSpokenTextHash 与 computeScriptAudioFingerprint 绝不剥离控制标签！
+  const fullVo = (segments || []).map((s) => spokenText(s).replace(CONTROL_TAG_STRIP_RE, '')).join('\n');
   const candidates = new Set();
   const engMatches = fullVo.match(/\b(?:[A-Za-z][A-Za-z0-9*_-]{1,}|[0-9]+[A-Za-z][A-Za-z0-9_-]*)\b/g) || [];
   for (const tk of engMatches) {
@@ -220,19 +224,6 @@ export function validatePronunciationGate(episodeDir, {
     }
   }
 
-  const recordedFp = pronDoc.script_fingerprint || pronDoc._meta?.script_fingerprint || null;
-  if (recordedFp) {
-    if (recordedFp !== fp.fingerprint) {
-      blockers.push(
-        `剧本内容或系统级热词锚点已变更（当前指纹 ${fp.fingerprint} ≠ 审音签章指纹 ${recordedFp}），旧审音签章已失效，请重新执行 verify-pronunciation！`
-      );
-    }
-  } else {
-    blockers.push(
-      `pronunciation.json 缺少剧本指纹，请重新执行 verify-pronunciation。`,
-    );
-  }
-
   // Bind and verify episode-level active pronunciation entries hash (prevents post-audit tampering of episode entries!)
   const { out: currentEpisodeEntries } = extractEpisodePronEntries(pronDoc);
   const currentEpisodeLexiconHash = sha256Json(currentEpisodeEntries);
@@ -249,6 +240,35 @@ export function validatePronunciationGate(episodeDir, {
     );
   }
 
+  const clearedSet = new Set(
+    (Array.isArray(pronDoc.cleared_terms) ? pronDoc.cleared_terms : [])
+      .map((x) => (typeof x === 'string' ? x.trim() : String(x?.term || '').trim()))
+      .filter(Boolean)
+  );
+
+  // Incremental reuse: if only harmless copy edits occurred and all detected suspicious terms are already audited & master anchor unchanged, allow reuse
+  const recordedFp = pronDoc.script_fingerprint || pronDoc._meta?.script_fingerprint || null;
+  const recordedMasterHash = pronDoc.master_anchor_hash || pronDoc._meta?.master_anchor_hash || null;
+  if (recordedFp) {
+    if (recordedFp !== fp.fingerprint) {
+      const masterChanged = Boolean(recordedMasterHash && recordedMasterHash !== fp.master_anchor_hash);
+      const suspiciousNow = detectSuspiciousScriptTerms(scriptDoc.segments || []);
+      const unauditedTerms = suspiciousNow.filter(
+        (t) => !masterMap[t] && !currentEpisodeEntries[t] && !clearedSet.has(t),
+      );
+      if (masterChanged || unauditedTerms.length > 0) {
+        const extra = unauditedTerms.length > 0 ? `（新增未审风险词：${unauditedTerms.slice(0, 5).join('、')}）` : '';
+        blockers.push(
+          `剧本内容或系统级热词锚点已变更（当前指纹 ${fp.fingerprint} ≠ 审音签章指纹 ${recordedFp}）${extra}，旧审音签章已失效，请重新执行 verify-pronunciation！`
+        );
+      }
+    }
+  } else {
+    blockers.push(
+      `pronunciation.json 缺少剧本指纹，请重新执行 verify-pronunciation。`,
+    );
+  }
+
   // Verify no episode entry contradicts authoritative system anchor
   for (const [term, spoken] of Object.entries(currentEpisodeEntries)) {
     if (masterMap[term] && masterMap[term] !== spoken) {
@@ -258,11 +278,6 @@ export function validatePronunciationGate(episodeDir, {
     }
   }
 
-  const clearedSet = new Set(
-    (Array.isArray(pronDoc.cleared_terms) ? pronDoc.cleared_terms : [])
-      .map((x) => (typeof x === 'string' ? x.trim() : String(x?.term || '').trim()))
-      .filter(Boolean)
-  );
   const filteredSuggested = Object.create(null);
   for (const [k, v] of Object.entries(suggestedMap)) {
     if (!clearedSet.has(k)) filteredSuggested[k] = v;

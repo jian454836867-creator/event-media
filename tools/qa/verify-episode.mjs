@@ -27,6 +27,7 @@ import {
   buildStageReceipt,
   computePublicMediaFingerprint,
   computeTreeHash,
+  computeVisualPublicFingerprint,
   writeStageReceipt,
 } from '../shared/provenance-kernel.mjs';
 import { resolveSegmentParentId } from '../shared/investigation-rules.mjs';
@@ -1140,11 +1141,13 @@ export async function verifyEpisode(targetDir, options = {}) {
   const cleaned = purgeJunkFiles(cleanTarget);
 
   const srcTreeHash = computeTreeHash(srcDir);
-  const publicMediaHash = computePublicMediaFingerprint(path.join(projectDir, 'public'));
+  const publicDir = path.join(projectDir, 'public');
+  const publicMediaHash = computePublicMediaFingerprint(publicDir);
+  const visualPublicHash = computeVisualPublicFingerprint(publicDir);
   const provenance = buildStageReceipt({
     stageId: 'verify_episode',
     topicId: topicDir ? path.basename(topicDir) : path.basename(projectDir),
-    inputs: { srcTreeHash, publicMediaHash },
+    inputs: { srcTreeHash, visualPublicHash, publicMediaHash },
     metrics: { blockerCount: blockers.length, stillsCount: Number(stills?.count || 0) },
     ok: blockers.length === 0,
   });

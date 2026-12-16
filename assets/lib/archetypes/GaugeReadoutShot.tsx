@@ -4,6 +4,7 @@ import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import type { ArchetypeThemeTokens } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export type GaugeReadoutVariant = 'dial' | 'tape';
@@ -38,20 +39,23 @@ const CLAMP_OUT = {
   easing: Easing.out(Easing.cubic),
 } as const;
 
+const colorMix = (color: string, pct: number): string =>
+  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
 function resolveTone(
   tokens: ArchetypeThemeTokens,
   tone: GaugeReadoutTone,
-): { main: string; soft: string; inkOnMain: string } {
+): { main: string; soft: string; glow: string } {
   switch (tone) {
     case 'danger':
-      return { main: tokens.danger, soft: tokens.dangerSoft, inkOnMain: tokens.textPrimary };
+      return { main: tokens.danger, soft: tokens.dangerSoft, glow: tokens.dangerGlow };
     case 'positive':
-      return { main: tokens.positive, soft: tokens.positiveSoft, inkOnMain: tokens.textPrimary };
+      return { main: tokens.positive, soft: tokens.positiveSoft, glow: tokens.positiveGlow };
     case 'info':
-      return { main: tokens.info, soft: tokens.infoSoft, inkOnMain: tokens.textPrimary };
+      return { main: tokens.info, soft: tokens.infoSoft, glow: tokens.infoGlow };
     case 'accent':
     default:
-      return { main: tokens.accent, soft: tokens.accentSoft, inkOnMain: tokens.accentInk };
+      return { main: tokens.accent, soft: tokens.accentSoft, glow: tokens.accentGlow };
   }
 }
 
@@ -64,9 +68,6 @@ function cubicOut(t: number): number {
   return 1 - Math.pow(1 - c, 3);
 }
 
-/**
- * 确定性单次超调阻尼曲线：u=0 -> 0，u=2/3 附近平滑过冲 ~9%，u=1 精确归 1（cos(1.5π)=0），无接缝且落定后零抖动
- */
 function dampedOvershoot(u: number): number {
   const c = clamp(u, 0, 1);
   if (c <= 0) return 0;
@@ -111,9 +112,9 @@ function semiArcPath(cx: number, cy: number, r: number, startDeg: number, endDeg
 }
 
 /**
- * 受控叙事母版：精密仪表读数（GaugeReadoutShot）
- * - variant="dial"：半圆扫针表盘，12 帧满弧自检后带阻尼回摆精准落定，同步弹出大数字读数与状态胶囊
- * - variant="tape"：水平精密标尺滚带滑过固定中线指针，减速超调后锁死目标值，下方配高精度数字读数窗
+ * 受控叙事母版：精密仪表读数（GaugeReadoutShot · Optical Bento 3.0）
+ * - variant="dial"：左舱光学白纸半圆扫针表盘 × 右舱黑钛大数字与阈值读数暗舱
+ * - variant="tape"：上舱光学白纸内凹水平精密标尺滚带 × 下舱黑钛数字读数金库
  */
 export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
   const {
@@ -161,13 +162,13 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
   const ink = isLightCard ? tokens.paperInk : tokens.textPrimary;
   const muted = isLightCard ? tokens.paperInkMuted : tokens.textMuted;
   const pointerColor = tone === 'accent' && isLightCard ? tokens.danger : tonePalette.main;
-  const statusPillBg = tonePalette.soft;
-  const statusPillInk = tone === 'accent' && isLightCard ? ink : tonePalette.main;
 
-  // ── 形态 A：半圆扫针表盘（dial） ──
+  const rangeStr = `${formatMetric(safeMin, inferDecimals(safeMin))} – ${formatMetric(safeMax, inferDecimals(safeMax))} ${unit}`;
+
+  // ── 形态 A：半圆扫针表盘（左纸舱表盘 × 右黑钛数字舱） ──
   const renderDial = () => {
     const START_F = 8;
-    const SWEEP_END = START_F + 12; // 12f 满弧自检
+    const SWEEP_END = START_F + 12;
 
     const ratioAt = (f: number): number => {
       if (f <= START_F) return 0;
@@ -183,11 +184,11 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
     const currentDeg = 180 + currentRatio * 180;
     const deltaDeg = (currentRatio - prevRatio) * 180;
 
-    const SVG_W = 920;
-    const SVG_H = 385;
-    const CX = 460;
-    const CY = 328;
-    const R = 252;
+    const SVG_W = 860;
+    const SVG_H = 388;
+    const CX = 430;
+    const CY = 330;
+    const R = 248;
 
     const ticks: React.ReactNode[] = [];
     for (let i = 0; i <= 20; i++) {
@@ -205,7 +206,7 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
           x2={x1}
           y2={y1}
           stroke={isDangerZone ? tokens.danger : tokens.chartAxis}
-          strokeWidth={isMajor ? 3.5 : 2}
+          strokeWidth={isMajor ? 3 : 1.8}
           strokeLinecap="round"
         />,
       );
@@ -221,7 +222,7 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
             dominantBaseline="central"
             data-hf-role="axis-tick"
             fontFamily={tokens.monoFamily}
-            fontSize={22}
+            fontSize={23}
             fontWeight={700}
             fill={isDangerZone ? tokens.danger : muted}
           >
@@ -232,13 +233,9 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
     }
 
     const renderNeedleShape = (deg: number, opacity: number, key?: string) => (
-      <g
-        key={key}
-        transform={`rotate(${deg.toFixed(3)} ${CX} ${CY})`}
-        opacity={opacity}
-      >
+      <g key={key} transform={`rotate(${deg.toFixed(3)} ${CX} ${CY})`} opacity={opacity}>
         <path
-          d={`M ${CX - 30} ${CY - 6} L ${CX + R - 16} ${CY - 2} L ${CX + R - 16} ${CY + 2} L ${CX - 30} ${CY + 6} Z`}
+          d={`M ${CX - 28} ${CY - 5} L ${CX + R - 14} ${CY - 2} L ${CX + R - 14} ${CY + 2} L ${CX - 28} ${CY + 5} Z`}
           fill={pointerColor}
         />
       </g>
@@ -256,217 +253,310 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
         : null;
 
     const thresholdDeg = 180 + thresholdRatio * 180;
-    const [tx0, ty0] = polarPoint(CX, CY, thresholdDeg, R + 16);
-    const [tx1, ty1] = polarPoint(CX, CY, thresholdDeg, R - 16);
+    const [tx0, ty0] = polarPoint(CX, CY, thresholdDeg, R + 15);
+    const [tx1, ty1] = polarPoint(CX, CY, thresholdDeg, R - 15);
+
+    const valFormatted = formatMetric(clampedValue, decimals);
+    const totalWeight = valFormatted.length + unit.length * 1.3;
+    const dialNumSize = totalWeight <= 6 ? 94 : totalWeight <= 10 ? 74 : 56;
+    const dialUnitSize = Math.max(30, Math.round(dialNumSize * 0.44));
 
     return (
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={120}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
+        <BentoChassis
+          tokens={tokens}
+          padding={10}
+          gap={12}
           style={{
-            width: '100%',
-            height: '95%',
-            borderRadius: 28,
-            background: tokens.surfaceBg,
-            border: `2px solid ${tokens.surfaceBorder}`,
-            boxShadow: tokens.shadowLg,
-            padding: '32px 52px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxSizing: 'border-box',
             opacity: cardP,
             transform: `translateY(${((1 - cardP) * 16).toFixed(2)}px)`,
           }}
         >
-          {/* 顶栏：指标名 + 落定状态胶囊 */}
-          <div
+          {/* 左舱：光学点阵半圆表盘 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
+              flex: 1.24,
+              padding: '22px 28px',
               justifyContent: 'space-between',
-              gap: 20,
-              paddingBottom: 14,
-              borderBottom: `1.5px solid ${tokens.surfaceBorder}`,
+              gap: 12,
             }}
           >
             <div
               style={{
-                fontSize: 34,
-                fontWeight: 800,
-                color: ink,
-                lineHeight: 1.2,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 16,
+                paddingBottom: 12,
+                borderBottom: `1px solid ${tokens.surfaceBorder}`,
+                flexWrap: 'wrap',
               }}
             >
-              {label}
-            </div>
-            {statusText ? (
               <div
                 style={{
-                  padding: '8px 24px',
-                  borderRadius: 999,
-                  background: statusPillBg,
-                  border: `2px solid color-mix(in srgb, ${tonePalette.main} 46%, transparent)`,
-                  color: statusPillInk,
-                  fontSize: 28,
-                  fontWeight: 800,
-                  opacity: readoutPopP,
-                  transform: `scale(${(0.92 + 0.08 * readoutPopP).toFixed(4)})`,
-                  whiteSpace: 'nowrap',
+                  fontSize: label.length > 16 ? 28 : 32,
+                  fontWeight: 900,
+                  color: ink,
+                  lineHeight: 1.2,
+                  minWidth: 0,
                 }}
               >
-                {statusText}
+                {label}
               </div>
-            ) : (
               <div
                 style={{
+                  padding: '5px 16px',
+                  borderRadius: 999,
+                  background: tokens.recessedWellBg,
+                  boxShadow: tokens.recessedWellShadow,
                   fontFamily: tokens.monoFamily,
-                  fontSize: 28,
+                  fontSize: 26,
                   fontWeight: 700,
                   color: muted,
-                  whiteSpace: 'nowrap',
                 }}
               >
-                {`${formatMetric(safeMin, inferDecimals(safeMin))} – ${formatMetric(safeMax, inferDecimals(safeMax))} ${unit}`}
+                {rangeStr}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <svg
+                viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+                style={{
+                  width: '100%',
+                  maxWidth: 860,
+                  height: '100%',
+                  maxHeight: 388,
+                  overflow: 'visible',
+                }}
+              >
+                <path
+                  d={semiArcPath(CX, CY, R + 18, 180, 360)}
+                  fill="none"
+                  stroke={tokens.chartGrid}
+                  strokeWidth={1.6}
+                />
+                {/* 满量程内凹轨道弧 */}
+                <path
+                  d={semiArcPath(CX, CY, R, 180, 360)}
+                  fill="none"
+                  stroke={tokens.skeletonSoft}
+                  strokeWidth={22}
+                  strokeLinecap="round"
+                />
+                {hasThreshold && (
+                  <path
+                    d={semiArcPath(CX, CY, R, thresholdDeg, 360)}
+                    fill="none"
+                    stroke={colorMix(tokens.danger, 30)}
+                    strokeWidth={22}
+                    strokeLinecap="round"
+                  />
+                )}
+                {currentRatio > 0.005 && (
+                  <>
+                    <path
+                      d={semiArcPath(CX, CY, R, 180, 180 + clamp(currentRatio, 0, 1) * 180)}
+                      fill="none"
+                      stroke={tonePalette.main}
+                      strokeOpacity={0.24}
+                      strokeWidth={30}
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={semiArcPath(CX, CY, R, 180, 180 + clamp(currentRatio, 0, 1) * 180)}
+                      fill="none"
+                      stroke={tonePalette.main}
+                      strokeWidth={22}
+                      strokeLinecap="round"
+                    />
+                  </>
+                )}
+                {ticks}
+                {hasThreshold && (
+                  <line
+                    x1={tx0}
+                    y1={ty0}
+                    x2={tx1}
+                    y2={ty1}
+                    stroke={tokens.danger}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                )}
+                {ghosts}
+                {renderNeedleShape(currentDeg, 1)}
+                {/* 双环光学轴帽 */}
+                <circle cx={CX} cy={CY} r={26} fill={tonePalette.soft} />
+                <circle cx={CX} cy={CY} r={18} fill={ink} />
+                <circle cx={CX} cy={CY} r={7.5} fill={tonePalette.main} />
+              </svg>
+            </div>
+          </PaperChamber>
+
+          {/* 右舱：阳极黑钛落定读数与状态暗舱 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tonePalette.main}
+            topBeamGlow={tonePalette.glow}
+            glowColor={tonePalette.soft}
+            watermark={unit.slice(0, 3) || '%'}
+            style={{
+              flex: 0.86,
+              padding: '26px 32px',
+              justifyContent: 'center',
+              gap: 20,
+            }}
+          >
+            {statusText && (
+              <div
+                style={{
+                  alignSelf: 'flex-start',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 20px',
+                  borderRadius: 999,
+                  background: tonePalette.soft,
+                  border: `1px solid ${colorMix(tonePalette.main, 52)}`,
+                  color: tonePalette.main,
+                  fontSize: 26,
+                  fontWeight: 800,
+                  lineHeight: 1.25,
+                  opacity: readoutPopP,
+                  transform: `scale(${(0.94 + 0.06 * readoutPopP).toFixed(4)})`,
+                  maxWidth: '100%',
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: tonePalette.main,
+                    boxShadow: `0 0 10px ${tonePalette.glow}`,
+                    flexShrink: 0,
+                  }}
+                />
+                <span style={{ minWidth: 0 }}>{statusText}</span>
               </div>
             )}
-          </div>
 
-          {/* 中央半圆表盘 SVG */}
-          <div
-            style={{
-              width: '100%',
-              flex: 1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              minHeight: 0,
-            }}
-          >
-            <svg
-              viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+            {/* 落定核心大数字井 */}
+            <div
               style={{
-                width: '100%',
-                maxWidth: 920,
-                height: '100%',
-                maxHeight: 385,
-                overflow: 'visible',
+                padding: '22px 24px',
+                borderRadius: 18,
+                background: tokens.vaultWellBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+                opacity: Math.max(0.25, readoutPopP),
+                transform: `translateY(${((1 - readoutPopP) * 8).toFixed(2)}px)`,
+                minWidth: 0,
               }}
             >
-              {/* 外围细装饰弧 */}
-              <path
-                d={semiArcPath(CX, CY, R + 18, 180, 360)}
-                fill="none"
-                stroke={tokens.chartGrid}
-                strokeWidth={2}
-              />
-              {/* 底层主轨道 */}
-              <path
-                d={semiArcPath(CX, CY, R, 180, 360)}
-                fill="none"
-                stroke={tokens.skeletonSoft}
-                strokeWidth={22}
-                strokeLinecap="round"
-              />
-              {/* 阈值警戒弧段 */}
-              {hasThreshold && (
-                <path
-                  d={semiArcPath(CX, CY, R, thresholdDeg, 360)}
-                  fill="none"
-                  stroke={`color-mix(in srgb, ${tokens.danger} 34%, transparent)`}
-                  strokeWidth={22}
-                  strokeLinecap="round"
-                />
-              )}
-              {/* 跟随指针的活跃进度弧 */}
-              {currentRatio > 0.005 && (
-                <path
-                  d={semiArcPath(CX, CY, R, 180, 180 + clamp(currentRatio, 0, 1) * 180)}
-                  fill="none"
-                  stroke={tonePalette.main}
-                  strokeWidth={22}
-                  strokeLinecap="round"
-                />
-              )}
-              {ticks}
-              {/* 阈值径向标线 */}
-              {hasThreshold && (
-                <line
-                  x1={tx0}
-                  y1={ty0}
-                  x2={tx1}
-                  y2={ty1}
-                  stroke={tokens.danger}
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                />
-              )}
-              {/* 指针拖影 + 实体指针 + 中心轴帽 */}
-              {ghosts}
-              {renderNeedleShape(currentDeg, 1)}
-              <circle cx={CX} cy={CY} r={22} fill={ink} />
-              <circle cx={CX} cy={CY} r={9} fill={tonePalette.main} />
-            </svg>
-          </div>
-
-          {/* 底部大读数（落定同帧弹出） */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'center',
-              gap: 16,
-              opacity: readoutPopP,
-              transform: `translateY(${((1 - readoutPopP) * 10).toFixed(2)}px) scale(${(0.92 + 0.08 * readoutPopP).toFixed(4)})`,
-            }}
-          >
-            <span
-              style={{
-                fontSize: 92,
-                fontWeight: 900,
-                lineHeight: 1.0,
-                color: ink,
-                fontFamily: tokens.latinFamily,
-                letterSpacing: '-0.03em',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {formatMetric(clampedValue, decimals)}
-            </span>
-            <span
-              style={{
-                fontSize: 42,
-                fontWeight: 800,
-                color: muted,
-              }}
-            >
-              {unit}
-            </span>
-            {hasThreshold && (
-              <span
+              <div
                 style={{
-                  marginLeft: 18,
-                  padding: '6px 18px',
-                  borderRadius: 12,
-                  background: tokens.dangerSoft,
-                  color: tokens.danger,
-                  fontFamily: tokens.monoFamily,
-                  fontSize: 28,
-                  fontWeight: 800,
-                  whiteSpace: 'nowrap',
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  minWidth: 0,
                 }}
               >
-                {`阈值 ${formatMetric(threshold, inferDecimals(threshold))}${unit}`}
-              </span>
+                <span
+                  style={{
+                    fontSize: dialNumSize,
+                    fontWeight: 900,
+                    lineHeight: 1.02,
+                    background: tokens.heroNumGradient,
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    color: tokens.darkPanelText,
+                    fontFamily: tokens.latinFamily,
+                    letterSpacing: '-0.03em',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {valFormatted}
+                </span>
+                <span
+                  style={{
+                    fontSize: dialUnitSize,
+                    fontWeight: 800,
+                    color: tonePalette.main,
+                  }}
+                >
+                  {unit}
+                </span>
+              </div>
+
+              {/* 满量程内凹线性刻度轨 */}
+              <div
+                aria-hidden="true"
+                style={{
+                  width: '100%',
+                  height: 10,
+                  borderRadius: 999,
+                  background: tokens.vaultWellBg,
+                  border: `1px solid ${tokens.vaultWellBorder}`,
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${(clamp(currentRatio, 0.03, 1) * 100).toFixed(1)}%`,
+                    height: '100%',
+                    borderRadius: 999,
+                    background: tonePalette.main,
+                    boxShadow: `0 0 14px ${tonePalette.glow}`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {hasThreshold && (
+              <div
+                style={{
+                  alignSelf: 'flex-start',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 18px',
+                  borderRadius: 12,
+                  background: tokens.dangerSoft,
+                  border: `1px solid ${colorMix(tokens.danger, 45)}`,
+                  color: tokens.danger,
+                  fontFamily: tokens.monoFamily,
+                  fontSize: 26,
+                  fontWeight: 800,
+                  maxWidth: '100%',
+                }}
+              >
+                <VectorIcon name="alert" color={tokens.danger} size={22} />
+                <span>{`阈值 ${formatMetric(threshold, inferDecimals(threshold))}${unit}`}</span>
+              </div>
             )}
-          </div>
-        </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     );
   };
 
-  // ── 形态 B：水平精密滚带定针（tape） ──
+  // ── 形态 B：水平精密滚带定针（上纸舱滚带标尺 × 下黑钛数字金库） ──
   const renderTape = () => {
     const SCROLL_START = 8;
     const startVal = targetRatio >= 0.35 ? safeMin : safeMax;
@@ -480,19 +570,19 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
 
     const currentVal = valAt(frame);
 
-    const SVG_W = 1440;
-    const SVG_H = 236;
+    const SVG_W = 1560;
+    const SVG_H = 216;
     const CENTER_X = SVG_W / 2;
-    const RULER_LEFT = 24;
-    const RULER_RIGHT = SVG_W - 24;
-    const RULER_TOP = 34;
-    const RULER_H = 162;
+    const RULER_LEFT = 20;
+    const RULER_RIGHT = SVG_W - 20;
+    const RULER_TOP = 28;
+    const RULER_H = 156;
 
     const majorStep = pickNiceStep(span / 8);
     const minorStep = majorStep / 5;
-    const pxPerUnit = Math.max(1040 / span, 180 / majorStep);
+    const pxPerUnit = Math.max(1080 / span, 180 / majorStep);
 
-    const visibleUnitsHalf = (SVG_W / 2) / pxPerUnit;
+    const visibleUnitsHalf = SVG_W / 2 / pxPerUnit;
     const firstTickIndex = Math.floor((currentVal - visibleUnitsHalf) / minorStep);
     const lastTickIndex = Math.ceil((currentVal + visibleUnitsHalf) / minorStep);
 
@@ -506,9 +596,10 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
       const edgeAlpha = clamp(edgeDist / 110, 0, 1);
       const isMajor = Math.abs(idx % 5) === 0;
       const isOutOfRange = tickVal < safeMin - minorStep * 0.2 || tickVal > safeMax + minorStep * 0.2;
-      const isDangerTick = hasThreshold && tickVal >= threshold && tickVal <= safeMax + minorStep * 0.2;
+      const isDangerTick =
+        hasThreshold && tickVal >= threshold && tickVal <= safeMax + minorStep * 0.2;
 
-      const tickH = isMajor ? 56 : 28;
+      const tickH = isMajor ? 52 : 26;
       tapeTicks.push(
         <line
           key={`tt-${idx}`}
@@ -517,8 +608,8 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
           x2={x}
           y2={RULER_TOP + 12 + tickH}
           stroke={isDangerTick ? tokens.danger : isMajor ? ink : tokens.chartAxis}
-          strokeOpacity={(isOutOfRange ? 0.28 : isMajor ? 0.9 : 0.65) * edgeAlpha}
-          strokeWidth={isMajor ? 3.5 : 2}
+          strokeOpacity={(isOutOfRange ? 0.28 : isMajor ? 0.9 : 0.62) * edgeAlpha}
+          strokeWidth={isMajor ? 3 : 1.8}
           strokeLinecap="round"
         />,
       );
@@ -528,7 +619,7 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
           <text
             key={`tl-${idx}`}
             x={x}
-            y={RULER_TOP + 114}
+            y={RULER_TOP + 108}
             textAnchor="middle"
             dominantBaseline="central"
             data-hf-role="axis-tick"
@@ -555,194 +646,177 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
         )
       : 0;
 
-    const readoutBoxBg = isLightCard ? tokens.darkPanelBg : tokens.surfaceAltBg;
-    const readoutBoxBorder = isLightCard ? tokens.darkPanelBorder : tokens.surfaceBorder;
-    const readoutBoxText = isLightCard ? tokens.darkPanelText : tokens.textPrimary;
+    const currentFormatted = formatMetric(currentVal, decimals);
+    const tapeWeight = currentFormatted.length + unit.length * 1.25;
+    const tapeNumSize = tapeWeight <= 8 ? 82 : tapeWeight <= 13 ? 66 : 52;
 
     return (
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={80}>
+        <BentoChassis
+          tokens={tokens}
+          padding={10}
+          gap={12}
           style={{
-            width: '100%',
-            height: '92%',
-            borderRadius: 28,
-            background: tokens.surfaceBg,
-            border: `2px solid ${tokens.surfaceBorder}`,
-            boxShadow: tokens.shadowLg,
-            padding: '34px 48px',
-            display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxSizing: 'border-box',
             opacity: cardP,
             transform: `translateY(${((1 - cardP) * 16).toFixed(2)}px)`,
           }}
         >
-          {/* 顶栏：指标名 + 状态胶囊 */}
-          <div
+          {/* 上舱：光学白纸水平精密滚带标尺 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
+              flex: 1.32,
+              padding: '20px 30px',
               justifyContent: 'space-between',
-              gap: 20,
-              paddingBottom: 14,
-              borderBottom: `1.5px solid ${tokens.surfaceBorder}`,
-            }}
-          >
-            <div style={{ fontSize: 34, fontWeight: 800, color: ink }}>{label}</div>
-            {statusText ? (
-              <div
-                style={{
-                  padding: '8px 24px',
-                  borderRadius: 999,
-                  background: statusPillBg,
-                  border: `2px solid color-mix(in srgb, ${tonePalette.main} 46%, transparent)`,
-                  color: statusPillInk,
-                  fontSize: 28,
-                  fontWeight: 800,
-                  opacity: readoutPopP,
-                  transform: `scale(${(0.92 + 0.08 * readoutPopP).toFixed(4)})`,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {statusText}
-              </div>
-            ) : (
-              <div
-                style={{
-                  fontFamily: tokens.monoFamily,
-                  fontSize: 28,
-                  fontWeight: 700,
-                  color: muted,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {`${formatMetric(safeMin, inferDecimals(safeMin))} – ${formatMetric(safeMax, inferDecimals(safeMax))} ${unit}`}
-              </div>
-            )}
-          </div>
-
-          {/* 中央水平精密标尺滚带 + 固定中心红/强调指针 */}
-          <div
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <svg
-              viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-              style={{
-                width: '100%',
-                height: 236,
-                overflow: 'visible',
-              }}
-            >
-              {/* 标尺槽底 */}
-              <rect
-                x={RULER_LEFT}
-                y={RULER_TOP}
-                width={RULER_RIGHT - RULER_LEFT}
-                height={RULER_H}
-                rx={20}
-                fill={tokens.surfaceAltBg}
-                stroke={tokens.surfaceBorder}
-                strokeWidth={2}
-              />
-              {/* 标尺顶缘基线 */}
-              <line
-                x1={RULER_LEFT + 20}
-                y1={RULER_TOP + 12}
-                x2={RULER_RIGHT - 20}
-                y2={RULER_TOP + 12}
-                stroke={tokens.chartGrid}
-                strokeWidth={2}
-              />
-
-              {/* 滚动刻度与数字 */}
-              {tapeTicks}
-
-              {/* 随带滚动的阈值虚线标记 */}
-              {showThresholdMarker && (
-                <g opacity={thresholdAlpha}>
-                  <line
-                    x1={thresholdX}
-                    y1={RULER_TOP + 4}
-                    x2={thresholdX}
-                    y2={RULER_TOP + RULER_H - 4}
-                    stroke={tokens.danger}
-                    strokeWidth={3}
-                    strokeDasharray="8 6"
-                  />
-                  <polygon
-                    points={`${thresholdX - 10},${RULER_TOP + RULER_H - 4} ${thresholdX + 10},${RULER_TOP + RULER_H - 4} ${thresholdX},${RULER_TOP + RULER_H - 18}`}
-                    fill={tokens.danger}
-                  />
-                </g>
-              )}
-
-              {/* 固定中心指针：上三角 + 贯通竖针 + 下三角 */}
-              <polygon
-                points={`${CENTER_X - 16},8 ${CENTER_X + 16},8 ${CENTER_X},34`}
-                fill={pointerColor}
-              />
-              <line
-                x1={CENTER_X}
-                y1={28}
-                x2={CENTER_X}
-                y2={RULER_TOP + RULER_H + 6}
-                stroke={pointerColor}
-                strokeWidth={4.5}
-                strokeLinecap="round"
-              />
-              <polygon
-                points={`${CENTER_X - 16},${RULER_TOP + RULER_H + 30} ${CENTER_X + 16},${RULER_TOP + RULER_H + 30} ${CENTER_X},${RULER_TOP + RULER_H + 4}`}
-                fill={pointerColor}
-              />
-            </svg>
-          </div>
-
-          {/* 下方大型数字读数窗 */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 24,
+              gap: 12,
             }}
           >
             <div
               style={{
                 display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'center',
-                gap: 14,
-                padding: '18px 46px',
-                borderRadius: 20,
-                background: readoutBoxBg,
-                border: `2px solid ${readoutBoxBorder}`,
-                boxShadow: tokens.shadowMd,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 20,
+                paddingBottom: 10,
+                borderBottom: `1px solid ${tokens.surfaceBorder}`,
+                flexWrap: 'wrap',
               }}
             >
+              <div style={{ fontSize: 32, fontWeight: 900, color: ink, minWidth: 0 }}>{label}</div>
+              <div
+                style={{
+                  padding: '5px 16px',
+                  borderRadius: 999,
+                  background: tokens.recessedWellBg,
+                  boxShadow: tokens.recessedWellShadow,
+                  fontFamily: tokens.monoFamily,
+                  fontSize: 26,
+                  fontWeight: 700,
+                  color: muted,
+                }}
+              >
+                {rangeStr}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <svg
+                viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+                style={{
+                  width: '100%',
+                  height: 216,
+                  overflow: 'visible',
+                }}
+              >
+                {/* 满量程内凹标尺槽底 */}
+                <rect
+                  x={RULER_LEFT}
+                  y={RULER_TOP}
+                  width={RULER_RIGHT - RULER_LEFT}
+                  height={RULER_H}
+                  rx={18}
+                  fill={tokens.recessedWellBg}
+                  stroke={tokens.surfaceBorder}
+                  strokeWidth={1.5}
+                />
+                <line
+                  x1={RULER_LEFT + 20}
+                  y1={RULER_TOP + 12}
+                  x2={RULER_RIGHT - 20}
+                  y2={RULER_TOP + 12}
+                  stroke={tokens.chartGrid}
+                  strokeWidth={1.6}
+                />
+
+                {tapeTicks}
+
+                {showThresholdMarker && (
+                  <g opacity={thresholdAlpha}>
+                    <line
+                      x1={thresholdX}
+                      y1={RULER_TOP + 4}
+                      x2={thresholdX}
+                      y2={RULER_TOP + RULER_H - 4}
+                      stroke={tokens.danger}
+                      strokeWidth={2.5}
+                      strokeDasharray="7 6"
+                    />
+                    <polygon
+                      points={`${thresholdX - 9},${RULER_TOP + RULER_H - 4} ${thresholdX + 9},${RULER_TOP + RULER_H - 4} ${thresholdX},${RULER_TOP + RULER_H - 17}`}
+                      fill={tokens.danger}
+                    />
+                  </g>
+                )}
+
+                {/* 固定激光中心准针 */}
+                <polygon
+                  points={`${CENTER_X - 14},6 ${CENTER_X + 14},6 ${CENTER_X},28`}
+                  fill={pointerColor}
+                />
+                <line
+                  x1={CENTER_X}
+                  y1={24}
+                  x2={CENTER_X}
+                  y2={RULER_TOP + RULER_H + 6}
+                  stroke={pointerColor}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`${CENTER_X - 14},${RULER_TOP + RULER_H + 26} ${CENTER_X + 14},${RULER_TOP + RULER_H + 26} ${CENTER_X},${RULER_TOP + RULER_H + 4}`}
+                  fill={pointerColor}
+                />
+              </svg>
+            </div>
+          </PaperChamber>
+
+          {/* 下舱：阳极黑钛高精度数字读数与告警金库 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tonePalette.main}
+            topBeamGlow={tonePalette.glow}
+            glowColor={tonePalette.soft}
+            style={{
+              flex: 0.72,
+              padding: '18px 34px',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 24,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap', minWidth: 0 }}>
               <span
                 style={{
-                  fontSize: 82,
+                  fontSize: tapeNumSize,
                   fontWeight: 900,
                   lineHeight: 1.0,
-                  color: readoutBoxText,
+                  background: tokens.heroNumGradient,
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                  color: tokens.darkPanelText,
                   fontFamily: tokens.monoFamily,
                   letterSpacing: '-0.03em',
                   fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                {formatMetric(currentVal, decimals)}
+                {currentFormatted}
               </span>
               <span
                 style={{
-                  fontSize: 38,
+                  fontSize: 36,
                   fontWeight: 800,
                   color: tonePalette.main,
                 }}
@@ -751,25 +825,60 @@ export const GaugeReadoutShot: React.FC<GaugeReadoutShotProps> = (props) => {
               </span>
             </div>
 
-            {hasThreshold && (
-              <div
-                style={{
-                  padding: '14px 24px',
-                  borderRadius: 16,
-                  background: tokens.dangerSoft,
-                  border: `1.5px solid color-mix(in srgb, ${tokens.danger} 40%, transparent)`,
-                  color: tokens.danger,
-                  fontFamily: tokens.monoFamily,
-                  fontSize: 28,
-                  fontWeight: 800,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {`阈值 ${formatMetric(threshold, inferDecimals(threshold))}${unit}`}
-              </div>
-            )}
-          </div>
-        </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', minWidth: 0 }}>
+              {statusText && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 20px',
+                    borderRadius: 999,
+                    background: tonePalette.soft,
+                    border: `1px solid ${colorMix(tonePalette.main, 52)}`,
+                    color: tonePalette.main,
+                    fontSize: 26,
+                    fontWeight: 800,
+                    opacity: readoutPopP,
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 999,
+                      background: tonePalette.main,
+                      boxShadow: `0 0 10px ${tonePalette.glow}`,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{statusText}</span>
+                </div>
+              )}
+              {hasThreshold && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 18px',
+                    borderRadius: 12,
+                    background: tokens.dangerSoft,
+                    border: `1px solid ${colorMix(tokens.danger, 45)}`,
+                    color: tokens.danger,
+                    fontFamily: tokens.monoFamily,
+                    fontSize: 26,
+                    fontWeight: 800,
+                  }}
+                >
+                  <VectorIcon name="alert" color={tokens.danger} size={22} />
+                  <span>{`阈值 ${formatMetric(threshold, inferDecimals(threshold))}${unit}`}</span>
+                </div>
+              )}
+            </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     );
   };

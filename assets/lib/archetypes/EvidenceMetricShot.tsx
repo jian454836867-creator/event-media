@@ -4,12 +4,21 @@ import { resolveAssetSrc } from '../helpers/resolveAssetSrc';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
+export interface EvidenceLedgerRow {
+  readonly label: string;
+  readonly value: string;
+  readonly highlight?: boolean;
+}
+
 export interface EvidenceMetricShotProps extends BaseArchetypeProps {
-  /** 可选左栏截图路径（相对 public/）；缺省显示财报/平台数据骨架 */
+  /** 可选左栏真实原件截图路径（相对 public/，如 "evidence/F02.png"）；传入即自动加载真实原件 */
   readonly imageSrc?: string;
-  /** 平台名称（如 "GitHub" / "证监会公告"） */
+  /** 可选左栏结构化凭证条目（2–4 行）；未传 imageSrc 时自动回退由当前指标 Props 生成真实数据凭证表 */
+  readonly docRows?: readonly EvidenceLedgerRow[];
+  /** 平台名称（如 "GitHub" / "证监会公告" / "公开财报"） */
   readonly platform: string;
   /** 目标大数字 */
   readonly value: number;
@@ -27,117 +36,328 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 受控叙事母版 29：数据证据双栏简报卡（EvidenceMetricShot）
- * 复刻 motionlib/xuge.js evidence：左截图框选 + 右平台徽标/大数字滚动/增量胶囊
+ * 受控叙事母版 29：Optical Bento 3.0 原件凭证视窗 × 巨数冲击金库舱（EvidenceMetricShot）
+ * - 传入 imageSrc 时：左栏自动加载真实原件截图
+ * - 未传 imageSrc 时：左栏自动调用 docRows 或当前镜头的真实业务指标生成核验凭证账本页（零空灰框骨架）
  */
 export const EvidenceMetricShot: React.FC<EvidenceMetricShotProps> = (props) => {
-  const { shotId, theme, imageSrc, platform, value, decimals = 1, unit = '', caption, deltaBadge, sourceFootnote } = props;
+  const {
+    shotId,
+    theme,
+    imageSrc,
+    docRows,
+    platform,
+    value,
+    decimals = 1,
+    unit = '',
+    caption,
+    deltaBadge,
+    sourceFootnote,
+  } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
 
   const p = interpolate(frame, [0, 14], [0, 1], CLAMP_OUT);
   const numP = interpolate(frame, [8, 36], [0, 1], CLAMP_OUT);
-  const shown = decimals > 0 ? (value * numP).toFixed(decimals) : Math.round(value * numP).toLocaleString('en-US');
+  const shown =
+    decimals > 0 ? (value * numP).toFixed(decimals) : Math.round(value * numP).toLocaleString('en-US');
+
+  const heroFontSize = shown.length > 9 ? 74 : shown.length > 7 ? 88 : 102;
+  const captionSize = caption.length > 28 ? 28 : 32;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textMuted;
+
+  const autoRows: readonly EvidenceLedgerRow[] =
+    docRows && docRows.length > 0
+      ? docRows.slice(0, 4)
+      : [
+          { label: '披露信源', value: platform },
+          { label: '核心实测值', value: `${shown}${unit ? ` ${unit}` : ''}`, highlight: true },
+          ...(deltaBadge ? [{ label: '变动幅度', value: deltaBadge }] : []),
+          { label: '核验指标', value: caption },
+        ];
 
   return (
     <ArchetypeStage {...props} component="EvidenceMetricShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="split-2col" columns="1.15fr 0.85fr" top={168} bottom={180} padX={76} gap={32}>
-        {/* 左栏：证据预览卡 */}
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            borderRadius: 22,
-            background: tokens.paperBg,
-            border: `2px solid ${tokens.surfaceBorder}`,
-            boxShadow: tokens.shadowLg,
-            overflow: 'hidden',
-            position: 'relative',
+            width: '90%',
+            maxWidth: 1420,
+            height: imageSrc ? 460 : 'auto',
+            maxHeight: '100%',
+            alignItems: 'stretch',
             opacity: p,
+            transform: `translateY(${((1 - p) * 14).toFixed(2)}px)`,
           }}
         >
-          {imageSrc ? (
-            <Img src={resolveAssetSrc(imageSrc)} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-          ) : (
-            <div aria-hidden="true" style={{ padding: 36, display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div style={{ height: 34, width: '52%', borderRadius: 8, background: tokens.skeletonLine }} />
-              <div style={{ height: 22, width: '88%', borderRadius: 6, background: tokens.skeletonSoft }} />
-              <div style={{ height: 150, width: '100%', borderRadius: 14, background: tokens.skeletonHighlight, border: `4px solid ${tokens.accent}` }} />
-              <div style={{ height: 22, width: '76%', borderRadius: 6, background: tokens.skeletonSoft }} />
-            </div>
-          )}
-        </div>
-
-        {/* 右栏：数据指标卡 */}
-        <div
-          style={{
-            borderRadius: 22,
-            background: tokens.preferLightSurface ? tokens.paperBg : tokens.surfaceAltBg,
-            border: `2px solid ${tokens.accent}`,
-            boxShadow: tokens.shadowLg,
-            padding: '38px 40px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            opacity: p,
-            overflow: 'hidden',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <span
-              style={{
-                padding: '6px 18px',
-                borderRadius: 999,
-                background: tokens.accent,
-                color: tokens.accentInk,
-                fontSize: 28,
-                fontWeight: 900,
-              }}
-            >
-              {platform}
-            </span>
-            {deltaBadge && (
-              <span style={{ fontSize: 28, fontWeight: 900, color: tokens.positive }}>
-                {deltaBadge}
-              </span>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-              <span
-                style={{
-                  fontSize: 108,
-                  fontWeight: 900,
-                  lineHeight: 1.05,
-                  color: tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary,
-                  fontFamily: tokens.latinFamily,
-                }}
-              >
-                {shown}
-              </span>
-              {unit && (
-                <span style={{ fontSize: 44, fontWeight: 900, color: tokens.info }}>
-                  {unit}
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: 32, fontWeight: 800, color: tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary }}>
-              {caption}
-            </div>
-          </div>
-
-          <div
+          {/* 左舱：PaperChamber 原件截图或自动数据凭证账本 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
-              paddingTop: 16,
-              borderTop: `1.5px solid ${tokens.surfaceBorder}`,
-              fontSize: 26,
-              fontWeight: 700,
-              color: tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textMuted,
-              fontFamily: tokens.monoFamily,
+              flex: '1.08 1 0%',
+              display: 'flex',
+              flexDirection: 'column',
             }}
           >
-            {sourceFootnote}
-          </div>
-        </div>
+            <div
+              style={{
+                padding: '12px 22px',
+                background: tokens.recessedWellBg,
+                borderBottom: `1px solid ${tokens.surfaceBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexShrink: 0,
+              }}
+            >
+              <BentoPill
+                tokens={tokens}
+                icon="doc"
+                text={platform}
+                bg={tokens.surfaceBg}
+                fg={paperInk}
+                borderColor={tokens.surfaceBorder}
+                style={{ whiteSpace: 'normal', flexShrink: 1 }}
+              />
+              <div aria-hidden="true" style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 999, background: tokens.accent }} />
+              </div>
+            </div>
+
+            <div
+              style={{
+                position: 'relative',
+                flex: 1,
+                minHeight: 0,
+                margin: 14,
+                borderRadius: 16,
+                background: tokens.recessedWellBg,
+                boxShadow: tokens.recessedWellShadow,
+                border: `1px solid ${tokens.surfaceBorder}`,
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              {imageSrc ? (
+                <Img
+                  src={resolveAssetSrc(imageSrc)}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              ) : (
+                <div
+                  style={{
+                    minHeight: 0,
+                    padding: '16px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    gap: 10,
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  {autoRows.map((row, idx) => (
+                    <div
+                      key={`ev-row-${idx}`}
+                      style={{
+                        padding: '12px 18px',
+                        borderRadius: 13,
+                        background: row.highlight ? tokens.skeletonHighlight : tokens.surfaceBg,
+                        border: `${row.highlight ? '2px' : '1px'} solid ${
+                          row.highlight ? tokens.accent : tokens.surfaceBorder
+                        }`,
+                        boxShadow: row.highlight ? `0 0 20px ${tokens.accentSoft}` : undefined,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 16,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 26,
+                          fontWeight: 700,
+                          lineHeight: 1.25,
+                          color: row.highlight ? tokens.paperInk : paperMuted,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {row.label}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: row.highlight ? 30 : 26,
+                          fontWeight: row.highlight ? 900 : 800,
+                          lineHeight: 1.25,
+                          color: row.highlight ? tokens.paperInk : paperInk,
+                          fontFamily: row.highlight ? tokens.monoFamily : tokens.fontFamily,
+                          fontVariantNumeric: 'tabular-nums',
+                          textAlign: 'right',
+                          minWidth: 0,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {row.value}
+                      </span>
+                    </div>
+                  ))}
+
+                  {/* 底部核验进度标尺（纯装饰条，零假数字） */}
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      height: 10,
+                      borderRadius: 999,
+                      background: tokens.surfaceBorder,
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${(25 + 75 * numP).toFixed(1)}%`,
+                        height: '100%',
+                        borderRadius: 999,
+                        background: tokens.accent,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </PaperChamber>
+
+          {/* 右舱：TitaniumVault 巨数冲击金库舱 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            borderColor={tokens.accent}
+            watermark={unit || 'DATA'}
+            style={{
+              flex: '0.92 1 0%',
+              padding: '26px 32px',
+              justifyContent: 'center',
+              gap: 22,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <BentoPill
+                tokens={tokens}
+                text={platform}
+                bg={tokens.accent}
+                fg={tokens.accentInk}
+                icon="bank"
+                style={{ whiteSpace: 'normal', flexShrink: 1 }}
+              />
+              {deltaBadge && (
+                <BentoPill
+                  tokens={tokens}
+                  text={deltaBadge}
+                  bg={tokens.positiveSoft}
+                  fg={tokens.positive}
+                  borderColor={tokens.positive}
+                  icon="up"
+                  mono
+                  style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                />
+              )}
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+                minWidth: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: heroFontSize,
+                    fontWeight: 900,
+                    lineHeight: 1.04,
+                    fontFamily: tokens.latinFamily,
+                    fontVariantNumeric: 'tabular-nums',
+                    backgroundImage: tokens.heroNumGradient,
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    color: tokens.darkPanelText,
+                  }}
+                >
+                  {shown}
+                </span>
+                {unit && (
+                  <span
+                    style={{
+                      fontSize: 40,
+                      fontWeight: 900,
+                      lineHeight: 1.1,
+                      color: tokens.accent,
+                    }}
+                  >
+                    {unit}
+                  </span>
+                )}
+              </div>
+
+              <div
+                style={{
+                  fontSize: captionSize,
+                  fontWeight: 800,
+                  lineHeight: 1.34,
+                  color: tokens.textSecondary,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {caption}
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '14px 18px',
+                borderRadius: 14,
+                background: tokens.vaultWellBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                minWidth: 0,
+              }}
+            >
+              <VectorIcon name="shield" color={tokens.accent} size={22} />
+              <span
+                style={{
+                  fontSize: 26,
+                  fontWeight: 700,
+                  lineHeight: 1.32,
+                  color: tokens.darkPanelMuted,
+                  fontFamily: tokens.monoFamily,
+                  minWidth: 0,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {sourceFootnote}
+              </span>
+            </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

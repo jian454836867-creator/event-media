@@ -1,7 +1,7 @@
 import React from 'react';
-import { AbsoluteFill, OffthreadVideo, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, OffthreadVideo, Sequence, interpolate, useCurrentFrame, useRemotionEnvironment, useVideoConfig } from 'remotion';
 import { mediaPremountFrames } from './helpers/mediaPremount';
-import { resolveAssetSrc } from './helpers/resolveAssetSrc';
+import { isWorkbenchLivePlaying, isWorkbenchReducedPreview, resolveAssetSrc } from './helpers/resolveAssetSrc';
 import { computeLoopSchedule } from './helpers/subshotMetrics';
 
 export interface LoopingBgVideoProps {
@@ -49,6 +49,7 @@ const BgLoopPass: React.FC<{
       src={src}
       muted
       startFrom={startFrom}
+      pauseWhenBuffering={false}
       style={{
         position: 'absolute',
         inset: 0,
@@ -80,6 +81,7 @@ export const LoopingBgVideo: React.FC<LoopingBgVideoProps> = ({
   children,
 }) => {
   const { durationInFrames: compDuration, fps } = useVideoConfig();
+  const { isRendering } = useRemotionEnvironment();
   const premountFor = mediaPremountFrames(fps);
   const resolvedSrc = resolveAssetSrc(src);
   if (!resolvedSrc) return null;
@@ -92,15 +94,23 @@ export const LoopingBgVideo: React.FC<LoopingBgVideoProps> = ({
     targetDurationInFrames: targetFrames,
   });
 
+  // 工作台实时播放或流畅/极速预览档跳过全屏视频 CSS filter 与边缘补偿缩放（消除逐帧软件滤镜与拖拽进度条纹理重分配卡顿），
+  // 工作台「原画」静态停帧检查与 Remotion 正式导出（isRendering=true）100% 保留原滤镜。
+  const skipPreviewVideoFilter =
+    isWorkbenchLivePlaying(isRendering) || isWorkbenchReducedPreview(isRendering);
+
   const filters: string[] = [];
-  if (blurPx > 0) filters.push(`blur(${blurPx}px)`);
-  if (saturate !== 1) filters.push(`saturate(${saturate})`);
+  if (!skipPreviewVideoFilter) {
+    if (blurPx > 0) filters.push(`blur(${blurPx}px)`);
+    if (saturate !== 1) filters.push(`saturate(${saturate})`);
+  }
   const filterStyle = filters.length > 0 ? filters.join(' ') : undefined;
+  const applyBlurScale = !skipPreviewVideoFilter && blurPx > 0;
   const safeDarken = Math.max(0, Math.min(0.92, darkenOpacity));
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#0A0C10', overflow: 'hidden' }}>
-      <AbsoluteFill style={blurPx > 0 ? { transform: 'scale(1.04)' } : undefined}>
+      <AbsoluteFill style={applyBlurScale ? { transform: 'scale(1.04)' } : undefined}>
         {schedule.canLoop ? (
           schedule.passes.map((pass) => (
             <Sequence key={pass.index} from={pass.from} durationInFrames={pass.durationInFrames} premountFor={premountFor}>
@@ -119,6 +129,7 @@ export const LoopingBgVideo: React.FC<LoopingBgVideoProps> = ({
             src={resolvedSrc}
             muted
             startFrom={startFrom}
+            pauseWhenBuffering={false}
             style={{
               width: '100%',
               height: '100%',

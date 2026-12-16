@@ -42,7 +42,7 @@ const duckCurves = new WeakMap<Pick<NarrationPlan, "voiceover"> & { fps?: number
 /**
  * Pure BGM ducking multiplier (0..1) at `frame` for native Remotion renders.
  * Matches workbench/src/preview/ducking.ts sidechain envelope
- * (floor = 0.45, threshold = 0.02, ratio = 3.5, attack = 60ms, release = 900ms).
+ * (floor = 0.45, threshold = 0.02, ratio = 3.5, attack = 60ms, release = 650ms).
  */
 export function computeNarrationDuckGain(
   plan: Pick<NarrationPlan, "voiceover"> & { fps?: number },
@@ -74,7 +74,7 @@ export function computeNarrationDuckGain(
       }
     }
     const attack = 1 - Math.exp(-1 / (fps * 0.06));
-    const release = 1 - Math.exp(-1 / (fps * 0.9));
+    const release = 1 - Math.exp(-1 / (fps * 0.65));
     let gain = 1;
     for (let f = 0; f < peaks.length; f++) {
       const level = peaks[f];

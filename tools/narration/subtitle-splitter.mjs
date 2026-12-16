@@ -11,7 +11,7 @@
  *    covering [startFrame, startFrame + durationFrames] without gaps or tail truncation.
  */
 
-const TTS_TAG_RE = /<break\b[^>]*\/?>|\[(?:pause|breath|sil|break)(?:=[^\]]*)?\]|\|+/giu;
+const TTS_TAG_RE = /<break\b[^>]*\/?>|\[(?:pause|breath|beat|sil|break)(?:=[^\]]*)?\]|\|+/giu;
 const INTRA_QUANTIFIER_COMMA_RE =
   /(?<!第)([0-9一二三四五六七八九十百千万亿两零]+(?:\.[0-9]+)?)，([年岁天秒分时元美元倍%‰页行米千米公里厘米毫米克千克吨次个位人项条篇座家度帧赫兹字节万亿])/gu;
 
@@ -381,7 +381,15 @@ function expandChunksWithNumberAlignments(chunks, numberAlignments, displayText 
  * each chunk's normalized text (and next-chunk anchors) against the spoken word stream.
  * Returns an array of internal boundary frames (length = chunks.length - 1), or null per boundary on miss.
  */
-function matchChunkBoundariesToSpokenWords(chunks, spokenWords, numberAlignments = null, displayText = '', leadFrames = 1, lexiconHits = []) {
+function matchChunkBoundariesToSpokenWords(
+  chunks,
+  spokenWords,
+  numberAlignments = null,
+  displayText = '',
+  leadFrames = 1,
+  lexiconHits = [],
+  spokenRewrites = [],
+) {
   if (!spokenWords.length || chunks.length <= 1) return null;
 
   const flat = [];
@@ -395,10 +403,33 @@ function matchChunkBoundariesToSpokenWords(chunks, spokenWords, numberAlignments
   if (flat.length < chunks.length) return null;
 
   const flatStr = flat.map((x) => x.ch).join('');
-  const matchChunks = expandChunksWithNumberAlignments(chunks, numberAlignments, displayText);
+  // 优先消费 spoken_rewrites（已覆盖的字符片段跳过后续 number_alignments / lexicon_hits 二次展开）
+  const rewriteList = Array.isArray(spokenRewrites)
+    ? spokenRewrites
+      .filter((r) => r && r.display_token && r.spoken_token && r.display_token !== r.spoken_token)
+      .sort((a, b) => String(b.display_token).length - String(a.display_token).length)
+    : [];
+  const rewriteCoveredDisplayTokens = new Set();
+  const preExpandedChunks = chunks.map((chunk) => {
+    let text = String(chunk || '');
+    for (const rw of rewriteList) {
+      if (text.includes(rw.display_token)) {
+        text = text.replaceAll(rw.display_token, rw.spoken_token);
+        rewriteCoveredDisplayTokens.add(rw.display_token);
+      }
+    }
+    return text;
+  });
+
+  const filteredNumberAlignments = Array.isArray(numberAlignments)
+    ? numberAlignments.filter((rec) => !rec?.source_token || !rewriteCoveredDisplayTokens.has(rec.source_token))
+    : numberAlignments;
+  const matchChunks = expandChunksWithNumberAlignments(preExpandedChunks, filteredNumberAlignments, displayText);
   const normChunks = matchChunks.map((text) => {
     for (const { src, spoken } of lexiconHits) {
-      if (src && spoken) text = text.replaceAll(src, spoken);
+      if (src && spoken && !rewriteCoveredDisplayTokens.has(src)) {
+        text = text.replaceAll(src, spoken);
+      }
     }
     return normalizeForAlign(text);
   });
@@ -454,7 +485,11 @@ function matchChunkBoundariesToSpokenWords(chunks, spokenWords, numberAlignments
       const prevEnd = flat[nextStartPos - 1].end_frame;
       const nextStart = nextStartPos < flat.length ? flat[nextStartPos].start_frame : prevEnd;
       // Switch right as the next phrase begins (short lead, never cutting off the previous word)
-      matchedBoundaries[i] = Math.max(prevEnd, nextStart - leadFrames);
+      matchedBoundaries[i] = {
+        boundary: Math.max(prevEnd, nextStart - leadFrames),
+        prevEnd,
+        nextStart,
+      };
       cursor = nextStartPos;
     } else {
       cursor = Math.min(flat.length, cursor + Math.max(1, curNorm.length));
@@ -504,54 +539,74 @@ export function buildSubtitleCuesForShot({
   }
 
   const spokenWords = normalizeAlignmentWords(alignment, sStart, sDur, fps);
+  const leadFrames = Math.max(1, Math.round((2 * fps) / 60));
   const directBoundaries = matchChunkBoundariesToSpokenWords(
     chunks,
     spokenWords,
     alignment?.number_alignments ?? [],
     textSource,
-    Math.max(1, Math.round(2 * fps / 60)),
-    alignment?.lexicon_hits ?? []
+    leadFrames,
+    alignment?.lexicon_hits ?? [],
+    alignment?.spoken_rewrites ?? [],
   );
   const weights = chunks.map(estimateSpokenWeight);
   const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
 
   // Minimum frames per cue so no cue flashes unreadably fast
   const minCueFrames = Math.max(1, Math.min(Math.max(1, Math.round(fps * 0.2)), Math.floor(sDur / chunks.length)));
+  // 静音收隐门槛：相邻分句词间空白 >= 650ms 时，前条字幕尾音后延 200ms 准时收隐
+  const silenceHideGapFrames = Math.max(1, Math.round(0.65 * fps));
+  const tailHoldFrames = Math.max(1, Math.round(0.2 * fps));
 
-  const boundaries = [sStart];
+  const starts = [sStart];
+  const ends = new Array(chunks.length);
   let cumulativeWeight = 0;
 
   for (let i = 0; i < chunks.length - 1; i++) {
     cumulativeWeight += weights[i];
     const ratio = cumulativeWeight / totalWeight;
 
+    const directInfo = directBoundaries ? directBoundaries[i] : null;
     let candidateFrame;
-    if (directBoundaries && Number.isFinite(directBoundaries[i])) {
-      candidateFrame = directBoundaries[i];
+    if (directInfo && Number.isFinite(directInfo.boundary)) {
+      candidateFrame = directInfo.boundary;
     } else if (spokenWords.length >= chunks.length) {
       const wordIdx = Math.min(
         spokenWords.length - 1,
-        Math.max(0, Math.round(ratio * spokenWords.length) - 1)
+        Math.max(0, Math.round(ratio * spokenWords.length) - 1),
       );
       candidateFrame = spokenWords[wordIdx].end_frame;
     } else {
       candidateFrame = Math.round(sStart + sDur * ratio);
     }
 
-    const prevBoundary = boundaries[boundaries.length - 1];
+    const prevStart = starts[starts.length - 1];
     const remainingChunks = chunks.length - 1 - i;
-    const minAllowed = prevBoundary + minCueFrames;
+    const minAllowed = prevStart + minCueFrames;
     const maxAllowed = sEnd - remainingChunks * minCueFrames;
 
-    const clamped = Math.max(minAllowed, Math.min(maxAllowed, candidateFrame));
-    boundaries.push(clamped);
+    const clampedNextStart = Math.max(minAllowed, Math.min(maxAllowed, candidateFrame));
+
+    // 若词间存在 >= 650ms 的真实静音缝（如 [beat=1500ms] 重锤停顿），前条字幕提前收隐
+    if (
+      directInfo &&
+      Number.isFinite(directInfo.prevEnd) &&
+      Number.isFinite(directInfo.nextStart) &&
+      directInfo.nextStart - directInfo.prevEnd >= silenceHideGapFrames
+    ) {
+      const earlyEnd = Math.min(clampedNextStart - 1, Math.max(minAllowed, directInfo.prevEnd + tailHoldFrames));
+      ends[i] = earlyEnd;
+    } else {
+      ends[i] = clampedNextStart;
+    }
+    starts.push(clampedNextStart);
   }
-  boundaries.push(sEnd);
+  ends[chunks.length - 1] = sEnd;
 
   return chunks.map((text, idx) => {
     const cue = {
-      start_frame: boundaries[idx],
-      end_frame: boundaries[idx + 1],
+      start_frame: starts[idx],
+      end_frame: ends[idx],
       text,
     };
     if (resolvedShotId) cue.shot_id = resolvedShotId;

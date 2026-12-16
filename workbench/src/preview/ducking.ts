@@ -4,8 +4,8 @@ const curves = new WeakMap<ProjectData, Map<number, (frame: number) => number>>(
 const unity = () => 1;
 
 /**
- * v2 sidechain compressor settings (threshold .02, ratio 3.5, attack 60 ms,
- * release 900 ms), evaluated on PCM frame peaks. Share this curve between
+ * v3 sidechain compressor settings (threshold .02, ratio 3.5, attack 60 ms,
+ * release 650 ms), evaluated on PCM frame peaks. Share this curve between
  * the Remotion Player and MP4 render. The curve reduces only the BGM.
  */
 export function buildDuckingGain(project: ProjectData, floor = 0.45): (frame: number) => number {
@@ -42,7 +42,7 @@ export function buildDuckingGain(project: ProjectData, floor = 0.45): (frame: nu
   }
 
   const attack = 1 - Math.exp(-1 / (fps * 0.06));
-  const release = 1 - Math.exp(-1 / (fps * 0.9));
+  const release = 1 - Math.exp(-1 / (fps * 0.65));
   let gain = 1;
   for (let frame = 0; frame < peaks.length; frame++) {
     const level = peaks[frame];

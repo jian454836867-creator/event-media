@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface FlowNodeSpec {
@@ -27,103 +28,219 @@ const CLAMP_OUT = {
   easing: Easing.out(Easing.cubic),
 } as const;
 
+const colorMix = (color: string, pct: number): string =>
+  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
 /**
- * 受控叙事母版 16：三节点流程图 + 流动虚线弧（FlowNodesShot）
- * 融合 motionlib flow + stickies：编辑部浅色窗口节点 + 虚线箭头连接 + 底部结论药丸
+ * 受控叙事母版 16：三节点流程图 + 流动激光桥（FlowNodesShot · Optical Bento 3.0）
+ * 前置步骤为 PaperChamber 光学纸舱 → 终局胜负节点立为 TitaniumVault 黑钛焦点暗舱 + 底部光学结论条
  */
 export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
   const { shotId, theme, nodes, linkLabels, takeawayPill } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
 
+  const cardP = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
   const isLightCard = tokens.preferLightSurface;
+  const ink = isLightCard ? tokens.paperInk : tokens.textPrimary;
   const dashOffset = -(frame * 1.4);
+
+  const lastNodeReveal = Math.max(...nodes.map((n) => n.revealFrame));
+  const takeawayP = interpolate(
+    frame,
+    [lastNodeReveal + 10, lastNodeReveal + 22],
+    [0, 1],
+    CLAMP_OUT,
+  );
 
   return (
     <ArchetypeStage {...props} component="FlowNodesShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={64}>
+        <BentoChassis
+          tokens={tokens}
+          padding={14}
+          gap={14}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '92%',
+            maxWidth: 1460,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 34,
+            opacity: cardP,
+            transform: `translateY(${((1 - cardP) * 16).toFixed(2)}px)`,
           }}
         >
-          {/* 三节点 + 虚线连接行 */}
+          {/* 三节点 + 激光过桥行 */}
           <div
             style={{
+              minHeight: takeawayPill ? 320 : 340,
               width: '100%',
               display: 'grid',
-              gridTemplateColumns: '1fr 150px 1fr 150px 1fr',
-              alignItems: 'center',
+              gridTemplateColumns: 'minmax(0, 1fr) 164px minmax(0, 1fr) 164px minmax(0, 1fr)',
+              alignItems: 'stretch',
               gap: 12,
             }}
           >
             {nodes.map((node, idx) => {
-              const p = interpolate(frame, [node.revealFrame, node.revealFrame + 14], [0, 1], CLAMP_OUT);
+              const p = interpolate(
+                frame,
+                [node.revealFrame, node.revealFrame + 14],
+                [0, 1],
+                CLAMP_OUT,
+              );
               const linkP =
                 idx < 2
-                  ? interpolate(frame, [node.revealFrame + 10, node.revealFrame + 22], [0, 1], CLAMP_OUT)
+                  ? interpolate(
+                      frame,
+                      [node.revealFrame + 10, node.revealFrame + 22],
+                      [0, 1],
+                      CLAMP_OUT,
+                    )
                   : 0;
+              const isFinal = idx === 2;
+              const titleFont = node.title.length > 12 ? 34 : node.title.length > 8 ? 38 : 44;
+              const subFont = node.subtitle.length > 18 ? 30 : 33;
+
               return (
                 <React.Fragment key={`fn-${idx}`}>
-                  <div
-                    style={{
-                      borderRadius: 22,
-                      background: isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
-                      border:
-                        idx === 2
-                          ? `3px solid ${tokens.accent}`
-                          : `1.5px solid ${tokens.surfaceBorder}`,
-                      boxShadow: tokens.shadowLg,
-                      padding: '32px 28px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 16,
-                      opacity: p,
-                      transform: `translateY(${((1 - p) * 20).toFixed(2)}px)`,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
+                  {isFinal ? (
+                    <TitaniumVault
+                      tokens={tokens}
+                      topBeamColor={tokens.accent}
+                      topBeamGlow={tokens.accentGlow}
+                      glowColor={tokens.accentSoft}
+                      borderColor={colorMix(tokens.accent, 52)}
+                      watermark="03"
                       style={{
-                        alignSelf: 'flex-start',
-                        padding: '6px 18px',
-                        borderRadius: 999,
-                        background: idx === 2 ? tokens.accent : tokens.accentSoft,
-                        color: idx === 2 ? tokens.accentInk : isLightCard ? tokens.paperInk : tokens.accent,
-                        fontSize: 26,
-                        fontWeight: 900,
-                        fontFamily: tokens.monoFamily,
+                        padding: '30px 26px',
+                        justifyContent: 'center',
+                        gap: 20,
+                        opacity: p,
+                        transform: `translateY(${((1 - p) * 18).toFixed(2)}px)`,
                       }}
                     >
-                      {node.badge}
-                    </div>
-                    <div
+                      <div
+                        style={{
+                          alignSelf: 'flex-start',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 9,
+                          padding: '8px 18px',
+                          borderRadius: 999,
+                          background: tokens.accent,
+                          color: tokens.accentInk,
+                          boxShadow: `0 0 18px ${tokens.accentGlow}`,
+                          fontSize: 28,
+                          fontWeight: 900,
+                          fontFamily: tokens.monoFamily,
+                          maxWidth: '100%',
+                        }}
+                      >
+                        <VectorIcon name="target" color={tokens.accentInk} size={22} />
+                        <span style={{ minWidth: 0 }}>{node.badge}</span>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: titleFont,
+                          fontWeight: 900,
+                          color: tokens.darkPanelText,
+                          lineHeight: 1.24,
+                          minWidth: 0,
+                        }}
+                      >
+                        {node.title}
+                      </div>
+
+                      <div
+                        style={{
+                          padding: '16px 18px',
+                          borderRadius: 15,
+                          background: tokens.vaultWellBg,
+                          border: `1px solid ${tokens.vaultWellBorder}`,
+                          fontSize: subFont,
+                          fontWeight: 700,
+                          color: colorMix(tokens.darkPanelText, 90),
+                          lineHeight: 1.38,
+                          textWrap: 'balance',
+                          minWidth: 0,
+                        }}
+                      >
+                        {node.subtitle}
+                      </div>
+                    </TitaniumVault>
+                  ) : (
+                    <PaperChamber
+                      tokens={tokens}
+                      dots={idx === 0}
                       style={{
-                        fontSize: 38,
-                        fontWeight: 900,
-                        color: isLightCard ? tokens.paperInk : tokens.textPrimary,
-                        lineHeight: 1.25,
+                        padding: '30px 26px',
+                        justifyContent: 'center',
+                        gap: 20,
+                        opacity: p,
+                        transform: `translateY(${((1 - p) * 18).toFixed(2)}px)`,
                       }}
                     >
-                      {node.title}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 28,
-                        fontWeight: 600,
-                        color: isLightCard ? tokens.paperInkMuted : tokens.textSecondary,
-                        lineHeight: 1.4,
-                      }}
-                    >
-                      {node.subtitle}
-                    </div>
-                  </div>
+                      <div
+                        style={{
+                          alignSelf: 'flex-start',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 9,
+                          padding: '8px 18px',
+                          borderRadius: 999,
+                          background: tokens.accentSoft,
+                          border: `1px solid ${colorMix(tokens.accent, 45)}`,
+                          color: isLightCard ? tokens.paperInk : tokens.accent,
+                          fontSize: 28,
+                          fontWeight: 900,
+                          fontFamily: tokens.monoFamily,
+                          maxWidth: '100%',
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 9,
+                            height: 9,
+                            borderRadius: 999,
+                            background: tokens.accent,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span style={{ minWidth: 0 }}>{node.badge}</span>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: titleFont,
+                          fontWeight: 900,
+                          color: ink,
+                          lineHeight: 1.24,
+                          minWidth: 0,
+                        }}
+                      >
+                        {node.title}
+                      </div>
+
+                      <div
+                        style={{
+                          padding: '16px 18px',
+                          borderRadius: 15,
+                          background: tokens.recessedWellBg,
+                          boxShadow: tokens.recessedWellShadow,
+                          fontSize: subFont,
+                          fontWeight: 700,
+                          color: colorMix(ink, 86),
+                          lineHeight: 1.38,
+                          textWrap: 'balance',
+                          minWidth: 0,
+                        }}
+                      >
+                        {node.subtitle}
+                      </div>
+                    </PaperChamber>
+                  )}
 
                   {idx < 2 && (
                     <div
@@ -131,36 +248,50 @@ export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
-                        gap: 10,
+                        justifyContent: 'center',
+                        gap: 12,
                         opacity: linkP,
+                        minWidth: 0,
                       }}
                     >
                       <div
                         style={{
-                          padding: '6px 16px',
-                          borderRadius: 999,
-                          background: tokens.darkPanelAltBg,
-                          border: `1.5px solid ${tokens.accent}`,
+                          padding: '8px 16px',
+                          borderRadius: 15,
+                          background: tokens.darkPanelBg,
+                          border: `1px solid ${colorMix(tokens.accent, 52)}`,
+                          boxShadow: `0 0 14px ${tokens.accentSoft}`,
                           color: tokens.accent,
-                          fontSize: 26,
-                          fontWeight: 800,
-                          whiteSpace: 'nowrap',
+                          fontSize: 29,
+                          fontWeight: 900,
+                          lineHeight: 1.2,
+                          textAlign: 'center',
+                          maxWidth: '100%',
+                          overflowWrap: 'anywhere',
                         }}
                       >
                         {linkLabels[idx]}
                       </div>
-                      <svg aria-hidden="true" viewBox="0 0 140 36" width="140" height="36">
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 144 34"
+                        width="144"
+                        height="34"
+                        style={{ overflow: 'visible' }}
+                      >
+                        <circle cx="9" cy="17" r="9" fill={tokens.accentSoft} />
+                        <circle cx="9" cy="17" r="4.5" fill={tokens.accent} />
                         <line
-                          x1="8"
-                          y1="18"
+                          x1="15"
+                          y1="17"
                           x2="118"
-                          y2="18"
+                          y2="17"
                           stroke={tokens.accent}
-                          strokeWidth="4"
-                          strokeDasharray="10 8"
+                          strokeWidth="3.6"
+                          strokeDasharray="9 7"
                           strokeDashoffset={dashOffset.toFixed(1)}
                         />
-                        <polygon points="116,8 136,18 116,28" fill={tokens.accent} />
+                        <polygon points="116,8 136,17 116,26" fill={tokens.accent} />
                       </svg>
                     </div>
                   )}
@@ -170,21 +301,37 @@ export const FlowNodesShot: React.FC<FlowNodesShotProps> = (props) => {
           </div>
 
           {takeawayPill && (
-            <div
+            <TitaniumVault
+              tokens={tokens}
+              borderColor={colorMix(tokens.accent, 48)}
+              borderRadius={18}
               style={{
-                padding: '14px 36px',
-                borderRadius: 999,
-                background: tokens.accent,
-                color: tokens.accentInk,
-                fontSize: 32,
-                fontWeight: 900,
-                boxShadow: tokens.shadowMd,
+                flexShrink: 0,
+                padding: '15px 30px',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 14,
+                opacity: takeawayP,
+                transform: `translateY(${((1 - takeawayP) * 10).toFixed(2)}px)`,
               }}
             >
-              {takeawayPill}
-            </div>
+              <VectorIcon name="bolt" color={tokens.accent} size={27} />
+              <span
+                style={{
+                  fontSize: takeawayPill.length > 24 ? 32 : 35,
+                  fontWeight: 900,
+                  color: tokens.darkPanelText,
+                  lineHeight: 1.25,
+                  textAlign: 'center',
+                  minWidth: 0,
+                }}
+              >
+                {takeawayPill}
+              </span>
+            </TitaniumVault>
           )}
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

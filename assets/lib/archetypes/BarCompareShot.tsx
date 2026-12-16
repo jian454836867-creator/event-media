@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme, type ArchetypeThemeTokens } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export type BarCompareTone = 'accent' | 'danger' | 'positive' | 'info';
@@ -52,23 +53,27 @@ const CLAMP_SNAPPY = {
   easing: Easing.out(Easing.exp),
 } as const;
 
+const colorMix = (color: string, pct: number): string =>
+  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
 interface ResolvedTone {
   readonly main: string;
   readonly soft: string;
   readonly ink: string;
+  readonly glow: string;
 }
 
 function resolveTone(tokens: ArchetypeThemeTokens, tone: BarCompareTone): ResolvedTone {
   switch (tone) {
     case 'danger':
-      return { main: tokens.danger, soft: tokens.dangerSoft, ink: tokens.maskWhite };
+      return { main: tokens.danger, soft: tokens.dangerSoft, ink: tokens.maskWhite, glow: tokens.dangerGlow };
     case 'positive':
-      return { main: tokens.positive, soft: tokens.positiveSoft, ink: tokens.maskWhite };
+      return { main: tokens.positive, soft: tokens.positiveSoft, ink: tokens.maskWhite, glow: tokens.positiveGlow };
     case 'info':
-      return { main: tokens.info, soft: tokens.infoSoft, ink: tokens.maskWhite };
+      return { main: tokens.info, soft: tokens.infoSoft, ink: tokens.maskWhite, glow: tokens.infoGlow };
     case 'accent':
     default:
-      return { main: tokens.accent, soft: tokens.accentSoft, ink: tokens.accentInk };
+      return { main: tokens.accent, soft: tokens.accentSoft, ink: tokens.accentInk, glow: tokens.accentGlow };
   }
 }
 
@@ -106,8 +111,8 @@ function formatAnimatedValue(target: number, progress: number, unit: string): st
 }
 
 /**
- * 受控叙事母版：多柱数值阶梯对比（BarCompareShot）
- * 编辑部白卡 + 错峰生长竖柱 + 高亮柱光晕与数值药丸 + 可选水平基准虚线
+ * 受控叙事母版：多柱数值阶梯对比（BarCompareShot · Optical Bento 3.0）
+ * 顶部黑钛单位与遥测暗舱 × 下方光学白纸柱群画布（每根柱配满量程内凹轨道，焦点柱采用黑钛暗槽与发光渐变柱体）
  */
 export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
   const { shotId, theme, bars, unit, baseline, note, startFrame = 8 } = props;
@@ -117,7 +122,6 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
   const cardP = interpolate(frame, [0, 14], [0, 1], CLAMP_OUT);
 
   const isLightCard = tokens.preferLightSurface;
-  const cardBg = isLightCard ? tokens.paperBg : tokens.surfaceBg;
   const ink = isLightCard ? tokens.paperInk : tokens.textPrimary;
   const muted = isLightCard ? tokens.paperInkMuted : tokens.textMuted;
 
@@ -140,36 +144,38 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
 
   const barCount = Math.max(1, safeBars.length);
   const labelFontSize = barCount >= 6 ? 26 : 28;
-  const barMaxWidth = barCount >= 6 ? 128 : barCount === 5 ? 148 : 176;
+  const barMaxWidth = barCount >= 6 ? 116 : barCount === 5 ? 136 : 162;
+
+  const heroBar = safeBars.find((b) => b.highlight) ?? safeBars[0];
+  const heroTone = resolveTone(tokens, heroBar?.tone ?? 'accent');
 
   return (
     <ArchetypeStage {...props} component="BarCompareShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
+          padding={10}
+          gap={12}
           style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: 24,
-            background: cardBg,
-            border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: tokens.shadowLg,
-            padding: '26px 40px 24px',
-            display: 'flex',
             flexDirection: 'column',
-            gap: 14,
-            boxSizing: 'border-box',
             opacity: cardP,
-            transform: `translateY(${((1 - cardP) * 18).toFixed(2)}px)`,
+            transform: `translateY(${((1 - cardP) * 16).toFixed(2)}px)`,
           }}
         >
-          {/* 卡片顶栏：单位与备注 */}
-          <div
+          {/* 顶部黑钛单位与口径暗舱 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={heroTone.main}
+            topBeamGlow={heroTone.glow}
+            glowColor={heroTone.soft}
             style={{
-              display: 'flex',
+              flexShrink: 0,
+              padding: '14px 26px',
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 24,
-              flexShrink: 0,
+              gap: 20,
+              flexWrap: 'wrap',
             }}
           >
             <div
@@ -177,39 +183,42 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 10,
-                padding: '6px 16px',
+                padding: '6px 18px',
                 borderRadius: 999,
-                background: tokens.surfaceAltBg,
-                border: `1.5px solid ${tokens.surfaceBorder}`,
+                background: tokens.vaultWellBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
                 fontSize: 26,
                 fontWeight: 800,
-                color: ink,
+                color: heroTone.main,
                 fontFamily: tokens.monoFamily,
               }}
             >
+              <VectorIcon name="layers" color={heroTone.main} size={21} />
               <span>{`UNIT · ${unit || '-'}`}</span>
             </div>
+
             {note && (
               <div
                 style={{
                   fontSize: 26,
                   fontWeight: 600,
-                  color: muted,
-                  textAlign: 'right',
+                  color: tokens.darkPanelMuted,
+                  lineHeight: 1.25,
+                  minWidth: 0,
                 }}
               >
                 {note}
               </div>
             )}
-          </div>
+          </TitaniumVault>
 
-          {/* 柱状图主体区 */}
-          <div
+          {/* 下方光学点阵白纸柱群画布 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
               flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
+              padding: '18px 28px 16px',
               gap: 12,
             }}
           >
@@ -225,46 +234,43 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
               {/* 左侧 Y 轴刻度 */}
               <div
                 style={{
-                  width: 96,
+                  width: 92,
                   flexShrink: 0,
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   alignItems: 'flex-end',
-                  paddingTop: 54,
+                  paddingTop: 52,
                   paddingBottom: 2,
                   boxSizing: 'border-box',
                 }}
               >
-                {tickRatios.map((r) => {
-                  const tickVal = scaleMax * r;
-                  return (
-                    <div
-                      key={`ytick-${r}`}
-                      data-hf-role="axis-tick"
-                      style={{
-                        fontSize: 22,
-                        fontWeight: 700,
-                        lineHeight: 1,
-                        color: muted,
-                        fontFamily: tokens.monoFamily,
-                        fontVariantNumeric: 'tabular-nums',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {formatTickValue(tickVal)}
-                    </div>
-                  );
-                })}
+                {tickRatios.map((r) => (
+                  <div
+                    key={`ytick-${r}`}
+                    data-hf-role="axis-tick"
+                    style={{
+                      fontSize: 22,
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      color: muted,
+                      fontFamily: tokens.monoFamily,
+                      fontVariantNumeric: 'tabular-nums',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {formatTickValue(scaleMax * r)}
+                  </div>
+                ))}
               </div>
 
-              {/* 绘图区域：网格线 + 柱群 + 基准虚线 */}
+              {/* 绘图区域：水平网格 + 满量程内凹柱槽 + 基准虚线 */}
               <div
                 style={{
                   flex: 1,
                   minWidth: 0,
                   position: 'relative',
-                  paddingTop: 62,
+                  paddingTop: 52,
                   boxSizing: 'border-box',
                   display: 'flex',
                   alignItems: 'stretch',
@@ -272,11 +278,12 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
               >
                 {/* 背景水平网格与底轴 */}
                 <div
+                  aria-hidden="true"
                   style={{
                     position: 'absolute',
                     left: 0,
                     right: 0,
-                    top: 62,
+                    top: 52,
                     bottom: 0,
                     pointerEvents: 'none',
                   }}
@@ -292,7 +299,7 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                           left: 0,
                           right: 0,
                           top: `${topPct}%`,
-                          height: isBase ? 2 : 1.5,
+                          height: isBase ? 2 : 1.2,
                           background: isBase ? tokens.chartAxis : tokens.chartGrid,
                         }}
                       />
@@ -309,10 +316,10 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                     height: '100%',
                     display: 'grid',
                     gridTemplateColumns: `repeat(${barCount}, minmax(0, 1fr))`,
-                    gap: barCount >= 6 ? 18 : 26,
-                    alignItems: 'end',
-                    paddingLeft: 12,
-                    paddingRight: 12,
+                    gap: barCount >= 6 ? 16 : 24,
+                    alignItems: 'stretch',
+                    paddingLeft: 10,
+                    paddingRight: 10,
                     boxSizing: 'border-box',
                   }}
                 >
@@ -321,30 +328,20 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                     const growP = interpolate(frame, [bStart, bStart + 20], [0, 1], CLAMP_SNAPPY);
                     const pillP = interpolate(frame, [bStart + 6, bStart + 18], [0, 1], CLAMP_OUT);
 
-                    const ratio = Math.max(0.03, Math.min(1, Math.max(0, bar.value) / scaleMax));
+                    const ratio = Math.max(0.04, Math.min(1, Math.max(0, bar.value) / scaleMax));
                     const heightPct = ratio * growP * 100;
 
                     const isHighlighted = Boolean(bar.highlight);
                     const effectiveTone: BarCompareTone =
                       bar.tone ?? (isHighlighted ? 'accent' : 'info');
                     const toneColors = resolveTone(tokens, effectiveTone);
-
                     const hasExplicitTone = Boolean(bar.tone);
+
                     const barBg = isHighlighted
-                      ? `linear-gradient(180deg, ${toneColors.main} 0%, color-mix(in srgb, ${toneColors.main} 72%, ${cardBg}) 100%)`
+                      ? `linear-gradient(180deg, ${toneColors.main} 0%, color-mix(in srgb, ${toneColors.main} 70%, ${tokens.darkPanelBg}) 100%)`
                       : hasExplicitTone
-                        ? `linear-gradient(180deg, color-mix(in srgb, ${toneColors.main} 76%, ${cardBg}) 0%, color-mix(in srgb, ${toneColors.main} 34%, ${cardBg}) 100%)`
-                        : `linear-gradient(180deg, color-mix(in srgb, ${ink} 28%, ${cardBg}) 0%, color-mix(in srgb, ${ink} 12%, ${cardBg}) 100%)`;
-
-                    const barBorder = isHighlighted
-                      ? `2.5px solid ${toneColors.main}`
-                      : hasExplicitTone
-                        ? `1.5px solid color-mix(in srgb, ${toneColors.main} 50%, transparent)`
-                        : `1.5px solid color-mix(in srgb, ${ink} 22%, transparent)`;
-
-                    const barShadow = isHighlighted
-                      ? `0 0 28px color-mix(in srgb, ${toneColors.main} 36%, transparent), inset 0 2px 0 color-mix(in srgb, ${tokens.maskWhite} 45%, transparent)`
-                      : `inset 0 1.5px 0 color-mix(in srgb, ${tokens.maskWhite} 30%, transparent)`;
+                        ? `linear-gradient(180deg, color-mix(in srgb, ${toneColors.main} 82%, ${tokens.surfaceBg}) 0%, color-mix(in srgb, ${toneColors.main} 42%, ${tokens.surfaceBg}) 100%)`
+                        : `linear-gradient(180deg, color-mix(in srgb, ${ink} 32%, ${tokens.surfaceBg}) 0%, color-mix(in srgb, ${ink} 14%, ${tokens.surfaceBg}) 100%)`;
 
                     const displayValue =
                       bar.valueLabel ?? formatAnimatedValue(bar.value, growP, unit);
@@ -353,135 +350,173 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                       <div
                         key={`bar-col-${idx}`}
                         style={{
+                          position: 'relative',
                           height: '100%',
                           display: 'flex',
                           flexDirection: 'column',
                           justifyContent: 'flex-end',
                           alignItems: 'center',
+                          minWidth: 0,
                         }}
                       >
-                        {/* 柱顶数值药丸 */}
+                        {/* 柱顶数值胶囊（悬浮于满量程轨道上方） */}
                         <div
                           style={{
-                            marginBottom: 10,
-                            padding: isHighlighted ? '6px 18px' : '4px 12px',
+                            position: 'absolute',
+                            top: -46,
+                            padding: isHighlighted ? '5px 16px' : '4px 10px',
                             borderRadius: 999,
-                            background: isHighlighted ? toneColors.main : 'transparent',
-                            color: isHighlighted ? toneColors.ink : ink,
-                            boxShadow: isHighlighted ? tokens.shadowSm : 'none',
-                            fontSize: isHighlighted ? 28 : 26,
+                            background: isHighlighted ? tokens.darkPanelBg : 'transparent',
+                            border: isHighlighted
+                              ? `1px solid ${colorMix(toneColors.main, 55)}`
+                              : '1px solid transparent',
+                            color: isHighlighted ? toneColors.main : ink,
+                            boxShadow: isHighlighted ? `0 0 18px ${toneColors.glow}` : 'none',
+                            fontSize: displayValue.length > 10 ? 26 : isHighlighted ? 28 : 26,
                             fontWeight: 900,
                             lineHeight: 1.15,
                             fontFamily: tokens.monoFamily,
                             fontVariantNumeric: 'tabular-nums',
                             whiteSpace: 'nowrap',
+                            maxWidth: '100%',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
                             opacity: pillP,
-                            transform: `translateY(${((1 - pillP) * 10).toFixed(2)}px)`,
+                            transform: `translateY(${((1 - pillP) * 8).toFixed(2)}px)`,
                           }}
                         >
                           {displayValue}
                         </div>
 
-                        {/* 柱体（底部锚定，height 生长保持圆角不压扁） */}
+                        {/* 满量程内凹底轨（焦点柱采用黑钛暗槽撞色） */}
                         <div
                           style={{
-                            position: 'relative',
                             width: '100%',
                             maxWidth: barMaxWidth,
-                            height: `${heightPct.toFixed(2)}%`,
-                            minHeight: growP > 0.01 ? 10 : 0,
-                            borderRadius: '14px 14px 4px 4px',
-                            background: barBg,
-                            border: barBorder,
-                            borderBottom: 'none',
-                            boxShadow: barShadow,
+                            height: '100%',
+                            borderRadius: '16px 16px 6px 6px',
+                            background: isHighlighted ? tokens.darkPanelBg : tokens.recessedWellBg,
+                            border: isHighlighted
+                              ? `1.5px solid ${colorMix(toneColors.main, 46)}`
+                              : `1px solid ${tokens.surfaceBorder}`,
+                            boxShadow: isHighlighted ? tokens.vaultShadow : tokens.recessedWellShadow,
+                            padding: 4,
                             boxSizing: 'border-box',
-                            opacity: Math.min(1, growP * 2.2),
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'flex-end',
+                            overflow: 'hidden',
                           }}
                         >
-                          {/* 左侧受光高光条 */}
+                          {/* 生长柱体 */}
                           <div
-                            aria-hidden="true"
                             style={{
-                              position: 'absolute',
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: '32%',
-                              borderRadius: '12px 0 0 2px',
-                              background: `linear-gradient(90deg, color-mix(in srgb, ${tokens.maskWhite} 24%, transparent), transparent)`,
-                              pointerEvents: 'none',
+                              position: 'relative',
+                              width: '100%',
+                              height: `${heightPct.toFixed(2)}%`,
+                              minHeight: growP > 0.01 ? 10 : 0,
+                              borderRadius: '12px 12px 4px 4px',
+                              background: barBg,
+                              boxShadow: isHighlighted ? `0 0 24px ${toneColors.glow}` : 'none',
+                              opacity: Math.min(1, growP * 2.2),
                             }}
-                          />
+                          >
+                            {/* 柱顶 2px 光学镜面高光刃 */}
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 6,
+                                right: 6,
+                                height: 2,
+                                borderRadius: 2,
+                                background: colorMix(tokens.maskWhite, isHighlighted ? 70 : 40),
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* 可选水平基准虚线 + 胶囊标签 */}
+                {/* 可选水平基准虚线 + 黑钛胶囊标签 */}
                 {baseline && baselineP > 0.01 && (
                   <div
                     style={{
                       position: 'absolute',
                       left: 0,
                       right: 0,
-                      bottom: `${baselinePct.toFixed(2)}%`,
-                      height: 56,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'flex-end',
+                      top: 52,
+                      bottom: 0,
                       zIndex: 4,
                       pointerEvents: 'none',
-                      opacity: baselineP,
-                      transform:
-                        baselineP < 0.999
-                          ? `translateY(${((1 - baselineP) * 6).toFixed(2)}px)`
-                          : undefined,
                     }}
                   >
-                    <svg
-                      width="100%"
-                      height="6"
-                      viewBox="0 0 1200 6"
-                      preserveAspectRatio="none"
-                      style={{ display: 'block', overflow: 'visible' }}
-                    >
-                      <line
-                        x1="0"
-                        y1="3"
-                        x2="1200"
-                        y2="3"
-                        stroke={tokens.danger}
-                        strokeWidth="3"
-                        strokeDasharray="14 10"
-                      />
-                    </svg>
                     <div
                       style={{
                         position: 'absolute',
-                        right: 8,
-                        bottom: 12,
-                        padding: '5px 18px',
-                        borderRadius: 999,
-                        background: cardBg,
-                        border: `2px solid ${tokens.danger}`,
-                        color: tokens.danger,
-                        boxShadow: tokens.shadowSm,
-                        fontSize: 26,
-                        fontWeight: 800,
-                        lineHeight: 1.2,
-                        whiteSpace: 'nowrap',
+                        left: 0,
+                        right: 0,
+                        bottom: `${baselinePct.toFixed(2)}%`,
+                        height: 54,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'flex-end',
+                        opacity: baselineP,
+                        transform:
+                          baselineP < 0.999
+                            ? `translateY(${((1 - baselineP) * 6).toFixed(2)}px)`
+                            : undefined,
                       }}
                     >
-                      {baseline.label}
+                      <svg
+                        width="100%"
+                        height="6"
+                        viewBox="0 0 1200 6"
+                        preserveAspectRatio="none"
+                        style={{ display: 'block', overflow: 'visible' }}
+                      >
+                        <line
+                          x1="0"
+                          y1="3"
+                          x2="1200"
+                          y2="3"
+                          stroke={tokens.danger}
+                          strokeWidth="2.4"
+                          strokeDasharray="12 9"
+                        />
+                      </svg>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          right: 8,
+                          bottom: 10,
+                          padding: '5px 18px',
+                          borderRadius: 999,
+                          background: tokens.darkPanelBg,
+                          border: `1.5px solid ${tokens.danger}`,
+                          color: tokens.danger,
+                          boxShadow: `0 0 16px ${tokens.dangerGlow}`,
+                          fontSize: 26,
+                          fontWeight: 800,
+                          lineHeight: 1.2,
+                          maxWidth: '75%',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {baseline.label}
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* 底部柱标签行（与柱群列对齐，字高 >= 26px） */}
+            {/* 底部柱标签行（字高 >= 26px） */}
             <div
               style={{
                 display: 'flex',
@@ -490,16 +525,16 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                 flexShrink: 0,
               }}
             >
-              <div style={{ width: 96, flexShrink: 0 }} />
+              <div style={{ width: 92, flexShrink: 0 }} />
               <div
                 style={{
                   flex: 1,
                   minWidth: 0,
                   display: 'grid',
                   gridTemplateColumns: `repeat(${barCount}, minmax(0, 1fr))`,
-                  gap: barCount >= 6 ? 18 : 26,
-                  paddingLeft: 12,
-                  paddingRight: 12,
+                  gap: barCount >= 6 ? 16 : 24,
+                  paddingLeft: 10,
+                  paddingRight: 10,
                   boxSizing: 'border-box',
                 }}
               >
@@ -513,10 +548,12 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                       style={{
                         fontSize: labelFontSize,
                         fontWeight: isHighlighted ? 900 : 700,
-                        lineHeight: 1.25,
+                        lineHeight: 1.22,
                         color: isHighlighted ? ink : muted,
                         textAlign: 'center',
                         opacity: lp,
+                        minWidth: 0,
+                        overflowWrap: 'break-word',
                       }}
                     >
                       {bar.label}
@@ -525,8 +562,8 @@ export const BarCompareShot: React.FC<BarCompareShotProps> = (props) => {
                 })}
               </div>
             </div>
-          </div>
-        </div>
+          </PaperChamber>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

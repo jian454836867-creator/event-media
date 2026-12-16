@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface SpatialTourStopSpec {
@@ -57,11 +58,9 @@ function getStopAnchorPct(index: number, count: number): PointPct {
 }
 
 /**
- * 受控叙事母版：空间巡航证据网格（SpatialTourShot）
- * 融合空间节点网格 + 光标逐站巡航聚焦 + 点击涟漪 + 全景总览定格：
- * - 支持 4 站 2×2 网格或 3 站三列网格
- * - SVG 光标沿站点依次平滑滑移，激活当前站点的强调边框与涟漪环
- * - 巡航结束后在 0.7 * duration 之前平滑定格为全亮点亮的全景总览态
+ * 受控叙事母版：空间巡航证据网格（SpatialTourShot · Optical Bento 3.0）
+ * 2×2 / 1×3 Bento 空间巡览矩阵：当前巡览激活节点或终局核心焦点节点采用 TitaniumVault 高反差突出，
+ * 其余节点采用 PaperChamber，配精密光学十字准星与波纹脉冲。
  */
 export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
   const {
@@ -73,13 +72,11 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
   } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
-  const isLightCard = tokens.preferLightSurface;
 
   const visibleStops = stops.slice(0, 4);
   const count = visibleStops.length;
   const isFourGrid = count >= 4;
 
-  // 时序计算：确保在 0.68 * duration 前完全落定全景总览态，避开抽帧坍塌或未定格
   const safeDuration = Math.max(60, duration);
   const tourStart = 8;
   const maxTourEnd = Math.max(tourStart + Math.max(1, count) * 8, Math.floor(safeDuration * 0.56));
@@ -97,7 +94,6 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
   );
   const inOverview = frame >= tourEnd;
 
-  // 计算当前巡航站点索引与站内局部进度
   let activeIndex = 0;
   let localProgress = 0;
   if (count > 0 && !inOverview && frame >= tourStart) {
@@ -110,7 +106,6 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
     localProgress = 1;
   }
 
-  // 计算光标在网格中的百分比位置（平顺滑移 + 停驻点击）
   const anchors = visibleStops.map((_, idx) => getStopAnchorPct(idx, count));
   let cursorX = anchors[0]?.x ?? 50;
   let cursorY = anchors[0]?.y ?? 50;
@@ -131,7 +126,6 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
     }
   }
 
-  // 点击涟漪进度（在光标抵达站点后的 0.42..0.92 区间绽放并淡出）
   const rippleT =
     !inOverview && frame >= tourStart
       ? interpolate(localProgress, [0.42, 0.92], [0, 1], CLAMP_OUT)
@@ -140,15 +134,14 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
     !inOverview && frame >= tourStart && localProgress >= 0.42
       ? interpolate(localProgress, [0.42, 0.56, 0.92], [0, 0.9, 0], CLAMP_OUT)
       : 0;
-  const cursorOpacity =
+  const reticleOpacity =
     count === 0
       ? 0
-      : interpolate(frame, [tourStart - 4, tourStart + 2], [0, 1], CLAMP_OUT) * (1 - overviewP);
+      : interpolate(frame, [tourStart - 4, tourStart + 2], [0, 1], CLAMP_OUT) *
+        (1 - overviewP * 0.78);
 
-  const cardBg = isLightCard ? tokens.paperBg : tokens.surfaceBg;
-  const cardBgDim = isLightCard ? tokens.surfaceAltBg : tokens.darkPanelBg;
-  const cardInk = isLightCard ? tokens.paperInk : tokens.textPrimary;
-  const cardInkMuted = isLightCard ? tokens.paperInkMuted : tokens.textSecondary;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
   const activeStop = visibleStops[activeIndex];
   const topStatusText = inOverview
@@ -157,86 +150,80 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
       ? `${activeStop.code} · ${activeStop.title}`
       : overviewLabel;
 
+  const focalIdx = inOverview ? Math.max(0, count - 1) : activeIndex;
+
   return (
     <ArchetypeStage {...props} component="SpatialTourShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={84}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
+          padding={12}
+          gap={10}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
             flexDirection: 'column',
-            gap: 14,
-            minHeight: 0,
-            minWidth: 0,
             opacity: entryP,
           }}
         >
-          {/* 顶部巡航状态 / 全景总览徽章栏 */}
+          {/* 顶部光学遥测巡航状态栏 */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 20,
+              gap: 16,
+              padding: '8px 16px',
+              borderRadius: 18,
+              background: tokens.darkPanelBg,
+              border: `1px solid ${tokens.darkPanelBorder}`,
               flexShrink: 0,
+              minWidth: 0,
             }}
           >
             <div
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 14,
-                padding: '10px 24px',
+                gap: 10,
+                padding: '6px 18px',
                 borderRadius: 999,
-                background: inOverview
-                  ? tokens.accent
-                  : isLightCard
-                    ? tokens.surfaceBg
-                    : tokens.surfaceAltBg,
-                border: `2px solid ${inOverview ? tokens.accent : tokens.surfaceBorder}`,
-                boxShadow: tokens.shadowSm,
+                background: inOverview ? tokens.accent : tokens.vaultWellBg,
+                border: `1px solid ${inOverview ? tokens.accent : tokens.vaultWellBorder}`,
+                minWidth: 0,
+                flexShrink: 1,
               }}
             >
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: '50%',
-                  background: inOverview ? tokens.accentInk : tokens.accent,
-                  flexShrink: 0,
-                }}
+              <VectorIcon
+                name="target"
+                color={inOverview ? tokens.accentInk : tokens.accent}
+                size={22}
               />
               <span
                 style={{
                   fontSize: 26,
                   fontWeight: 900,
-                  lineHeight: 1.2,
+                  lineHeight: 1.18,
                   fontFamily: tokens.monoFamily,
-                  color: inOverview ? tokens.accentInk : cardInk,
-                  letterSpacing: '0.03em',
+                  color: inOverview ? tokens.accentInk : tokens.darkPanelText,
+                  minWidth: 0,
+                  overflowWrap: 'anywhere',
                 }}
               >
                 {topStatusText}
               </span>
             </div>
 
-            {/* 站点进度指示胶囊 */}
+            {/* 站点锁定序列胶囊 */}
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 10,
-                padding: '10px 20px',
-                borderRadius: 999,
-                background: isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
-                border: `1.5px solid ${tokens.surfaceBorder}`,
+                gap: 8,
+                flexShrink: 0,
               }}
             >
               {visibleStops.map((stop, idx) => {
+                const isFocal = idx === focalIdx;
                 const isLit = inOverview || idx <= activeIndex;
-                const isCurrent = !inOverview && idx === activeIndex && frame >= tourStart;
                 return (
                   <span
                     key={`pip-${stop.code}-${idx}`}
@@ -244,14 +231,19 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      padding: '2px 12px',
+                      padding: '4px 12px',
                       borderRadius: 999,
-                      background: isCurrent || inOverview ? tokens.accent : isLit ? tokens.accentSoft : 'transparent',
-                      color: isCurrent || inOverview ? tokens.accentInk : cardInkMuted,
+                      background: isFocal
+                        ? tokens.accent
+                        : isLit
+                          ? tokens.vaultWellBg
+                          : 'transparent',
+                      border: `1px solid ${isFocal ? tokens.accent : tokens.vaultWellBorder}`,
+                      color: isFocal ? tokens.accentInk : isLit ? tokens.darkPanelText : tokens.darkPanelMuted,
                       fontSize: 26,
                       fontWeight: 800,
                       fontFamily: tokens.monoFamily,
-                      lineHeight: 1.2,
+                      lineHeight: 1.15,
                     }}
                   >
                     {stop.code}
@@ -261,7 +253,7 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
             </div>
           </div>
 
-          {/* 空间证据网格舞台 + 聚光与 SVG 光标叠加层 */}
+          {/* 2×2 / 1×3 Bento 空间巡览矩阵 */}
           <div
             style={{
               position: 'relative',
@@ -273,141 +265,215 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
                 ? 'repeat(2, minmax(0, 1fr))'
                 : `repeat(${Math.max(1, count)}, minmax(0, 1fr))`,
               gridTemplateRows: isFourGrid ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)',
-              gap: 16,
+              gap: 12,
             }}
           >
-            {/* 空间聚光底晕（跟随光标，定格后柔和展开为全景均匀底光） */}
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                inset: 0,
-                borderRadius: 28,
-                pointerEvents: 'none',
-                background: inOverview
-                  ? `radial-gradient(ellipse 80% 70% at 50% 50%, ${tokens.accentSoft} 0%, transparent 74%)`
-                  : `radial-gradient(circle 340px at ${cursorX.toFixed(1)}% ${cursorY.toFixed(1)}%, ${tokens.accentSoft} 0%, transparent 72%)`,
-                opacity: inOverview ? 0.55 + 0.35 * overviewP : 0.85,
-              }}
-            />
-
             {visibleStops.map((stop, idx) => {
+              const isVaultNode = idx === focalIdx;
               const isCurrent = !inOverview && frame >= tourStart && idx === activeIndex;
               const isVisited = !inOverview && frame >= tourStart && idx < activeIndex;
-              const isHighlighted = isCurrent || inOverview;
 
-              // 严控缩放上限 <= 1.03（远低于 1.15 几何红线）
               const cardScale = isCurrent
-                ? 1 + 0.025 * interpolate(localProgress, [0.35, 0.58], [0, 1], CLAMP_OUT)
-                : inOverview
-                  ? 1
-                  : 0.99;
+                ? 1 + 0.02 * interpolate(localProgress, [0.35, 0.58], [0, 1], CLAMP_OUT)
+                : 1;
 
-              const cardOpacity = isHighlighted
-                ? 1
-                : isVisited
-                  ? 0.86
-                  : frame < tourStart
-                    ? 0.88
-                    : 0.68;
+              const cardOpacity =
+                inOverview || isVaultNode
+                  ? 1
+                  : isVisited
+                    ? 0.92
+                    : frame < tourStart
+                      ? 0.9
+                      : 0.76;
+
+              const cardPadding = isFourGrid ? '14px 22px' : '22px 26px';
+              const cardGap = isFourGrid ? 8 : 14;
+
+              if (isVaultNode) {
+                return (
+                  <TitaniumVault
+                    key={`stop-${stop.code}-${idx}`}
+                    tokens={tokens}
+                    topBeamColor={tokens.accent}
+                    topBeamGlow={tokens.accentGlow}
+                    glowColor={tokens.accentSoft}
+                    borderColor={`color-mix(in srgb, ${tokens.accent} 65%, ${tokens.vaultBorder})`}
+                    watermark={stop.code}
+                    borderRadius={20}
+                    style={{
+                      padding: cardPadding,
+                      justifyContent: 'space-between',
+                      gap: cardGap,
+                      opacity: cardOpacity,
+                      transform: `scale(${cardScale.toFixed(4)})`,
+                      transformOrigin: 'center center',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        paddingBottom: 8,
+                        borderBottom: `1px solid ${tokens.vaultWellBorder}`,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '4px 14px',
+                          borderRadius: 999,
+                          background: tokens.accent,
+                          color: tokens.accentInk,
+                          fontSize: 26,
+                          fontWeight: 900,
+                          fontFamily: tokens.monoFamily,
+                          lineHeight: 1.15,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {stop.code}
+                      </span>
+                      <div
+                        style={{
+                          fontSize: isFourGrid ? 34 : 42,
+                          fontWeight: 900,
+                          fontFamily: tokens.monoFamily,
+                          fontVariantNumeric: 'tabular-nums',
+                          lineHeight: 1.12,
+                          color: tokens.accent,
+                          textAlign: 'right',
+                          minWidth: 0,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {stop.metric}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: isFourGrid ? 29 : 34,
+                        fontWeight: 900,
+                        lineHeight: 1.22,
+                        color: tokens.darkPanelText,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {stop.title}
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: 26,
+                        fontWeight: 600,
+                        lineHeight: 1.32,
+                        color: tokens.textSecondary,
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {stop.detail}
+                    </div>
+                  </TitaniumVault>
+                );
+              }
 
               return (
-                <div
+                <PaperChamber
                   key={`stop-${stop.code}-${idx}`}
+                  tokens={tokens}
+                  dots
+                  borderColor={inOverview ? `color-mix(in srgb, ${tokens.accent} 38%, ${tokens.surfaceBorder})` : undefined}
+                  borderRadius={20}
                   style={{
-                    position: 'relative',
-                    borderRadius: 22,
-                    background: isHighlighted ? cardBg : cardBgDim,
-                    border: `2.5px solid ${isHighlighted ? tokens.accent : tokens.surfaceBorder}`,
-                    boxShadow: isHighlighted ? tokens.shadowMd : tokens.shadowSm,
-                    padding: isFourGrid ? '16px 26px' : '28px 30px',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    flexDirection: 'column',
+                    padding: cardPadding,
                     justifyContent: 'space-between',
-                    gap: isFourGrid ? 8 : 18,
-                    minHeight: 0,
-                    minWidth: 0,
+                    gap: cardGap,
                     opacity: cardOpacity,
                     transform: `scale(${cardScale.toFixed(4)})`,
                     transformOrigin: 'center center',
                   }}
                 >
-                  {/* 顶部编号与关键指标行 */}
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: 16,
-                      paddingBottom: 10,
-                      borderBottom: `2px solid ${isHighlighted ? tokens.accentSoft : tokens.surfaceBorder}`,
+                      gap: 12,
+                      paddingBottom: 8,
+                      borderBottom: `1px solid ${tokens.surfaceBorder}`,
+                      minWidth: 0,
                     }}
                   >
-                    <div
+                    <span
                       style={{
-                        padding: '6px 16px',
-                        borderRadius: 10,
-                        background: isHighlighted ? tokens.accent : tokens.surfaceAltBg,
-                        color: isHighlighted ? tokens.accentInk : cardInkMuted,
+                        padding: '4px 14px',
+                        borderRadius: 999,
+                        background: tokens.recessedWellBg,
+                        color: paperInk,
                         fontSize: 26,
                         fontWeight: 900,
                         fontFamily: tokens.monoFamily,
-                        lineHeight: 1.2,
+                        lineHeight: 1.15,
                         flexShrink: 0,
                       }}
                     >
                       {stop.code}
-                    </div>
-
+                    </span>
                     <div
                       style={{
-                        fontSize: isFourGrid ? 38 : 44,
+                        fontSize: isFourGrid ? 34 : 42,
                         fontWeight: 900,
                         fontFamily: tokens.monoFamily,
                         fontVariantNumeric: 'tabular-nums',
-                        lineHeight: 1.15,
-                        color: isHighlighted
-                          ? isLightCard
-                            ? tokens.paperInk
-                            : tokens.accent
-                          : cardInkMuted,
+                        lineHeight: 1.12,
+                        color: paperInk,
                         textAlign: 'right',
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
                       }}
                     >
                       {stop.metric}
                     </div>
                   </div>
 
-                  {/* 站点主标题 */}
                   <div
                     style={{
-                      fontSize: isFourGrid ? 30 : 34,
+                      fontSize: isFourGrid ? 29 : 34,
                       fontWeight: 900,
-                      lineHeight: 1.26,
-                      color: cardInk,
+                      lineHeight: 1.22,
+                      color: paperInk,
+                      minWidth: 0,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {stop.title}
                   </div>
 
-                  {/* 站点细节说明 */}
                   <div
                     style={{
                       fontSize: 26,
                       fontWeight: 500,
-                      lineHeight: 1.42,
-                      color: cardInkMuted,
+                      lineHeight: 1.32,
+                      color: paperMuted,
+                      minWidth: 0,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {stop.detail}
                   </div>
-                </div>
+                </PaperChamber>
               );
             })}
 
-            {/* SVG 光标与点击涟漪叠加层（overflow: visible 防贴边裁切） */}
-            {cursorOpacity > 0.01 && (
+            {/* 精密光学十字准星与波纹脉冲层 */}
+            {reticleOpacity > 0.01 && (
               <svg
                 aria-hidden="true"
                 viewBox="0 0 1000 600"
@@ -420,49 +486,49 @@ export const SpatialTourShot: React.FC<SpatialTourShotProps> = (props) => {
                   pointerEvents: 'none',
                   overflow: 'visible',
                   zIndex: 20,
-                  opacity: cursorOpacity,
+                  opacity: reticleOpacity,
                 }}
               >
-                {/* 点击扩散涟漪环 */}
-                {rippleOpacity > 0.01 && (
-                  <g
-                    transform={`translate(${(cursorX * 10).toFixed(1)}, ${(cursorY * 6).toFixed(1)})`}
-                  >
-                    <circle
-                      cx={0}
-                      cy={0}
-                      r={(16 + rippleT * 44).toFixed(1)}
-                      fill="none"
-                      stroke={tokens.accent}
-                      strokeWidth={3.5}
-                      opacity={rippleOpacity}
-                    />
-                    <circle
-                      cx={0}
-                      cy={0}
-                      r={(8 + rippleT * 24).toFixed(1)}
-                      fill={tokens.accentSoft}
-                      opacity={rippleOpacity * 0.7}
-                    />
-                  </g>
-                )}
-
-                {/* 锐利编辑部矢量光标 */}
-                <g
-                  transform={`translate(${(cursorX * 10).toFixed(1)}, ${(cursorY * 6).toFixed(1)})`}
-                >
-                  <path
-                    d="M 0 0 L 0 38 L 10 29 L 18 44 L 24 41 L 16 26 L 29 26 Z"
-                    fill={tokens.accent}
-                    stroke={tokens.darkPanelBg}
-                    strokeWidth={2.5}
-                    strokeLinejoin="round"
+                <g transform={`translate(${(cursorX * 10).toFixed(1)}, ${(cursorY * 6).toFixed(1)})`}>
+                  {rippleOpacity > 0.01 && (
+                    <>
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={(20 + rippleT * 46).toFixed(1)}
+                        fill="none"
+                        stroke={tokens.accent}
+                        strokeWidth={3}
+                        opacity={rippleOpacity}
+                      />
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={(10 + rippleT * 26).toFixed(1)}
+                        fill={tokens.accentSoft}
+                        opacity={rippleOpacity * 0.65}
+                      />
+                    </>
+                  )}
+                  {/* 精密光学十字准星环 */}
+                  <circle
+                    cx={0}
+                    cy={0}
+                    r={22}
+                    fill="none"
+                    stroke={tokens.accent}
+                    strokeWidth={2.4}
                   />
+                  <circle cx={0} cy={0} r={4.5} fill={tokens.accent} />
+                  <line x1={-34} y1={0} x2={-12} y2={0} stroke={tokens.accent} strokeWidth={2.4} strokeLinecap="round" />
+                  <line x1={12} y1={0} x2={34} y2={0} stroke={tokens.accent} strokeWidth={2.4} strokeLinecap="round" />
+                  <line x1={0} y1={-34} x2={0} y2={-12} stroke={tokens.accent} strokeWidth={2.4} strokeLinecap="round" />
+                  <line x1={0} y1={12} x2={0} y2={34} stroke={tokens.accent} strokeWidth={2.4} strokeLinecap="round" />
                 </g>
               </svg>
             )}
           </div>
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

@@ -57,10 +57,12 @@ export const CATALOG: readonly CatalogEntry[] = [
     norms: [
       'label 控制在 6 字内，sublabel 控制在 10 字内',
       '上下分支 revealFrame 错峰 10–18f 对应口播转折',
+      'yAxisLabel 必须采用正向增益/稳态指标名（如健康稳态/收益/渗透率），使绿线上扬对应更佳状态',
     ],
     taboos: [
       '严禁用于 3 条及以上多曲线对比（多维对比改用 MatrixGridShot）',
       '严禁把 sublabel 写成长句超出分支框',
+      '严禁将 yAxisLabel 设为负向指标（如风险/亏损/死亡率）导致绿升红降语义倒挂',
     ],
     alternatives: ['MatrixGridShot', 'DropCurveShot'],
     rules: [
@@ -221,12 +223,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     taboos: [
       '严禁将常规平稳波动硬套爆表重标',
       '严禁 shockFrame 晚于 duration - 54 导致新刻度读屏不足',
+      '严禁为凑足 series >= 2 点而捏造未经证据锁定的占位数值（不足 2 个基线真值时改用 BarCompareShot）',
     ],
     alternatives: ['DropCurveShot', 'BarCompareShot'],
     rules: [
       { kind: 'count', path: 'series', min: 2, max: 6 },
       { kind: 'maxChars', path: 'series[].label', max: 10 },
       { kind: 'maxChars', path: 'breakLabel', max: 16 },
+      { kind: 'readBudget', path: 'shockFrame', minHoldFrames: 54 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'SCALE BREAK',
@@ -279,7 +283,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '用「每 100 个人/样本里有 X 个」将抽象百分比转化为直观视觉面积占比的体感数据段。',
     howTo: '必填 highlightCount（1..100）、highlightLabel、restLabel、bigNumber、caption；可选 totalDots（默认 100）、regroupFrame、tone。',
     norms: [
-      'highlightCount 介于 1..100，caption <= 24 字',
+      'highlightCount 介于 1..100，caption <= 22 字',
       'bigNumber 控制在 8 字符内（如 "17%" 或 "17/100"）',
     ],
     taboos: [
@@ -289,7 +293,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'range', path: 'highlightCount', min: 1, max: 100 },
       { kind: 'maxChars', path: 'bigNumber', max: 10 },
-      { kind: 'maxChars', path: 'caption', max: 28 },
+      { kind: 'maxChars', path: 'caption', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'PROPORTION',
@@ -372,7 +376,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '沿时间刻度快速掠过 3–5 个历史节点并在关键转折日期急停放大拆解。',
     howTo: '必填 stops（3–5 项：date, title, detail?, highlight?）、focusIndex；可选 unitLabel、arriveFrame。',
     norms: [
-      'stops 严格 3–5 项，title <= 12 字，detail <= 26 字',
+      'stops 严格 3–5 项，title <= 12 字，detail <= 20 字',
       'focusIndex 指向本次口播重点落脚的历史节点',
     ],
     taboos: [
@@ -384,7 +388,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'stops', min: 3, max: 5 },
       { kind: 'indexInBounds', path: 'focusIndex', arrayPath: 'stops' },
       { kind: 'maxChars', path: 'stops[].title', max: 14 },
-      { kind: 'maxChars', path: 'stops[].detail', max: 30 },
+      { kind: 'maxChars', path: 'stops[].detail', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'CHRONOLOGY',
@@ -419,7 +423,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['EditorialListShot', 'IsoLayersShot'],
     rules: [
       { kind: 'count', path: 'layers', min: 2, max: 4 },
-      { kind: 'maxChars', path: 'layers[].text', max: 24 },
+      { kind: 'maxChars', path: 'layers[].text', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'DEEP DIVE',
@@ -467,20 +471,22 @@ export const CATALOG: readonly CatalogEntry[] = [
     countsAsEditorial: true,
     roles: ['bridge_data', 'mechanism_canvas'],
     durationSec: [6, 13],
-    useWhen: '对比“可拆解的多层架构（算力/协议/应用、产业链上中下游）”与“不可逆的黑盒压平结果”。',
-    howTo: '必填 leftTitle、layers（严格 3 层元组）、rightTitle、flatLabel；可选 explodeFrame。',
+    useWhen: '仅限软件/协议/商业白盒多层架构（算力/协议/应用）与“不可逆封闭黑盒压平成品”的抽象对比。',
+    howTo: '必填 leftTitle、layers（严格 3 层元组：name, tag, detail?）、rightTitle、flatLabel；可选 explodeFrame。',
     norms: [
-      'layer.name <= 6 字，tag <= 10 字符英文大写短标',
+      'layer.name <= 6 字，tag <= 10 字符英文大写短标，建议填写 detail（<= 18 字中文机理说明）',
       'flatLabel <= 10 字',
     ],
     taboos: [
       '严禁传入非 3 层结构',
       '严禁在右栏塞入长段文字',
+      '严禁用于物理建筑、机械受力、生物解剖或崩溃因果链（实体结构与因果拆解请用 FlowNodesShot / SplitPanelsShot 或 ShotFrame 定制剖面）',
     ],
-    alternatives: ['DepthLayersShot', 'CascadeTreeShot'],
+    alternatives: ['DepthLayersShot', 'FlowNodesShot', 'CascadeTreeShot'],
     rules: [
       { kind: 'count', path: 'layers', min: 3, max: 3 },
       { kind: 'maxChars', path: 'layers[].name', max: 8 },
+      { kind: 'maxChars', path: 'layers[].detail', max: 20 },
       { kind: 'maxChars', path: 'flatLabel', max: 12 },
     ],
     sampleFrame: 96,
@@ -502,7 +508,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     howTo: '必填 nodes（严格 3 元组：badge, title, subtitle, revealFrame）、linkLabels（2 元组）；可选 takeawayPill。',
     norms: [
       'node.title <= 6 字，subtitle <= 18 字',
-      'linkLabels 每项 4–6 字，takeawayPill <= 22 字',
+      'linkLabels 每项 4–6 字，takeawayPill <= 20 字',
     ],
     taboos: [
       '严禁用于 4 步以上长流程（多步用 EditorialListShot）',
@@ -513,7 +519,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'nodes', min: 3, max: 3 },
       { kind: 'maxChars', path: 'nodes[].title', max: 8 },
       { kind: 'maxChars', path: 'nodes[].subtitle', max: 22 },
-      { kind: 'maxChars', path: 'takeawayPill', max: 26 },
+      { kind: 'maxChars', path: 'takeawayPill', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'CAUSAL CHAIN',
@@ -628,7 +634,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '从 3 个并列阶段/项目总览中点亮中间项并展开下方详情白卡。',
     howTo: '必填 summaryRows（3 项元组）、detailCard（tag, heading, body, expandFrame?）。',
     norms: [
-      '顶栏每项 <= 10 字，body <= 34 字',
+      '顶栏每项 <= 10 字，body <= 22 字（禁塞大段解释）',
     ],
     taboos: [
       '严禁顶栏超过 3 项导致文字被省略号裁断',
@@ -637,7 +643,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'summaryRows', min: 3, max: 3 },
       { kind: 'maxChars', path: 'summaryRows[]', max: 12 },
-      { kind: 'maxChars', path: 'detailCard.body', max: 40 },
+      { kind: 'maxChars', path: 'detailCard.body', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'OVERVIEW',
@@ -668,7 +674,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'branches', min: 2, max: 3 },
       { kind: 'maxChars', path: 'root.title', max: 14 },
       { kind: 'maxChars', path: 'branches[].title', max: 12 },
-      { kind: 'maxChars', path: 'takeaway', max: 28 },
+      { kind: 'maxChars', path: 'takeaway', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'OWNERSHIP',
@@ -700,6 +706,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'satellites', min: 3, max: 5 },
       { kind: 'maxChars', path: 'center.title', max: 14 },
       { kind: 'maxChars', path: 'satellites[].label', max: 12 },
+      { kind: 'maxChars', path: 'takeaway', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'NETWORK',
@@ -722,10 +729,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     roles: ['bridge_data', 'mechanism_canvas'],
     durationSec: [6, 14],
     useWhen: '编辑部浅色 macOS 窗口展示财报片段、网页截图或文档示意，用明黄框锁定局部并配右侧深色说明卡拆解。',
-    howTo: '必填 windowTitle、callout（iconText?, title, detail, revealFrame?）；可选 imageSrc、focusBox（xPct, yPct, wPct, hPct, revealFrame?）。',
+    howTo: '必填 windowTitle、callout（iconText?, title, detail, revealFrame?）；可选 imageSrc（传入即自动加载真实原件截图，未传则自动提取业务字段与 docLines 生成真实可读的档案原文页）、docLines、focusBox（xPct, yPct, wPct, hPct, revealFrame?）。',
     norms: [
-      'callout.title <= 10 字，detail <= 28 字',
-      '若传 imageSrc，须提前登记在 asset-coverage.json 且位于工程 public/',
+      'callout.title <= 10 字，detail <= 22 字',
+      '有原件截图时优先传 imageSrc（须登记在 asset-coverage.json 且位于工程 public/）；未传 imageSrc 时自动渲染真实数据原文凭证面',
     ],
     taboos: [
       '严禁替代 EvidenceShot 做全屏长论文精确取证',
@@ -734,7 +741,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['LoupeZoomShot', 'EvidenceMetricShot'],
     rules: [
       { kind: 'maxChars', path: 'callout.title', max: 14 },
-      { kind: 'maxChars', path: 'callout.detail', max: 34 },
+      { kind: 'maxChars', path: 'callout.detail', max: 22 },
       { kind: 'range', path: 'focusBox.xPct', min: 0, max: 100 },
       { kind: 'range', path: 'focusBox.yPct', min: 0, max: 100 },
       { kind: 'range', path: 'focusBox.wPct', min: 1, max: 100 },
@@ -756,17 +763,17 @@ export const CATALOG: readonly CatalogEntry[] = [
     roles: ['bridge_data', 'mechanism_canvas'],
     durationSec: [6, 13],
     useWhen: '左截图框选 + 右平台徽标/大数字滚动/增量胶囊与来源脚注。',
-    howTo: '必填 platform、value、caption、sourceFootnote；可选 imageSrc、decimals、unit、deltaBadge。',
+    howTo: '必填 platform、value、caption、sourceFootnote；可选 imageSrc（传入即自动加载真实截图原件，未传则自动用 docRows 或当前指标生成真实核验账本页）、docRows、decimals、unit、deltaBadge。',
     norms: [
-      '单数字配清晰来源脚注，与 research-dossier.json 零矛盾',
+      '单数字配清晰来源脚注，与 research-dossier.json 零矛盾；有截图原件时优先传 imageSrc，无截图时自动渲染真实指标凭证表',
     ],
     taboos: [
       '严禁替代 EvidenceShot 做全屏长论文多高亮框精确取证',
     ],
     alternatives: ['TallyNumberShot', 'FocusCalloutShot'],
     rules: [
-      { kind: 'maxChars', path: 'caption', max: 24 },
-      { kind: 'maxChars', path: 'sourceFootnote', max: 32 },
+      { kind: 'maxChars', path: 'caption', max: 22 },
+      { kind: 'maxChars', path: 'sourceFootnote', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'EVIDENCE',
@@ -784,9 +791,9 @@ export const CATALOG: readonly CatalogEntry[] = [
     roles: ['bridge_data', 'mechanism_canvas'],
     durationSec: [7, 14],
     useWhen: '文档窗口上放大镜依次滑移巡检两处异常细节 + 右侧解读卡。',
-    howTo: '必填 windowTitle、stops（严格 2 站元组：title, detail, xPct, yPct）；可选 switchFrame。',
+    howTo: '必填 windowTitle、stops（严格 2 站元组：title, detail, xPct, yPct）；可选 imageSrc（传入即自动加载真图并在放大镜内执行 1.85× 光学局部放大，未传则自动调用 stops 与 docLines 生成双条款原件页并同步光学放大）、docLines、switchFrame。',
     norms: [
-      'xPct/yPct 限制在 18..82 防贴边，detail <= 26 字',
+      'xPct/yPct 限制在 18..82 防贴边，detail <= 22 字；若传 imageSrc 须登记在 asset-coverage.json 且位于工程 public/',
     ],
     taboos: [
       '严禁超过 2 站或让 switchFrame 过晚导致第 2 站读屏不足 2.5s',
@@ -796,7 +803,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'stops', min: 2, max: 2 },
       { kind: 'range', path: 'stops[].xPct', min: 15, max: 85 },
       { kind: 'range', path: 'stops[].yPct', min: 15, max: 85 },
-      { kind: 'maxChars', path: 'stops[].detail', max: 30 },
+      { kind: 'maxChars', path: 'stops[].detail', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'INSPECT',
@@ -817,7 +824,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     howTo: '必填 sheetTitle、items（text, state, markFrame, meta?）；可选 sheetTag、stamp。',
     norms: [
       '条目数严格 3–4 条，单条 text <= 18 字',
-      'stamp.revealFrame 安排在末条 markFrame + 10 之后',
+      'stamp.revealFrame 安排在末条 markFrame + 10 之后，且 <= duration - 90 以保证 >= 3s 读屏并在 0.7*dur 静帧落定',
     ],
     taboos: [
       '严禁超过 5 条触发垂直溢出',
@@ -827,6 +834,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'items', min: 2, max: 5 },
       { kind: 'maxChars', path: 'items[].text', max: 22 },
+      { kind: 'readBudget', path: 'stamp.revealFrame', minHoldFrames: 90 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'FACT CHECK',
@@ -846,7 +854,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '社媒热帖、移动端界面截图配合右侧弹出的重点拆解卡。',
     howTo: '必填 appName、screenLines（3 条元组）、popCard（badge, title, detail, revealFrame?）。',
     norms: [
-      '手机内 3 条每条 <= 16 字，右侧 detail <= 28 字',
+      '手机内 3 条每条 <= 16 字，右侧 detail <= 22 字',
     ],
     taboos: [
       '严禁把密集横屏数据表硬塞进竖屏手机框',
@@ -855,7 +863,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'screenLines', min: 3, max: 3 },
       { kind: 'maxChars', path: 'screenLines[]', max: 20 },
-      { kind: 'maxChars', path: 'popCard.detail', max: 34 },
+      { kind: 'maxChars', path: 'popCard.detail', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'MOBILE PROOF',
@@ -875,14 +883,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '展示 AI 工作流指令、核查口径提问逐字输入并触发执行。',
     howTo: '必填 fileName、promptText；可选 sendFrame、sendLabel。',
     norms: [
-      'promptText <= 44 字，sendFrame 留足 >= 3s 读屏',
+      'promptText <= 22 字短指令，sendFrame 留足 >= 3s 读屏',
     ],
     taboos: [
-      '严禁贴入超长代码段导致容器溢出',
+      '严禁贴入超长段落或代码段',
     ],
     alternatives: ['SearchFilterShot', 'TextSwapShot'],
     rules: [
-      { kind: 'maxChars', path: 'promptText', max: 48 },
+      { kind: 'maxChars', path: 'promptText', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'QUERY',
@@ -902,7 +910,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '在多段公告/合同条款中用扫描线、四角括号或准星定位并锁定其中最可疑的一条。',
     howTo: '必填 docTitle、blocks（3–4 段：label, text, flagged?）、stampLabel；可选 variant（"scanline"|"bracket"|"reticle"）、lockFrame。',
     norms: [
-      'blocks 严格 3–4 条，每条 text <= 28 字，仅 1 条 flagged',
+      'blocks 严格 3–4 条，每条 text <= 22 字，仅 1 条 flagged',
       'stampLabel <= 8 字',
     ],
     taboos: [
@@ -911,7 +919,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['FocusCalloutShot', 'LoupeZoomShot'],
     rules: [
       { kind: 'count', path: 'blocks', min: 3, max: 4 },
-      { kind: 'maxChars', path: 'blocks[].text', max: 32 },
+      { kind: 'maxChars', path: 'blocks[].text', max: 22 },
       { kind: 'maxChars', path: 'stampLabel', max: 10 },
     ],
     sampleFrame: 96,
@@ -933,7 +941,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '在长名单、更新日志或监管处罚记录中快速滚动并急停锁定关键一行。',
     howTo: '必填 listTitle、rows（5–8 行：code, text, meta?）、targetIndex、badgeText；可选 brakeFrame。',
     norms: [
-      'rows 严格 5–8 行，单行 text <= 24 字',
+      'rows 严格 5–8 行，单行 text <= 20 字',
       'targetIndex 须在 rows 索引范围内',
     ],
     taboos: [
@@ -944,7 +952,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'rows', min: 5, max: 8 },
       { kind: 'indexInBounds', path: 'targetIndex', arrayPath: 'rows' },
-      { kind: 'maxChars', path: 'rows[].text', max: 28 },
+      { kind: 'maxChars', path: 'rows[].text', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'LEDGER',
@@ -973,7 +981,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['ChipsBurstShot', 'PromptTypeShot'],
     rules: [
       { kind: 'count', path: 'candidates', min: 4, max: 6 },
-      { kind: 'maxChars', path: 'query', max: 24 },
+      { kind: 'maxChars', path: 'query', max: 22 },
       { kind: 'maxChars', path: 'candidates[].title', max: 18 },
     ],
     sampleFrame: 96,
@@ -995,7 +1003,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '对画面静帧或文档截图瞬间定格暂停，手绘圆圈锁定局部细节并弹出右侧解读卡。',
     howTo: '必填 frameLabel、headline、annotationTitle、annotationDetail；可选 imageSrc、focusPct（x, y）、freezeFrame。',
     norms: [
-      'annotationTitle <= 12 字，annotationDetail <= 32 字',
+      'annotationTitle <= 12 字，annotationDetail <= 22 字',
       '仅用于 bridge_data / mechanism_canvas，严禁用于 evidence_video',
     ],
     taboos: [
@@ -1005,7 +1013,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['FocusCalloutShot', 'LoupeZoomShot'],
     rules: [
       { kind: 'maxChars', path: 'annotationTitle', max: 14 },
-      { kind: 'maxChars', path: 'annotationDetail', max: 36 },
+      { kind: 'maxChars', path: 'annotationDetail', max: 22 },
       { kind: 'range', path: 'focusPct.x', min: 15, max: 85 },
       { kind: 'range', path: 'focusPct.y', min: 15, max: 85 },
     ],
@@ -1028,8 +1036,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '左侧固定原始文档摘要，右侧随口播节拍依次发出 3 条核心要点白卡。',
     howTo: '必填 docTitle、docExcerpt、pills（严格 3 条：index, title, detail, revealFrame）；可选 docBadge。',
     norms: [
-      'pills 严格 3 条，title <= 14 字，detail <= 26 字',
-      'docExcerpt <= 48 字',
+      'pills 严格 3 条，title <= 14 字，detail <= 20 字',
+      'docExcerpt <= 22 字短提要（禁塞大段原文）',
     ],
     taboos: [
       '严禁超过 3 条 pill 导致垂直拥挤',
@@ -1037,9 +1045,9 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['EditorialListShot', 'FocusCalloutShot'],
     rules: [
       { kind: 'count', path: 'pills', min: 3, max: 3 },
-      { kind: 'maxChars', path: 'docExcerpt', max: 54 },
+      { kind: 'maxChars', path: 'docExcerpt', max: 22 },
       { kind: 'maxChars', path: 'pills[].title', max: 16 },
-      { kind: 'maxChars', path: 'pills[].detail', max: 30 },
+      { kind: 'maxChars', path: 'pills[].detail', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'BRIEFING',
@@ -1060,16 +1068,16 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '多篇论文、裁判文书或监管文件逐张飞入叠压并递增计数，强化“铁证如山”的体量感。',
     howTo: '必填 stackTitle、cards（3–5 张：code, title, author, summary, revealFrame）；可选 counterLabel。',
     norms: [
-      'cards 严格 3–5 张，单卡 title <= 20 字，summary <= 40 字',
+      'cards 严格 3–5 张，单卡 title <= 20 字，summary <= 22 字',
     ],
     taboos: [
-      '严禁超过 5 张或单卡正文超过 48 字',
+      '严禁超过 5 张或单卡正文超过 22 字',
     ],
     alternatives: ['ChecklistPaperShot', 'DocPillsShot'],
     rules: [
       { kind: 'count', path: 'cards', min: 3, max: 5 },
       { kind: 'maxChars', path: 'cards[].title', max: 22 },
-      { kind: 'maxChars', path: 'cards[].summary', max: 48 },
+      { kind: 'maxChars', path: 'cards[].summary', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'DOSSIER',
@@ -1090,7 +1098,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '呈现电话会议录音、一线访谈原声或客服通话证据的声纹律动与逐字引述。',
     howTo: '必填 speaker、transcript；可选 roleLabel、highlightWord、timestamp、barsCount、settleFrame。',
     norms: [
-      'transcript <= 52 字，highlightWord 须为精确子串',
+      '特许重要单段录音证言载体：transcript <= 56 字，highlightWord 须为精确子串',
       'settleFrame 后波形定格静止，不做无限抖动',
     ],
     taboos: [
@@ -1098,7 +1106,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
     alternatives: ['QuoteCiteShot', 'PostFeedShot'],
     rules: [
-      { kind: 'maxChars', path: 'transcript', max: 58 },
+      { kind: 'maxChars', path: 'transcript', max: 56 },
       { kind: 'substringOf', path: 'highlightWord', of: 'transcript' },
     ],
     sampleFrame: 90,
@@ -1124,16 +1132,16 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '引述官方公报、CEO 财报电话会原话、权威论文核心判断，并用马克笔+红笔下划线点出关键短语。',
     howTo: '必填 quote、speaker；可选 highlightWord、underlineWord、markFrame、roleTitle、citationTag。',
     norms: [
-      'quote 严格控制在 20–56 字，与 research-dossier.json 逐字一致',
+      '特许重要单段原话载体：quote 严格控制在 16–56 字，与 research-dossier.json 逐字一致',
       'highlightWord 与 underlineWord 须为 quote 中互不重叠的精确子串',
     ],
     taboos: [
-      '严禁超过 65 字导致正文溢出纸卡',
+      '严禁超过 56 字或将非核心过渡话塞入引语卡',
       '严禁 highlightWord 和 underlineWord 字符重叠',
     ],
     alternatives: ['PostFeedShot', 'ChatWallShot'],
     rules: [
-      { kind: 'maxChars', path: 'quote', max: 62 },
+      { kind: 'maxChars', path: 'quote', max: 56 },
       { kind: 'substringOf', path: 'highlightWord', of: 'quote' },
       { kind: 'substringOf', path: 'underlineWord', of: 'quote' },
       { kind: 'distinctSubstrings', a: 'highlightWord', b: 'underlineWord', container: 'quote' },
@@ -1156,17 +1164,17 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '左右并排呈现两位一线从业者、分析师或正反双方舆论代表性发声，并用马克笔高亮关键句。',
     howTo: '必填 posts（author, handle, avatarChar, avatarColor?, content, highlightWord?, metricLabel, revealFrame）。',
     norms: [
-      '传入 1–2 条，单条 content <= 42 字',
+      '传入 1–2 条，单条 content <= 22 字（重要长原话请改用 QuoteCiteShot）',
       'highlightWord 须为 content 精确子串',
     ],
     taboos: [
       '严禁伪造未核实的真实名人言论',
-      '严禁单条正文超过 50 字',
+      '严禁单条正文超过 22 字',
     ],
     alternatives: ['QuoteCiteShot', 'ChatWallShot'],
     rules: [
       { kind: 'count', path: 'posts', min: 1, max: 2 },
-      { kind: 'maxChars', path: 'posts[].content', max: 48 },
+      { kind: 'maxChars', path: 'posts[].content', max: 22 },
       { kind: 'substringOf', path: 'posts[].highlightWord', of: 'posts[].content' },
     ],
     sampleFrame: 96,
@@ -1187,7 +1195,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '还原 24–48 小时内接连爆发的多条市场快讯、研报评级变动、监管函等密集事件流。',
     howTo: '必填 items（app, icon, title, body, revealFrame, highlight?）。',
     norms: [
-      '条数严格 3–4 条，title <= 18 字，body <= 24 字',
+      '条数严格 3–4 条，title <= 18 字，body <= 20 字',
       '仅对最核心的 1 条设 highlight: true',
     ],
     taboos: [
@@ -1198,7 +1206,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'items', min: 2, max: 4 },
       { kind: 'maxChars', path: 'items[].title', max: 20 },
-      { kind: 'maxChars', path: 'items[].body', max: 28 },
+      { kind: 'maxChars', path: 'items[].body', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'BREAKING',
@@ -1218,7 +1226,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '多列聊天/评论反馈上下滚动 + 胶带置顶一条核心证言。',
     howTo: '必填 messages（sender, text）、featured（tag, sender, text, revealFrame?）。',
     norms: [
-      'messages 4–6 条，featured.text <= 38 字',
+      'messages 4–6 条，featured.text <= 22 字（重要长原话请改用 QuoteCiteShot）',
     ],
     taboos: [
       '严禁编造未核实的真实人物聊天记录',
@@ -1226,7 +1234,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['PostFeedShot', 'QuoteCiteShot'],
     rules: [
       { kind: 'count', path: 'messages', min: 3, max: 8 },
-      { kind: 'maxChars', path: 'featured.text', max: 42 },
+      { kind: 'maxChars', path: 'messages[].text', max: 22 },
+      { kind: 'maxChars', path: 'featured.text', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'COMMUNITY',
@@ -1287,7 +1296,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'right.points', min: 2, max: 3 },
       { kind: 'maxChars', path: 'left.points[]', max: 20 },
       { kind: 'maxChars', path: 'right.points[]', max: 20 },
-      { kind: 'maxChars', path: 'verdict', max: 28 },
+      { kind: 'maxChars', path: 'verdict', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'VERSUS',
@@ -1350,6 +1359,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'tiles', min: 4, max: 8 },
       { kind: 'maxChars', path: 'headline', max: 14 },
+      { kind: 'maxChars', path: 'subheadline', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'SHOWCASE',
@@ -1397,7 +1407,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '3–4 张关联证据卡在空间网格中依次被聚光与光标巡览点亮，末段拉回全景总览。',
     howTo: '必填 stops（3–4 项：code, title, metric, detail）；可选 overviewLabel。',
     norms: [
-      'stops 严格 3–4 项，title <= 12 字，detail <= 24 字',
+      'stops 严格 3–4 项，title <= 12 字，detail <= 20 字',
     ],
     taboos: [
       '严禁超过 4 项导致网格拥挤',
@@ -1406,7 +1416,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'stops', min: 3, max: 4 },
       { kind: 'maxChars', path: 'stops[].title', max: 14 },
-      { kind: 'maxChars', path: 'stops[].detail', max: 28 },
+      { kind: 'maxChars', path: 'stops[].detail', max: 22 },
     ],
     sampleFrame: 108,
     defaultEyebrow: 'SPATIAL TOUR',
@@ -1427,7 +1437,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '整份核心档案板从俯卧视角平稳抬正（tilt）或俯视桌面三卡横掠扎落（drop）。',
     howTo: '必填 dossierTag、headline、metrics（2–3 项：label, value）、summary；可选 variant（"tilt"|"drop"）、settleFrame。',
     norms: [
-      'metrics 严格 2–3 项，summary <= 36 字',
+      'metrics 严格 2–3 项，summary <= 22 字',
       '3D 采样帧须在 settleFrame + 10 之后，避开侧立死点',
     ],
     taboos: [
@@ -1437,7 +1447,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'metrics', min: 2, max: 3 },
       { kind: 'maxChars', path: 'headline', max: 18 },
-      { kind: 'maxChars', path: 'summary', max: 40 },
+      { kind: 'maxChars', path: 'summary', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'DOSSIER TABLE',
@@ -1467,7 +1477,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'contextItems', min: 3, max: 4 },
       { kind: 'maxChars', path: 'focusLabel', max: 18 },
-      { kind: 'maxChars', path: 'verdict', max: 30 },
+      { kind: 'maxChars', path: 'verdict', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'WIDE CONTEXT',
@@ -1501,7 +1511,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['HeroRevealShot', 'ImpactSlamShot'],
     rules: [
       { kind: 'maxChars', path: 'headline', max: 12 },
-      { kind: 'maxChars', path: 'subheadline', max: 24 },
+      { kind: 'maxChars', path: 'subheadline', max: 22 },
     ],
     sampleFrame: 80,
     defaultEyebrow: 'ALERT',
@@ -1530,7 +1540,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'minChars', path: 'glyph', min: 1 },
       { kind: 'maxChars', path: 'glyph', max: 2 },
-      { kind: 'maxChars', path: 'caption', max: 26 },
+      { kind: 'maxChars', path: 'caption', max: 22 },
     ],
     sampleFrame: 80,
     defaultEyebrow: 'KEYWORD',
@@ -1586,7 +1596,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'hits', min: 2, max: 3 },
       { kind: 'maxChars', path: 'hits[].headline', max: 18 },
-      { kind: 'maxChars', path: 'summary', max: 30 },
+      { kind: 'maxChars', path: 'summary', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'IMPACT',
@@ -1610,12 +1620,12 @@ export const CATALOG: readonly CatalogEntry[] = [
       'stages 严格 3 项，字数逐级收敛变短以放大冲击力',
     ],
     taboos: [
-      '严禁单段塞入长段超过 24 字',
+      '严禁单段塞入长段超过 22 字',
     ],
     alternatives: ['GlitchTitleShot', 'GlyphCutShot'],
     rules: [
       { kind: 'count', path: 'stages', min: 3, max: 3 },
-      { kind: 'maxChars', path: 'stages[].text', max: 26 },
+      { kind: 'maxChars', path: 'stages[].text', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'PUNCH IN',
@@ -1678,7 +1688,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     alternatives: ['MarkerStatementShot', 'TitleDemoteShot'],
     rules: [
       { kind: 'maxChars', path: 'headline', max: 14 },
-      { kind: 'maxChars', path: 'subheadline', max: 26 },
+      { kind: 'maxChars', path: 'subheadline', max: 22 },
       { kind: 'substringOf', path: 'highlightWord', of: 'headline' },
     ],
     sampleFrame: 84,
@@ -1699,7 +1709,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '顶部「事件 · SHIJIAN TIMELINE」时间标尺定位当前章节进度 + 下方本章导语卡。',
     howTo: '必填 chapters（3–4 章）、activeIndex、summary。',
     norms: [
-      '章节数 3–4 个，每章 <= 8 字，summary <= 36 字',
+      '章节数 3–4 个，每章 <= 8 字，summary <= 22 字',
     ],
     taboos: [
       '严禁超过 5 章压扁标尺',
@@ -1710,7 +1720,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'chapters', min: 3, max: 5 },
       { kind: 'maxChars', path: 'chapters[]', max: 10 },
       { kind: 'indexInBounds', path: 'activeIndex', arrayPath: 'chapters' },
-      { kind: 'maxChars', path: 'summary', max: 40 },
+      { kind: 'maxChars', path: 'summary', max: 22 },
     ],
     sampleFrame: 84,
     defaultEyebrow: 'TIMELINE',
@@ -1730,7 +1740,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '章节大标题居中亮相一拍后平滑收缩为左上角节标签，紧接着在下方长出本章核心要点卡。',
     howTo: '必填 chapterTag、bigTitle、bodyHeading、bodyPoints（2–3 条）；可选 demoteFrame。',
     norms: [
-      'bigTitle <= 12 字，bodyPoints 2–3 条每条 <= 24 字',
+      'bigTitle <= 12 字，bodyPoints 2–3 条每条 <= 20 字',
     ],
     taboos: [
       '严禁降格后把标题缩放到 26px 以下触发小字门禁',
@@ -1739,7 +1749,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'maxChars', path: 'bigTitle', max: 14 },
       { kind: 'count', path: 'bodyPoints', min: 2, max: 3 },
-      { kind: 'maxChars', path: 'bodyPoints[]', max: 28 },
+      { kind: 'maxChars', path: 'bodyPoints[]', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'SECTION',
@@ -1760,7 +1770,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '清晰有序的 3 步法、三要点拆解；当前讲到的白卡亮起明黄边框，已讲完的自动打绿勾。',
     howTo: '必填 items（title, detail, revealFrame）；可选 listTag。',
     norms: [
-      '条目数严格 3–4 条，title <= 16 字，detail <= 24 字',
+      '条目数严格 3–4 条，title <= 16 字，detail <= 20 字',
       'revealFrame 按口播节奏逐条递增',
     ],
     taboos: [
@@ -1771,7 +1781,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'items', min: 2, max: 4 },
       { kind: 'maxChars', path: 'items[].title', max: 18 },
-      { kind: 'maxChars', path: 'items[].detail', max: 28 },
+      { kind: 'maxChars', path: 'items[].detail', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'KEY POINTS',
@@ -1822,7 +1832,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '用 [要素 A] + [要素 B] = [终局结果] 收敛整段论证或全片终局判断。',
     howTo: '必填 leftTerms（2 元组）、resultTerm；可选 takeaway。',
     norms: [
-      '每个 label <= 6 字，sublabel <= 10 字，takeaway <= 24 字',
+      '每个 label <= 6 字，sublabel <= 10 字，takeaway <= 20 字',
       'resultTerm.revealFrame <= duration - 105',
     ],
     taboos: [
@@ -1834,7 +1844,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'leftTerms', min: 2, max: 2 },
       { kind: 'maxChars', path: 'leftTerms[].label', max: 8 },
       { kind: 'maxChars', path: 'resultTerm.label', max: 8 },
-      { kind: 'maxChars', path: 'takeaway', max: 28 },
+      { kind: 'maxChars', path: 'takeaway', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'EQUATION',
@@ -1866,7 +1876,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'count', path: 'oldCards', min: 2, max: 4 },
       { kind: 'maxChars', path: 'oldCards[]', max: 8 },
       { kind: 'maxChars', path: 'winner.title', max: 14 },
-      { kind: 'maxChars', path: 'winner.subtitle', max: 24 },
+      { kind: 'maxChars', path: 'winner.subtitle', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'PARADIGM SHIFT',
@@ -1896,6 +1906,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'maxChars', path: 'fromLabel', max: 10 },
       { kind: 'maxChars', path: 'toLabel', max: 10 },
       { kind: 'maxChars', path: 'passTitle', max: 16 },
+      { kind: 'maxChars', path: 'passSubtitle', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'MIGRATION',
@@ -1924,7 +1935,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'count', path: 'tags', min: 3, max: 3 },
       { kind: 'maxChars', path: 'tags[].title', max: 10 },
-      { kind: 'maxChars', path: 'tags[].detail', max: 24 },
+      { kind: 'maxChars', path: 'tags[].detail', max: 22 },
     ],
     sampleFrame: 96,
     defaultEyebrow: 'THREE PILLARS',
@@ -1999,7 +2010,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '上一章结论卡被下一章全幅编辑部白卡从底边物理推入顶出，完成硬核转折换章。',
     howTo: '必填 prevTag、prevTitle、nextTag、nextTitle、nextSubtitle；可选 pushFrame（默认 26）。',
     norms: [
-      'prevTitle / nextTitle <= 14 字，nextSubtitle <= 26 字',
+      'prevTitle / nextTitle <= 14 字，nextSubtitle <= 22 字',
     ],
     taboos: [
       '严禁在单段内连续堆叠超过 2 次换章过场',
@@ -2008,7 +2019,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'maxChars', path: 'prevTitle', max: 16 },
       { kind: 'maxChars', path: 'nextTitle', max: 16 },
-      { kind: 'maxChars', path: 'nextSubtitle', max: 30 },
+      { kind: 'maxChars', path: 'nextSubtitle', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'BRIDGE',
@@ -2029,7 +2040,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     useWhen: '由一个中心核心数字圆环平滑扩张成下一章的核心论点大卡，强化数据到结论的语义衔接。',
     howTo: '必填 ringMetric、chapterTag、headline、subheadline；可选 expandFrame（默认 24）。',
     norms: [
-      'ringMetric <= 8 字符，headline <= 14 字，subheadline <= 26 字',
+      'ringMetric <= 8 字符，headline <= 14 字，subheadline <= 22 字',
     ],
     taboos: [
       '严禁在 ringMetric 中塞入长句',
@@ -2038,7 +2049,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'maxChars', path: 'ringMetric', max: 10 },
       { kind: 'maxChars', path: 'headline', max: 16 },
-      { kind: 'maxChars', path: 'subheadline', max: 30 },
+      { kind: 'maxChars', path: 'subheadline', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'IRIS MATCH',
@@ -2069,6 +2080,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       { kind: 'maxChars', path: 'fromLabel', max: 12 },
       { kind: 'maxChars', path: 'toLabel', max: 12 },
       { kind: 'maxChars', path: 'headline', max: 16 },
+      { kind: 'maxChars', path: 'subheadline', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'LINE CARRY',
@@ -2098,7 +2110,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     rules: [
       { kind: 'maxChars', path: 'portalGlyph', max: 2 },
       { kind: 'maxChars', path: 'headline', max: 16 },
-      { kind: 'maxChars', path: 'subheadline', max: 30 },
+      { kind: 'maxChars', path: 'subheadline', max: 22 },
     ],
     sampleFrame: 90,
     defaultEyebrow: 'PORTAL',

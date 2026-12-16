@@ -76,7 +76,13 @@ export function checkSingleShotSource(sourceCode, fileName = 'ShotCustom.tsx') {
   const warnings = [];
 
   const hasShotFrame = /<ShotFrame\b|<ArchetypeStage\b|<PureEvidenceVideo\b|<EvidenceShot\b/.test(sourceCode);
-  const hasCustomExempt = /data-hf-custom-canvas=["']approved["']/.test(sourceCode);
+  if (/data-hf-custom-canvas\b/.test(sourceCode)) {
+    blockers.push({
+      code: 'CONTRACT_SELF_EXEMPT_BANNED',
+      line: 1,
+      message: '严禁使用 data-hf-custom-canvas 自授豁免属性绕过布局门禁',
+    });
+  }
 
   const lineOf = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
@@ -155,7 +161,7 @@ export function checkSingleShotSource(sourceCode, fileName = 'ShotCustom.tsx') {
 
       // 4d. Raw absolute coordinate stacking without ShotFrame
       const pos = getStringLiteral(props.get('position'));
-      if (pos === 'absolute' && !hasShotFrame && !hasCustomExempt) {
+      if (pos === 'absolute' && !hasShotFrame) {
         const topVal = getNumericLiteral(props.get('top'));
         const leftVal = getNumericLiteral(props.get('left'));
         if (topVal !== null && leftVal !== null) {

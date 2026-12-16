@@ -182,7 +182,10 @@ export async function renderEpisodeQaStills(
   }
 
   const outDir = path.join(projDir, 'out', 'qa');
-  fs.rmSync(outDir, { recursive: true, force: true });
+  const isPartialFrames = Array.isArray(targets) && targets.length > 0;
+  if (!isPartialFrames) {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
   fs.mkdirSync(outDir, { recursive: true });
 
   let browser = null;

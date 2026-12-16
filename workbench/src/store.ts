@@ -5,6 +5,7 @@ import { CARDS } from "./cards/registry";
 import { clipDefaultsFor } from "./cards/types";
 import { demoProject } from "./demoProject";
 import { MANIFEST } from "./cards/projectCards";
+import type { WorkbenchManifest } from "./cards/manifest";
 import { manifestKey } from "./cards/manifest";
 import { buildProjectFromManifest, validateProjectData } from "./projectImport";
 import { upgradeLegacyTheme } from './theme';
@@ -43,6 +44,33 @@ const loadSaved = (): ProjectData | null => {
   return null;
 };
 
+/** 若本地存档属于当前激活成片清单，自动对齐重合成后哈希变更的 narration/*.wav 路径，防止旧缓存指向已清理的 404 配音文件导致旁白无声 */
+const healStaleVoiceoverPaths = (project: ProjectData, manifest: WorkbenchManifest | null): ProjectData => {
+  if (!manifest?.voiceover?.length) return project;
+  const cueByLabel = new Map<string, string>();
+  for (const cue of manifest.voiceover) {
+    if (cue.label && cue.src) cueByLabel.set(cue.label, cue.src);
+  }
+  if (cueByLabel.size === 0) return project;
+  let changed = false;
+  const nextTracks = project.tracks.map((track) => {
+    if (track.kind !== "voiceover") return track;
+    let trackChanged = false;
+    const nextClips = track.clips.map((clip) => {
+      const curFile = typeof clip.props?.file === "string" ? clip.props.file : "";
+      const expectedSrc = clip.label ? cueByLabel.get(clip.label) : undefined;
+      if (expectedSrc && curFile.startsWith("narration/") && curFile !== expectedSrc) {
+        trackChanged = true;
+        changed = true;
+        return { ...clip, props: { ...clip.props, file: expectedSrc } };
+      }
+      return clip;
+    });
+    return trackChanged ? { ...track, clips: nextClips } : track;
+  });
+  return changed ? { ...project, tracks: nextTracks } : project;
+};
+
 /** 初始工程：
  *  - URL 带 `?import=project`（scripts/open.mjs 交付后打开时加）且已链接成片：
  *    存档不是这一版成片（清单内容哈希不同，见 manifestKey）就按清单重新导入，
@@ -50,7 +78,7 @@ const loadSaved = (): ProjectData | null => {
  *  - 否则读存档；没有存档时用演示工程 */
 const loadInitial = (): { project: ProjectData; past: ProjectData[]; imported: boolean; lockedFilmId: string | null } => {
   const raw = loadSaved();
-  const saved = raw ? restoreTrackKinds(upgradeLegacyTheme(raw, MANIFEST, CARDS)) : null;
+  const saved = raw ? healStaleVoiceoverPaths(restoreTrackKinds(upgradeLegacyTheme(raw, MANIFEST, CARDS)), MANIFEST) : null;
   const params = new URLSearchParams(window.location.search);
   const film = params.get("film");
   if (params.get("import") === "project" && MANIFEST && (!film || film === PROJ_LIBRARY_ID)) {

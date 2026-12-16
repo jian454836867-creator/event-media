@@ -4,6 +4,7 @@ import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import type { ArchetypeThemeTokens } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export type ImpactSlamTone = 'danger' | 'accent' | 'info';
@@ -50,25 +51,39 @@ const CLAMP_LINEAR = {
 function resolveHitTone(
   tone: ImpactSlamTone,
   tokens: ArchetypeThemeTokens,
-): { main: string; soft: string; ink: string } {
+): { main: string; soft: string; glow: string; ink: string } {
   switch (tone) {
     case 'danger':
-      return { main: tokens.danger, soft: tokens.dangerSoft, ink: tokens.textPrimary };
+      return {
+        main: tokens.danger,
+        soft: tokens.dangerSoft,
+        glow: tokens.dangerGlow,
+        ink: tokens.textPrimary,
+      };
     case 'info':
-      return { main: tokens.info, soft: tokens.infoSoft, ink: tokens.textPrimary };
+      return {
+        main: tokens.info,
+        soft: tokens.infoSoft,
+        glow: tokens.infoGlow,
+        ink: tokens.textPrimary,
+      };
     case 'accent':
     default:
-      return { main: tokens.accent, soft: tokens.accentSoft, ink: tokens.accentInk };
+      return {
+        main: tokens.accent,
+        soft: tokens.accentSoft,
+        glow: tokens.accentGlow,
+        ink: tokens.accentInk,
+      };
   }
 }
 
 const BURST_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
 /**
- * 受控叙事母版：连击重砸冲击叠层（ImpactSlamShot）
- * 融合 ScoreSlam、HitCounter、ImpactBurstKit 与 KanadaPerspectiveSnap：
- * - 每条卡片在 slamFrame 干脆砸入锁位，触发 1 帧锐利圆环爆闪（SVG）与 6 帧阻尼微震（6 帧后严格归零无抖动）
- * - 右上角连击计数徽章同步从 ×1 → ×2 → ×3 递增，所有文本容器缩放严格 <= 1.10
+ * 受控叙事母版：连击重砸冲击叠层（ImpactSlamShot · Optical Bento 3.0）
+ * 左侧错位阶梯罚单（最终重锤项采用 TitaniumVault 高光锁定，前序项采用 PaperChamber）
+ * × 右侧 TitaniumVault 巨型累计计数金库（×3）
  */
 export const ImpactSlamShot: React.FC<ImpactSlamShotProps> = (props) => {
   const {
@@ -83,12 +98,8 @@ export const ImpactSlamShot: React.FC<ImpactSlamShotProps> = (props) => {
   const tokens = resolveArchetypeTheme(theme);
 
   const visibleHits = hits.slice(0, 3);
-  const isLightCard = tokens.preferLightSurface;
-  const cardBg = tokens.surfaceBg;
-  const ink = isLightCard ? tokens.paperInk : tokens.textPrimary;
-  const muted = isLightCard ? tokens.paperInkMuted : tokens.textMuted;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
 
-  // 统计已砸落条数与最近一次冲击帧
   let landedCount = 0;
   let latestSlamFrame = -999;
   let lastConfiguredSlam = 12;
@@ -105,7 +116,6 @@ export const ImpactSlamShot: React.FC<ImpactSlamShotProps> = (props) => {
     }
   }
 
-  // 右上角连击徽章阻尼微弹（6 帧内归零，缩放严格 <= 1.08）
   const counterSince = frame - latestSlamFrame;
   const counterDecay =
     landedCount > 0 && counterSince >= 0 && counterSince < 6
@@ -120,276 +130,398 @@ export const ImpactSlamShot: React.FC<ImpactSlamShotProps> = (props) => {
     CLAMP_OUT,
   );
 
-  const badgeTone =
+  const activeTone =
     landedCount > 0
       ? resolveHitTone(
           visibleHits[Math.min(landedCount - 1, visibleHits.length - 1)]?.tone ?? 'accent',
           tokens,
         )
-      : { main: tokens.surfaceBorder, soft: tokens.surfaceAltBg, ink: muted };
+      : resolveHitTone('accent', tokens);
 
   return (
     <ArchetypeStage {...props} component="ImpactSlamShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={96}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
+        <BentoChassis
+          tokens={tokens}
+          padding={12}
+          gap={14}
           style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
+            width: '90%',
+            maxWidth: 1400,
+            height: 'auto',
+            maxHeight: '100%',
             flexDirection: 'column',
-            justifyContent: 'center',
-            gap: 20,
           }}
         >
-          {/* 顶栏：右侧连击计数徽章（×1 → ×2 → ×3） */}
+          {/* 主分舱区：左阶梯罚单列 × 右巨型累计计数金库 */}
           <div
             style={{
-              width: '100%',
+              minHeight: 0,
+              minWidth: 0,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 16,
+              alignItems: 'stretch',
+              gap: 14,
             }}
           >
+            {/* 左列：错位阶梯罚单（前序 PaperChamber + 终锤 TitaniumVault） */}
             <div
               style={{
-                fontSize: 26,
-                fontWeight: 800,
-                letterSpacing: '0.08em',
-                color: tokens.textSecondary,
-                fontFamily: tokens.monoFamily,
+                flex: '1 1 68%',
+                minWidth: 0,
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 12,
               }}
             >
-              IMPACT STACK · {landedCount}/{visibleHits.length}
-            </div>
+              {visibleHits.map((hit, idx) => {
+                const isCulmination = idx === visibleHits.length - 1;
+                const toneColors = resolveHitTone(hit.tone ?? 'accent', tokens);
+                const slam = hit.slamFrame;
+                const since = frame - slam;
 
-            <div
-              style={{
-                position: 'relative',
-                padding: '10px 28px',
-                borderRadius: 999,
-                background: landedCount > 0 ? badgeTone.main : tokens.surfaceAltBg,
-                color: landedCount > 0 ? badgeTone.ink : muted,
-                border: `2px solid ${landedCount > 0 ? badgeTone.main : tokens.surfaceBorder}`,
-                boxShadow: tokens.shadowMd,
-                fontSize: 34,
-                fontWeight: 900,
-                lineHeight: 1.1,
-                fontFamily: tokens.latinFamily,
-                fontVariantNumeric: 'tabular-nums',
-                opacity: landedCount > 0 ? 1 : 0.45,
-                transform: `scale(${counterScale.toFixed(4)})`,
-                transformOrigin: 'right center',
-              }}
-            >
-              {counterPrefix}
-              {landedCount}
-            </div>
-          </div>
+                const snapLead = Math.max(0, slam - 3);
+                const approachP = interpolate(frame, [snapLead, slam], [0, 1], CLAMP_IN);
 
-          {/* 连击冲击卡片叠层 */}
-          <div
-            style={{
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 18,
-            }}
-          >
-            {visibleHits.map((hit, idx) => {
-              const toneColors = resolveHitTone(hit.tone ?? 'accent', tokens);
-              const slam = hit.slamFrame;
-              const since = frame - slam;
+                const shakeDecay = since >= 0 && since < 6 ? Math.max(0, 1 - since / 6) : 0;
+                const shakeX =
+                  since >= 0 && since < 6 ? Math.sin(since * 2.9 + idx) * 6 * shakeDecay : 0;
+                const shakeY =
+                  since >= 0 && since < 6 ? Math.cos(since * 3.5 + idx) * 4 * shakeDecay : 0;
 
-              // 3 帧极速砸入锁位（KanadaPerspectiveSnap 风格，但严格保持 scale <= 1.08）
-              const snapLead = Math.max(0, slam - 3);
-              const approachP = interpolate(frame, [snapLead, slam], [0, 1], CLAMP_IN);
+                const translateY = since < 0 ? (1 - approachP) * -24 : shakeY;
+                const translateX = since < 0 ? 0 : shakeX;
+                const cardScale =
+                  since < 0
+                    ? interpolate(approachP, [0, 1], [1.06, 1], CLAMP_LINEAR)
+                    : 1 + 0.035 * shakeDecay;
+                const cardOpacity =
+                  frame < snapLead
+                    ? 0
+                    : interpolate(frame, [snapLead, slam], [0.25, 1], CLAMP_LINEAR);
 
-              // 6 帧阻尼微震，第 6 帧起严格为 0，绝无持续抖动
-              const shakeDecay = since >= 0 && since < 6 ? Math.max(0, 1 - since / 6) : 0;
-              const shakeX =
-                since >= 0 && since < 6 ? Math.sin(since * 2.9 + idx) * 7 * shakeDecay : 0;
-              const shakeY =
-                since >= 0 && since < 6 ? Math.cos(since * 3.5 + idx) * 4 * shakeDecay : 0;
+                const showBurst = since >= 0 && since <= 4;
+                const burstRadius = 24 + since * 13;
+                const burstOpacity =
+                  since === 0 ? 1 : interpolate(since, [1, 4], [0.55, 0], CLAMP_LINEAR);
 
-              const translateY = since < 0 ? (1 - approachP) * -28 : shakeY;
-              const translateX = since < 0 ? 0 : shakeX;
-              const cardScale =
-                since < 0
-                  ? interpolate(approachP, [0, 1], [1.08, 1], CLAMP_LINEAR)
-                  : 1 + 0.04 * shakeDecay;
-              const cardOpacity =
-                frame < snapLead
-                  ? 0
-                  : interpolate(frame, [snapLead, slam], [0.25, 1], CLAMP_LINEAR);
+                const stepIndent = idx * 14;
+                const sharedStyle: React.CSSProperties = {
+                  marginLeft: stepIndent,
+                  padding: '16px 22px',
+                  justifyContent: 'center',
+                  gap: 8,
+                  opacity: cardOpacity,
+                  transform: `translate3d(${translateX.toFixed(2)}px, ${translateY.toFixed(2)}px, 0) scale(${cardScale.toFixed(4)})`,
+                  transformOrigin: 'center center',
+                };
 
-              // 1 帧锐利冲击环爆闪（since === 0 最亮，4 帧内干净消散）
-              const showBurst = since >= 0 && since <= 4;
-              const burstRadius = 26 + since * 14;
-              const burstOpacity =
-                since === 0 ? 1 : interpolate(since, [1, 4], [0.55, 0], CLAMP_LINEAR);
-
-              return (
-                <div
-                  key={`hit-${idx}-${hit.tag}`}
-                  style={{
-                    position: 'relative',
-                    width: '100%',
-                    borderRadius: 22,
-                    background: cardBg,
-                    border: `2px solid ${
-                      since >= 0 && since <= 2 ? toneColors.main : tokens.surfaceBorder
-                    }`,
-                    boxShadow: tokens.shadowLg,
-                    padding: '24px 34px',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 24,
-                    opacity: cardOpacity,
-                    transform: `translate3d(${translateX.toFixed(2)}px, ${translateY.toFixed(2)}px, 0) scale(${cardScale.toFixed(4)})`,
-                    transformOrigin: 'center center',
-                  }}
-                >
-                  {/* 左侧色调竖条 */}
-                  <div
-                    style={{
-                      width: 10,
-                      alignSelf: 'stretch',
-                      minHeight: 54,
-                      borderRadius: 999,
-                      background: toneColors.main,
-                      flexShrink: 0,
-                    }}
-                  />
-
-                  {/* 标签胶囊 */}
-                  <div
-                    style={{
-                      padding: '8px 20px',
-                      borderRadius: 999,
-                      background: toneColors.soft,
-                      color: toneColors.main,
-                      fontSize: 26,
-                      fontWeight: 900,
-                      lineHeight: 1.2,
-                      fontFamily: tokens.monoFamily,
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {hit.tag}
-                  </div>
-
-                  {/* 主陈述 */}
-                  <div
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 34,
-                      fontWeight: 800,
-                      lineHeight: 1.28,
-                      color: ink,
-                    }}
-                  >
-                    {hit.headline}
-                  </div>
-
-                  {/* 右侧核心数值 + 1 帧锐利冲击环 SVG */}
-                  <div
-                    style={{
-                      position: 'relative',
-                      flexShrink: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'flex-end',
-                    }}
-                  >
-                    {showBurst && (
-                      <svg
-                        aria-hidden="true"
-                        viewBox="-90 -90 180 180"
-                        width="180"
-                        height="180"
-                        style={{
-                          position: 'absolute',
-                          left: '50%',
-                          top: '50%',
-                          transform: 'translate(-50%, -50%)',
-                          pointerEvents: 'none',
-                          overflow: 'visible',
-                          opacity: burstOpacity,
-                        }}
-                      >
-                        <circle
-                          cx="0"
-                          cy="0"
-                          r={burstRadius}
-                          fill="none"
-                          stroke={toneColors.main}
-                          strokeWidth={since === 0 ? 5 : 2.5}
-                        />
-                        {BURST_ANGLES.map((deg) => {
-                          const rad = (deg * Math.PI) / 180;
-                          const r1 = burstRadius + 4;
-                          const r2 = burstRadius + (since === 0 ? 22 : 12);
-                          return (
-                            <line
-                              key={`ray-${deg}`}
-                              x1={Math.cos(rad) * r1}
-                              y1={Math.sin(rad) * r1}
-                              x2={Math.cos(rad) * r2}
-                              y2={Math.sin(rad) * r2}
-                              stroke={toneColors.main}
-                              strokeWidth={since === 0 ? 4 : 2}
-                              strokeLinecap="round"
-                            />
-                          );
-                        })}
-                      </svg>
-                    )}
-
+                const innerContent = (
+                  <>
+                    {/* 罚单顶行：标签胶囊 + 右侧核心数值与冲击爆闪 */}
                     <div
                       style={{
-                        fontSize: 48,
-                        fontWeight: 900,
-                        lineHeight: 1.08,
-                        color: toneColors.main,
-                        fontFamily: tokens.latinFamily,
-                        fontVariantNumeric: 'tabular-nums',
-                        whiteSpace: 'nowrap',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 14,
+                        minWidth: 0,
                       }}
                     >
-                      {hit.amount}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '4px 16px',
+                          borderRadius: 999,
+                          background: isCulmination ? toneColors.main : toneColors.soft,
+                          color: isCulmination ? toneColors.ink : toneColors.main,
+                          fontSize: 26,
+                          fontWeight: 900,
+                          lineHeight: 1.15,
+                          fontFamily: tokens.monoFamily,
+                          minWidth: 0,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {hit.tag}
+                      </span>
 
-          {/* 底部收束总结栏 */}
-          {summary && (
-            <div
+                      <div
+                        style={{
+                          position: 'relative',
+                          flexShrink: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'flex-end',
+                        }}
+                      >
+                        {showBurst && (
+                          <svg
+                            aria-hidden="true"
+                            viewBox="-90 -90 180 180"
+                            width="150"
+                            height="150"
+                            style={{
+                              position: 'absolute',
+                              left: '50%',
+                              top: '50%',
+                              transform: 'translate(-50%, -50%)',
+                              pointerEvents: 'none',
+                              overflow: 'visible',
+                              opacity: burstOpacity,
+                            }}
+                          >
+                            <circle
+                              cx="0"
+                              cy="0"
+                              r={burstRadius}
+                              fill="none"
+                              stroke={toneColors.main}
+                              strokeWidth={since === 0 ? 5 : 2.5}
+                            />
+                            {BURST_ANGLES.map((deg) => {
+                              const rad = (deg * Math.PI) / 180;
+                              const r1 = burstRadius + 4;
+                              const r2 = burstRadius + (since === 0 ? 20 : 11);
+                              return (
+                                <line
+                                  key={`ray-${deg}`}
+                                  x1={Math.cos(rad) * r1}
+                                  y1={Math.sin(rad) * r1}
+                                  x2={Math.cos(rad) * r2}
+                                  y2={Math.sin(rad) * r2}
+                                  stroke={toneColors.main}
+                                  strokeWidth={since === 0 ? 4 : 2}
+                                  strokeLinecap="round"
+                                />
+                              );
+                            })}
+                          </svg>
+                        )}
+
+                        <div
+                          style={{
+                            fontSize: 38,
+                            fontWeight: 900,
+                            lineHeight: 1.1,
+                            color: toneColors.main,
+                            fontFamily: tokens.latinFamily,
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {hit.amount}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 罚单主陈述行 */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 6,
+                          height: 26,
+                          borderRadius: 999,
+                          background: toneColors.main,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <div
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 29,
+                          fontWeight: 800,
+                          lineHeight: 1.24,
+                          color: isCulmination ? tokens.darkPanelText : paperInk,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {hit.headline}
+                      </div>
+                    </div>
+                  </>
+                );
+
+                if (isCulmination) {
+                  return (
+                    <TitaniumVault
+                      key={`hit-${idx}-${hit.tag}`}
+                      tokens={tokens}
+                      topBeamColor={toneColors.main}
+                      topBeamGlow={toneColors.glow}
+                      glowColor={toneColors.soft}
+                      borderColor={toneColors.main}
+                      borderRadius={20}
+                      style={sharedStyle}
+                    >
+                      {innerContent}
+                    </TitaniumVault>
+                  );
+                }
+
+                return (
+                  <PaperChamber
+                    key={`hit-${idx}-${hit.tag}`}
+                    tokens={tokens}
+                    dots
+                    borderColor={
+                      since >= 0 && since <= 2 ? toneColors.main : tokens.surfaceBorder
+                    }
+                    borderRadius={20}
+                    style={sharedStyle}
+                  >
+                    {innerContent}
+                  </PaperChamber>
+                );
+              })}
+            </div>
+
+            {/* 右列：TitaniumVault 巨型累计计数金库（×3） */}
+            <TitaniumVault
+              tokens={tokens}
+              topBeamColor={activeTone.main}
+              topBeamGlow={activeTone.glow}
+              glowColor={activeTone.soft}
+              borderColor={`color-mix(in srgb, ${activeTone.main} 50%, ${tokens.vaultBorder})`}
+              watermark={`${counterPrefix}${landedCount}`}
+              borderRadius={22}
               style={{
-                alignSelf: 'center',
-                padding: '12px 34px',
-                borderRadius: 999,
-                background: tokens.accent,
-                color: tokens.accentInk,
-                fontSize: 28,
-                fontWeight: 900,
-                lineHeight: 1.3,
-                boxShadow: tokens.shadowSm,
-                opacity: summaryP,
-                transform: `translateY(${((1 - summaryP) * 14).toFixed(2)}px)`,
+                flex: '0 0 30%',
+                padding: '24px 26px',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 20,
                 textAlign: 'center',
               }}
             >
-              {summary}
+              <div
+                aria-hidden="true"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '6px 14px',
+                  borderRadius: 999,
+                  background: tokens.vaultWellBg,
+                  border: `1px solid ${tokens.vaultWellBorder}`,
+                  color: tokens.darkPanelMuted,
+                  fontFamily: tokens.monoFamily,
+                  fontSize: 18,
+                  fontWeight: 800,
+                  letterSpacing: '0.08em',
+                }}
+              >
+                <VectorIcon name="bolt" color={activeTone.main} size={18} />
+                CUMULATIVE HITS
+              </div>
+
+              <div
+                style={{
+                  fontSize: 96,
+                  fontWeight: 900,
+                  lineHeight: 1.05,
+                  fontFamily: tokens.latinFamily,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: landedCount > 0 ? activeTone.main : tokens.darkPanelMuted,
+                  opacity: landedCount > 0 ? 1 : 0.45,
+                  transform: `scale(${counterScale.toFixed(4)})`,
+                  transformOrigin: 'center center',
+                }}
+              >
+                {counterPrefix}
+                {landedCount}
+              </div>
+
+              {/* 阶梯进度格与读数 */}
+              <div
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                  {visibleHits.map((hit, idx) => {
+                    const lit = idx < landedCount;
+                    const hitTone = resolveHitTone(hit.tone ?? 'accent', tokens);
+                    return (
+                      <span
+                        key={`seg-${idx}`}
+                        aria-hidden="true"
+                        style={{
+                          flex: 1,
+                          height: 8,
+                          borderRadius: 999,
+                          background: lit ? hitTone.main : tokens.vaultWellBg,
+                          boxShadow: lit ? `0 0 12px ${hitTone.glow}` : undefined,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 800,
+                    fontFamily: tokens.monoFamily,
+                    color: tokens.textSecondary,
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {`${landedCount} / ${visibleHits.length}`}
+                </div>
+              </div>
+            </TitaniumVault>
+          </div>
+
+          {/* 底部收束定论栏 */}
+          {summary && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12,
+                padding: '12px 28px',
+                borderRadius: 16,
+                background: tokens.accent,
+                color: tokens.accentInk,
+                boxShadow: `0 0 22px ${tokens.accentSoft}`,
+                opacity: summaryP,
+                transform: `translateY(${((1 - summaryP) * 12).toFixed(2)}px)`,
+                flexShrink: 0,
+                minWidth: 0,
+              }}
+            >
+              <VectorIcon name="alert" color={tokens.accentInk} size={25} />
+              <div
+                style={{
+                  fontSize: 28,
+                  fontWeight: 900,
+                  lineHeight: 1.28,
+                  color: tokens.accentInk,
+                  textAlign: 'center',
+                  minWidth: 0,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {summary}
+              </div>
             </div>
           )}
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

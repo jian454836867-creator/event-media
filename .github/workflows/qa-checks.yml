@@ -1,0 +1,40 @@
+name: QA & Architecture Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  qa-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Install root and workbench dependencies
+        run: |
+          npm ci
+          npm --prefix workbench ci
+      - name: Run library & motion system gates
+        run: |
+          node tools/qa/library-gate.mjs
+          node tools/qa/lint-motion-system.mjs
+      - name: Run workbench typecheck & suites
+        run: |
+          npm --prefix workbench run typecheck
+          npm --prefix workbench run test:platform
+          npm --prefix workbench run test:themes
+          npm --prefix workbench run test:legacy
+          node --test workbench/scripts/test-cover-package.mjs
+      - name: Run static pipeline QA & shared tests
+        run: |
+          node --test \
+            tools/qa/tests/infra-guards.test.mjs \
+            tools/qa/tests/investigation-rules.test.mjs \
+            tools/qa/tests/workflow-audit-fixes.test.mjs \
+            tools/shared/tests/rhythm-timeline.test.mjs \
+            tools/shared/tests/listenability-v2.test.mjs \
+            tools/doubao-tts/tests/hotwords.test.mjs \
+            tools/topic-radar/tests/radar.test.mjs

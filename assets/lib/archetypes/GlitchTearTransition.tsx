@@ -26,8 +26,8 @@ const deterministicUnit = (seed: number): number => {
 };
 
 /**
- * 编辑部转场遮罩：水平故障撕裂（GlitchTearTransition）
- * 确定性分条错位叠加青/红像散与深色信号条，在 cutFrame 处满屏撕裂盖切，随后干脆回弹透明
+ * 编辑部转场遮罩：水平故障撕裂（GlitchTearTransition · Optical Bento 3.0）
+ * 阳极黑钛光学色散条带 + 锐利青/红微像散边沿 + 激光遥测段，在 cutFrame 处 100% 严密遮挡硬切接缝
  */
 export const GlitchTearTransition: React.FC<GlitchTearTransitionProps> = (props) => {
   const { duration, cutFrame, theme, strips = 12 } = props;
@@ -55,7 +55,6 @@ export const GlitchTearTransition: React.FC<GlitchTearTransitionProps> = (props)
       ? interpolate(frame, [0, resolvedCut], [0, 1], CLAMP_ENTER)
       : interpolate(frame, [resolvedCut, lastFrame], [1, 0], CLAMP_EXIT);
 
-  // 量化步进帧用于数字故障跳变质感（完全确定性）
   const stepFrame = Math.floor(frame / 2);
   const stripHeightPct = 100 / stripCount;
   const peakFullCover = envelope >= 0.96;
@@ -70,13 +69,24 @@ export const GlitchTearTransition: React.FC<GlitchTearTransitionProps> = (props)
           overflow: 'hidden',
         }}
       >
+        {/* 峰值无死角阳极黑钛兜底遮罩，确保 cutFrame 零缝隙严密覆盖 */}
+        {peakFullCover && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundColor: tokens.darkPanelBg,
+              backgroundImage: tokens.vaultGradient,
+            }}
+          />
+        )}
+
         {Array.from({ length: stripCount }, (_, idx) => {
           const baseHash = deterministicUnit(idx * 17.3 + 3.1);
           const frameHash = deterministicUnit(idx * 31.7 + stepFrame * 11.9);
           const dir = idx % 2 === 0 ? 1 : -1;
 
-          // 每条带在非峰值帧具有独立入场阈值；到达 cutFrame(envelope=1) 时全部满幅闭合
-          const threshold = baseHash * 0.42;
+          const threshold = baseHash * 0.4;
           const localProgress = Math.min(
             1,
             Math.max(0, (envelope - threshold) / (1 - threshold)),
@@ -86,16 +96,12 @@ export const GlitchTearTransition: React.FC<GlitchTearTransitionProps> = (props)
             return null;
           }
 
-          // 水平撕裂位移：峰值时缩小错位幅度并由超宽条带兜底实现 100% 覆盖
-          const jitterPx = dir * (24 + frameHash * 140) * (1 - localProgress * 0.65);
-          const chromaSplitPx = (8 + frameHash * 22) * localProgress;
+          const jitterPx = dir * (22 + frameHash * 130) * (1 - localProgress * 0.68);
+          const chromaSplitPx = (8 + frameHash * 20) * localProgress;
           const scaleX = peakFullCover ? 1 : Math.min(1, localProgress * 1.18);
 
-          const isAccentStrip = idx % 5 === 2 && envelope > 0.45;
-          const baseBg =
-            idx % 3 === 0
-              ? tokens.darkPanelAltBg
-              : tokens.darkPanelBg;
+          const isAccentStrip = idx % 4 === 1 && envelope > 0.4;
+          const baseBg = idx % 3 === 0 ? tokens.darkPanelAltBg : tokens.darkPanelBg;
 
           return (
             <div
@@ -103,57 +109,68 @@ export const GlitchTearTransition: React.FC<GlitchTearTransitionProps> = (props)
               style={{
                 position: 'absolute',
                 top: `${(idx * stripHeightPct).toFixed(4)}%`,
-                height: `${(stripHeightPct + 0.35).toFixed(4)}%`,
-                left: '-14%',
-                width: '128%',
+                height: `${(stripHeightPct + 0.45).toFixed(4)}%`,
+                left: '-15%',
+                width: '130%',
                 transform: `translate3d(${jitterPx.toFixed(2)}px, 0, 0) scaleX(${scaleX.toFixed(4)})`,
                 transformOrigin: dir > 0 ? 'left center' : 'right center',
-                opacity: Math.min(1, localProgress * 1.25),
+                opacity: peakFullCover ? 1 : Math.min(1, localProgress * 1.25),
               }}
             >
-              {/* 青色像散偏置层 */}
+              {/* 青色光学色散偏置带 */}
               <div
                 style={{
                   position: 'absolute',
                   inset: 0,
                   background: tokens.glitchCyan,
-                  opacity: 0.42 * localProgress,
+                  boxShadow: `0 0 18px ${tokens.infoGlow}`,
+                  opacity: 0.46 * localProgress,
                   transform: `translateX(${(-chromaSplitPx).toFixed(2)}px)`,
                 }}
               />
 
-              {/* 洋红/红像散偏置层 */}
+              {/* 红/洋红光学色散偏置带 */}
               <div
                 style={{
                   position: 'absolute',
                   inset: 0,
                   background: tokens.glitchRed,
-                  opacity: 0.42 * localProgress,
+                  boxShadow: `0 0 18px ${tokens.dangerGlow}`,
+                  opacity: 0.46 * localProgress,
                   transform: `translateX(${chromaSplitPx.toFixed(2)}px)`,
                 }}
               />
 
-              {/* 深色编辑部撕裂主条 */}
+              {/* 阳极黑钛光学快门主条带 */}
               <div
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  background: baseBg,
-                  borderTop: `1px solid ${tokens.darkPanelBorder}`,
+                  backgroundColor: baseBg,
+                  backgroundImage: idx % 2 === 0 ? tokens.vaultGradient : undefined,
+                  borderTop: `1px solid ${tokens.vaultBorder}`,
+                  borderBottom: `1px solid ${tokens.gridLine}`,
                 }}
               />
 
-              {/* 高亮信号段块 */}
+              {/* 精密激光信号脉冲块 */}
               {isAccentStrip && (
                 <div
                   style={{
                     position: 'absolute',
-                    top: '22%',
-                    bottom: '22%',
-                    left: `${(18 + baseHash * 42).toFixed(1)}%`,
-                    width: `${(14 + frameHash * 26).toFixed(1)}%`,
-                    background: idx % 2 === 0 ? tokens.accent : tokens.glitchCyan,
-                    opacity: 0.88 * localProgress,
+                    top: '24%',
+                    bottom: '24%',
+                    left: `${(16 + baseHash * 44).toFixed(1)}%`,
+                    width: `${(12 + frameHash * 24).toFixed(1)}%`,
+                    borderRadius: 2,
+                    background:
+                      idx % 3 === 0
+                        ? tokens.maskWhite
+                        : idx % 2 === 0
+                          ? tokens.accent
+                          : tokens.glitchCyan,
+                    boxShadow: `0 0 16px ${idx % 2 === 0 ? tokens.accentGlow : tokens.infoGlow}`,
+                    opacity: 0.9 * localProgress,
                   }}
                 />
               )}

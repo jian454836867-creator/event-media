@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface TabletopMetricSpec {
@@ -40,10 +41,9 @@ const CLAMP_IN_OUT = {
 } as const;
 
 /**
- * 受控叙事母版：桌面卷宗俯仰展平 / 三卡落桌卡板（TabletopDossierShot）
- * - variant === 'tilt'（默认）：单幅编辑部卷宗板在 perspective(1400px) 中由 rotateX(38deg) 平滑抬升至 0deg 展平
- * - variant === 'drop'：三列证据卡排先水平横移入镜，再平滑俯落至 0deg 桌面平铺定格
- * - 严格遵守 3D 合成红线：3D 容器零 filter、零半透明 opacity，所有文字 >= 26px，在 settleFrame + 6 前彻底定格
+ * 受控叙事母版：桌面卷宗俯仰展平 / 三卡落桌卡板（TabletopDossierShot · Optical Bento 3.0）
+ * - 核心数据指标行升级为 TitaniumVault 高冲击金库阵列 + 下方 PaperChamber 点阵结论栏
+ * - 保留 3D 俯仰动效，3D 变换层严禁挂 filter / backdropFilter
  */
 export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) => {
   const {
@@ -59,23 +59,18 @@ export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) =
   } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
-  const isLightCard = tokens.preferLightSurface;
 
   const safeDuration = Math.max(48, duration);
   const safeSettle = Math.max(12, Math.min(settleFrame, Math.floor(safeDuration * 0.6)));
   const visibleMetrics = metrics.slice(0, 3);
 
-  const boardBg = isLightCard ? tokens.paperBg : tokens.surfaceBg;
-  const subCardBg = isLightCard ? tokens.surfaceAltBg : tokens.darkPanelAltBg;
-  const inkPrimary = isLightCard ? tokens.paperInk : tokens.textPrimary;
-  const inkMuted = isLightCard ? tokens.paperInkMuted : tokens.textSecondary;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
-  // 'tilt' 变体进度：0 -> safeSettle 从 rotateX(38deg) 平滑展平至 0deg
   const tiltP = interpolate(frame, [0, safeSettle], [0, 1], CLAMP_OUT);
-  const tiltRotX = (1 - tiltP) * 38;
-  const tiltY = (1 - tiltP) * 32;
+  const tiltRotX = (1 - tiltP) * 34;
+  const tiltY = (1 - tiltP) * 28;
 
-  // 'drop' 变体顶部标题栏与底部摘要栏的平滑落位
   const headerP = interpolate(frame, [0, Math.max(8, Math.round(safeSettle * 0.55))], [0, 1], CLAMP_OUT);
   const summaryDropP = interpolate(
     frame,
@@ -84,12 +79,11 @@ export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) =
     CLAMP_OUT,
   );
 
-  // 'drop' 变体的 3 张桌面卡片：若传入 3 项指标则 3 卡皆为指标卡 + 底部摘要条；若仅 2 项则第 3 卡承载结论摘要
   const useSummaryAsThirdCard = visibleMetrics.length <= 2;
 
   return (
     <ArchetypeStage {...props} component="TabletopDossierShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={92}>
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={80}>
         <div
           style={{
             width: '100%',
@@ -103,230 +97,238 @@ export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) =
           }}
         >
           {variant === 'tilt' ? (
-            /* 'tilt' 变体：单幅编辑部卷宗板由 rotateX(38deg) 平滑抬升至 0deg（严禁挂 filter 或半透明 opacity） */
-            <div
+            <BentoChassis
+              tokens={tokens}
+              padding={14}
+              gap={14}
               style={{
-                width: '100%',
-                maxWidth: 1560,
-                borderRadius: 26,
-                background: boardBg,
-                border: `2.5px solid ${tokens.accent}`,
-                boxShadow: tokens.shadowLg,
-                padding: '34px 44px',
-                boxSizing: 'border-box',
-                display: 'flex',
+                maxWidth: 1620,
+                height: 'auto',
+                maxHeight: '100%',
                 flexDirection: 'column',
-                gap: 24,
+                backdropFilter: 'none',
                 transform: `translateY(${tiltY.toFixed(2)}px) rotateX(${tiltRotX.toFixed(2)}deg)`,
                 transformOrigin: 'center bottom',
               }}
             >
-              {/* 顶部卷宗标签栏 */}
-              <div
+              {/* 顶部卷宗题头舱 */}
+              <PaperChamber
+                tokens={tokens}
+                borderRadius={20}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 20,
-                  paddingBottom: 16,
-                  borderBottom: `2px solid ${tokens.surfaceBorder}`,
+                  padding: '18px 26px',
+                  gap: 12,
+                  flexShrink: 0,
                 }}
               >
                 <div
                   style={{
-                    padding: '6px 20px',
-                    borderRadius: 10,
-                    background: tokens.accent,
-                    color: tokens.accentInk,
-                    fontSize: 26,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    flexWrap: 'wrap',
+                    minWidth: 0,
+                  }}
+                >
+                  <BentoPill
+                    tokens={tokens}
+                    text={dossierTag}
+                    bg={tokens.accent}
+                    fg={tokens.accentInk}
+                    icon="doc"
+                    mono
+                    style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      fontSize: 26,
+                      fontWeight: 800,
+                      fontFamily: tokens.monoFamily,
+                      color: paperMuted,
+                      letterSpacing: '0.06em',
+                    }}
+                  >
+                    DOSSIER BRIEF
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 38,
                     fontWeight: 900,
-                    fontFamily: tokens.monoFamily,
-                    lineHeight: 1.2,
+                    lineHeight: 1.22,
+                    color: paperInk,
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
                   }}
                 >
-                  {dossierTag}
+                  {headline}
                 </div>
-                <div
-                  style={{
-                    fontSize: 26,
-                    fontWeight: 800,
-                    fontFamily: tokens.monoFamily,
-                    color: inkMuted,
-                    letterSpacing: '0.06em',
-                  }}
-                >
-                  DOSSIER BRIEF
-                </div>
-              </div>
+              </PaperChamber>
 
-              {/* 卷宗主标题 */}
-              <div
-                style={{
-                  fontSize: 44,
-                  fontWeight: 900,
-                  lineHeight: 1.24,
-                  color: inkPrimary,
-                }}
-              >
-                {headline}
-              </div>
-
-              {/* 2–3 列量化指标卡 */}
+              {/* 核心指标 TitaniumVault 金库阵列 */}
               <div
                 style={{
                   display: 'grid',
                   gridTemplateColumns: `repeat(${Math.max(1, visibleMetrics.length)}, minmax(0, 1fr))`,
-                  gap: 20,
+                  gap: 14,
+                  minWidth: 0,
+                  minHeight: 0,
                 }}
               >
                 {visibleMetrics.map((item, idx) => {
                   const cardStart = Math.min(safeSettle - 8, 8 + idx * 4);
                   const cardEnd = Math.min(safeSettle + 4, cardStart + 12);
                   const itemP = interpolate(frame, [cardStart, Math.max(cardStart + 1, cardEnd)], [0, 1], CLAMP_OUT);
-                  const itemY = (1 - itemP) * 14;
+                  const itemY = (1 - itemP) * 12;
+                  const isLead = idx === 0;
                   return (
-                    <div
+                    <TitaniumVault
                       key={`tm-${idx}`}
+                      tokens={tokens}
+                      topBeamColor={isLead ? tokens.accent : tokens.info}
+                      topBeamGlow={isLead ? tokens.accentGlow : tokens.infoGlow}
+                      glowColor={isLead ? tokens.accentSoft : tokens.infoSoft}
+                      watermark={`0${idx + 1}`}
+                      borderRadius={20}
                       style={{
-                        borderRadius: 18,
-                        background: subCardBg,
-                        border: `1.5px solid ${tokens.surfaceBorder}`,
-                        padding: '22px 26px',
-                        boxSizing: 'border-box',
-                        display: 'flex',
-                        flexDirection: 'column',
+                        padding: '18px 24px',
+                        justifyContent: 'space-between',
                         gap: 10,
                         transform: `translateY(${itemY.toFixed(2)}px)`,
                       }}
                     >
                       <div
                         style={{
-                          fontSize: 26,
+                          fontSize: 27,
                           fontWeight: 700,
-                          lineHeight: 1.3,
-                          color: inkMuted,
+                          lineHeight: 1.26,
+                          color: tokens.textSecondary,
+                          minWidth: 0,
+                          overflowWrap: 'anywhere',
                         }}
                       >
                         {item.label}
                       </div>
                       <div
                         style={{
-                          fontSize: 44,
+                          fontSize: 42,
                           fontWeight: 900,
                           fontFamily: tokens.monoFamily,
                           fontVariantNumeric: 'tabular-nums',
-                          lineHeight: 1.15,
-                          color: isLightCard ? tokens.paperInk : tokens.accent,
+                          lineHeight: 1.14,
+                          color: isLead ? tokens.accent : tokens.darkPanelText,
+                          minWidth: 0,
+                          overflowWrap: 'anywhere',
                         }}
                       >
                         {item.value}
                       </div>
-                    </div>
+                    </TitaniumVault>
                   );
                 })}
               </div>
 
-              {/* 底部结论摘要条 */}
-              <div
+              {/* 下方 PaperChamber 点阵结论栏 */}
+              <PaperChamber
+                tokens={tokens}
+                dots
+                borderColor={`color-mix(in srgb, ${tokens.accent} 52%, ${tokens.surfaceBorder})`}
+                borderRadius={20}
                 style={{
-                  display: 'flex',
-                  alignItems: 'stretch',
-                  gap: 18,
-                  borderRadius: 16,
-                  background: `color-mix(in srgb, ${tokens.accent} 14%, ${subCardBg})`,
-                  border: `1.5px solid ${tokens.accentSoft}`,
-                  padding: '20px 26px',
+                  padding: '18px 26px',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 16,
+                  flexShrink: 0,
                 }}
               >
                 <div
                   aria-hidden="true"
                   style={{
-                    width: 8,
+                    width: 6,
+                    alignSelf: 'stretch',
                     borderRadius: 999,
                     background: tokens.accent,
+                    boxShadow: `0 0 12px ${tokens.accentGlow}`,
                     flexShrink: 0,
                   }}
                 />
+                <VectorIcon name="shield" color={tokens.accent} size={28} />
                 <div
                   style={{
                     fontSize: 28,
-                    fontWeight: 600,
-                    lineHeight: 1.44,
-                    color: inkPrimary,
+                    fontWeight: 700,
+                    lineHeight: 1.36,
+                    color: paperInk,
+                    minWidth: 0,
+                    flex: 1,
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {summary}
                 </div>
-              </div>
-            </div>
+              </PaperChamber>
+            </BentoChassis>
           ) : (
-            /* 'drop' 变体：顶部卷宗栏 + 3 卡水平横移并俯落展平至 0deg */
-            <div
+            <BentoChassis
+              tokens={tokens}
+              padding={14}
+              gap={14}
               style={{
-                width: '100%',
-                height: '100%',
-                display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                gap: 22,
-                minHeight: 0,
-                minWidth: 0,
+                backdropFilter: 'none',
               }}
             >
-              {/* 顶部卷宗横幅 */}
-              <div
+              {/* 顶部卷宗题头横幅 */}
+              <PaperChamber
+                tokens={tokens}
+                borderRadius={20}
                 style={{
-                  display: 'flex',
+                  padding: '14px 24px',
+                  flexDirection: 'row',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 24,
-                  padding: '18px 30px',
-                  borderRadius: 20,
-                  background: boardBg,
-                  border: `2px solid ${tokens.surfaceBorder}`,
-                  boxShadow: tokens.shadowSm,
+                  gap: 18,
                   flexShrink: 0,
-                  transform: `translateY(${((1 - headerP) * -18).toFixed(2)}px)`,
+                  transform: `translateY(${((1 - headerP) * -16).toFixed(2)}px)`,
                 }}
               >
-                <div
-                  style={{
-                    padding: '6px 20px',
-                    borderRadius: 10,
-                    background: tokens.accent,
-                    color: tokens.accentInk,
-                    fontSize: 26,
-                    fontWeight: 900,
-                    fontFamily: tokens.monoFamily,
-                    lineHeight: 1.2,
-                    flexShrink: 0,
-                  }}
-                >
-                  {dossierTag}
-                </div>
+                <BentoPill
+                  tokens={tokens}
+                  text={dossierTag}
+                  bg={tokens.accent}
+                  fg={tokens.accentInk}
+                  icon="doc"
+                  mono
+                  style={{ whiteSpace: 'normal', flexShrink: 0 }}
+                />
                 <div
                   style={{
                     flex: 1,
                     minWidth: 0,
-                    fontSize: 34,
+                    fontSize: 32,
                     fontWeight: 900,
-                    lineHeight: 1.24,
-                    color: inkPrimary,
+                    lineHeight: 1.22,
+                    color: paperInk,
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {headline}
                 </div>
-              </div>
+              </PaperChamber>
 
-              {/* 3 卡水平横移 + 俯落展平轨道 */}
+              {/* 3 卡水平横移 + 3D 俯落展平金库轨道 */}
               <div
                 style={{
                   flex: 1,
                   minHeight: 0,
+                  minWidth: 0,
                   perspective: 1400,
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                  gap: 24,
+                  gap: 16,
                   alignItems: 'stretch',
                 }}
               >
@@ -342,33 +344,90 @@ export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) =
                     CLAMP_OUT,
                   );
 
-                  const tx = (1 - panP) * 110;
-                  const ty = (1 - dropP) * -28;
-                  const rotX = (1 - dropP) * 26;
-                  const rotZ = (1 - dropP) * (idx === 0 ? -2.2 : idx === 2 ? 2.2 : 0);
+                  const tx = (1 - panP) * 100;
+                  const ty = (1 - dropP) * -24;
+                  const rotX = (1 - dropP) * 24;
+                  const rotZ = (1 - dropP) * (idx === 0 ? -2 : idx === 2 ? 2 : 0);
 
                   const isSummaryCard = useSummaryAsThirdCard && idx === 2;
                   const metricItem = visibleMetrics[idx];
+                  const transform3d = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0px) rotateX(${rotX.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg)`;
+
+                  if (isSummaryCard) {
+                    return (
+                      <PaperChamber
+                        key={`drop-card-${idx}`}
+                        tokens={tokens}
+                        dots
+                        borderColor={tokens.accent}
+                        borderRadius={22}
+                        style={{
+                          padding: '22px 24px',
+                          justifyContent: 'space-between',
+                          gap: 14,
+                          transform: transform3d,
+                          transformOrigin: 'center bottom',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingBottom: 12,
+                            borderBottom: `1px solid ${tokens.surfaceBorder}`,
+                          }}
+                        >
+                          <span
+                            style={{
+                              padding: '4px 14px',
+                              borderRadius: 999,
+                              background: tokens.accent,
+                              color: tokens.accentInk,
+                              fontSize: 26,
+                              fontWeight: 900,
+                              fontFamily: tokens.monoFamily,
+                              lineHeight: 1.15,
+                            }}
+                          >
+                            SUMMARY
+                          </span>
+                          <VectorIcon name="shield" color={tokens.accent} size={24} />
+                        </div>
+                        <div
+                          style={{
+                            flex: 1,
+                            minHeight: 0,
+                            minWidth: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            fontSize: 28,
+                            fontWeight: 700,
+                            lineHeight: 1.38,
+                            color: paperInk,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {summary}
+                        </div>
+                      </PaperChamber>
+                    );
+                  }
 
                   return (
-                    <div
+                    <TitaniumVault
                       key={`drop-card-${idx}`}
+                      tokens={tokens}
+                      topBeamColor={idx === 0 ? tokens.accent : tokens.info}
+                      topBeamGlow={idx === 0 ? tokens.accentGlow : tokens.infoGlow}
+                      glowColor={idx === 0 ? tokens.accentSoft : tokens.infoSoft}
+                      watermark={`0${idx + 1}`}
+                      borderRadius={22}
                       style={{
-                        borderRadius: 24,
-                        background: isSummaryCard
-                          ? `color-mix(in srgb, ${tokens.accent} 16%, ${boardBg})`
-                          : boardBg,
-                        border: `2.5px solid ${isSummaryCard ? tokens.accent : tokens.surfaceBorder}`,
-                        boxShadow: tokens.shadowMd,
-                        padding: '28px 30px',
-                        boxSizing: 'border-box',
-                        display: 'flex',
-                        flexDirection: 'column',
+                        padding: '22px 24px',
                         justifyContent: 'space-between',
-                        gap: 18,
-                        minHeight: 0,
-                        minWidth: 0,
-                        transform: `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0px) rotateX(${rotX.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg)`,
+                        gap: 14,
+                        transform: transform3d,
                         transformOrigin: 'center bottom',
                       }}
                     >
@@ -377,108 +436,101 @@ export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) =
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          paddingBottom: 14,
-                          borderBottom: `2px solid ${tokens.surfaceBorder}`,
+                          paddingBottom: 12,
+                          borderBottom: `1px solid ${tokens.vaultWellBorder}`,
                         }}
                       >
                         <span
                           style={{
                             padding: '4px 14px',
-                            borderRadius: 8,
-                            background: isSummaryCard ? tokens.accent : tokens.accentSoft,
-                            color: isSummaryCard ? tokens.accentInk : isLightCard ? tokens.paperInk : tokens.accent,
+                            borderRadius: 999,
+                            background: tokens.vaultWellBg,
+                            border: `1px solid ${tokens.vaultWellBorder}`,
+                            color: tokens.accent,
                             fontSize: 26,
                             fontWeight: 900,
                             fontFamily: tokens.monoFamily,
-                            lineHeight: 1.2,
+                            lineHeight: 1.15,
                           }}
                         >
-                          {isSummaryCard ? 'SUMMARY' : `0${idx + 1}`}
+                          {`0${idx + 1}`}
                         </span>
                         <span
                           aria-hidden="true"
                           style={{
-                            width: 12,
-                            height: 12,
-                            borderRadius: '50%',
+                            width: 10,
+                            height: 10,
+                            borderRadius: 999,
                             background: tokens.accent,
+                            boxShadow: `0 0 10px ${tokens.accentGlow}`,
                           }}
                         />
                       </div>
 
-                      {isSummaryCard ? (
+                      {metricItem ? (
                         <div
                           style={{
                             flex: 1,
-                            display: 'flex',
-                            alignItems: 'center',
-                            fontSize: 28,
-                            fontWeight: 700,
-                            lineHeight: 1.48,
-                            color: inkPrimary,
-                          }}
-                        >
-                          {summary}
-                        </div>
-                      ) : metricItem ? (
-                        <div
-                          style={{
-                            flex: 1,
+                            minHeight: 0,
+                            minWidth: 0,
                             display: 'flex',
                             flexDirection: 'column',
                             justifyContent: 'center',
-                            gap: 16,
+                            gap: 12,
                           }}
                         >
                           <div
                             style={{
                               fontSize: 28,
                               fontWeight: 700,
-                              lineHeight: 1.32,
-                              color: inkMuted,
+                              lineHeight: 1.28,
+                              color: tokens.textSecondary,
+                              overflowWrap: 'anywhere',
                             }}
                           >
                             {metricItem.label}
                           </div>
                           <div
                             style={{
-                              fontSize: 50,
+                              fontSize: 46,
                               fontWeight: 900,
                               fontFamily: tokens.monoFamily,
                               fontVariantNumeric: 'tabular-nums',
                               lineHeight: 1.12,
-                              color: isLightCard ? tokens.paperInk : tokens.accent,
+                              color: idx === 0 ? tokens.accent : tokens.darkPanelText,
+                              overflowWrap: 'anywhere',
                             }}
                           >
                             {metricItem.value}
                           </div>
                         </div>
                       ) : null}
-                    </div>
+                    </TitaniumVault>
                   );
                 })}
               </div>
 
-              {/* 当 3 张卡全部用于展示指标时，底部展示独立结论摘要条 */}
+              {/* 底部 PaperChamber 点阵结论栏 */}
               {!useSummaryAsThirdCard && (
-                <div
+                <PaperChamber
+                  tokens={tokens}
+                  dots
+                  borderColor={tokens.accent}
+                  borderRadius={18}
                   style={{
-                    display: 'flex',
-                    alignItems: 'stretch',
-                    gap: 18,
-                    borderRadius: 18,
-                    background: boardBg,
-                    border: `2px solid ${tokens.accent}`,
-                    boxShadow: tokens.shadowSm,
-                    padding: '20px 28px',
+                    padding: '16px 24px',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 16,
                     flexShrink: 0,
-                    transform: `translateY(${((1 - summaryDropP) * 18).toFixed(2)}px)`,
+                    transform: `translateY(${((1 - summaryDropP) * 16).toFixed(2)}px)`,
                   }}
                 >
                   <div
                     aria-hidden="true"
                     style={{
-                      width: 8,
+                      width: 6,
+                      alignSelf: 'stretch',
                       borderRadius: 999,
                       background: tokens.accent,
                       flexShrink: 0,
@@ -487,16 +539,19 @@ export const TabletopDossierShot: React.FC<TabletopDossierShotProps> = (props) =
                   <div
                     style={{
                       fontSize: 28,
-                      fontWeight: 600,
-                      lineHeight: 1.42,
-                      color: inkPrimary,
+                      fontWeight: 700,
+                      lineHeight: 1.36,
+                      color: paperInk,
+                      minWidth: 0,
+                      flex: 1,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {summary}
                   </div>
-                </div>
+                </PaperChamber>
               )}
-            </div>
+            </BentoChassis>
           )}
         </div>
       </ShotFrame>

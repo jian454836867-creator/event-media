@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PLATFORMS } from '../../workbench/scripts/cover-package.mjs';
 import { evaluateArchiveGate, getLatestPublicMtimeMs, getLatestSrcMtimeMs } from './archive-gate.mjs';
+import { validateFeishuScriptApproval } from '../feishu-review/feishu-approval-guard.mjs';
 import { isJunkFile, readdirClean } from '../shared/fs-clean.mjs';
 
 function readJsonOrNull(p) {
@@ -55,6 +56,9 @@ export function inspectEpisodeStatus(topicDir) {
   const dossier = readJsonOrNull(path.join(absTopic, '文案', 'research-dossier.json'));
   const evidenceManifest = readJsonOrNull(path.join(absTopic, '素材', 'evidence', 'manifest.json'));
   const script = readJsonOrNull(path.join(absTopic, '文案', 'script.json'));
+  const feishuApproval = script
+    ? validateFeishuScriptApproval({ topicDir: absTopic, scriptDoc: script })
+    : { ok: false, code: 'SCRIPT_MISSING', error: '缺少 文案/script.json' };
   const audioQa = readJsonOrNull(path.join(absTopic, '文案', 'review', 'audio_qa_report.json'));
   const designSpecExists = fs.existsSync(path.join(absTopic, 'design-spec.md')) || fs.existsSync(path.join(absTopic, '文案', 'design-spec.md'));
   const coverage = readJsonOrNull(path.join(absTopic, '素材', 'asset-coverage.json'));
@@ -68,6 +72,7 @@ export function inspectEpisodeStatus(topicDir) {
   const bgmCount = countFiles(path.join(projectDir, 'public', 'audio', 'bgm'), /\.(mp3|wav|m4a|aac|ogg|flac)$/i);
   const pkg = readJsonOrNull(path.join(absTopic, '交付包', 'package.json'));
   const preQa = readJsonOrNull(path.join(absTopic, '文案', 'review', 'pre-deliver-qa.json'));
+  const deliverPrep = readJsonOrNull(path.join(absTopic, '文案', 'review', 'deliver-prep.json'));
   const finalReview = readJsonOrNull(path.join(absTopic, '文案', 'review', 'final-review.json'));
   const deliveredDir = path.join(absTopic, '交付');
   const deliveredCount = fs.existsSync(deliveredDir)
@@ -75,14 +80,16 @@ export function inspectEpisodeStatus(topicDir) {
     : 0;
   const mediaCount = countFiles(path.join(absTopic, '素材'), /\.(mp4|mov|webm|png|jpe?g|webp)$/i);
   const srcMtime = getLatestSrcMtimeMs(srcDir);
-  const publicMtime = getLatestPublicMtimeMs(path.join(projectDir, 'public'));
+  const publicMtime = getLatestPublicMtimeMs(path.join(projectDir, 'public'), { visualOnly: true });
   const visualInputMtime = Math.max(srcMtime, publicMtime);
   const packDir = path.join(absTopic, '交付包');
   const missingPlatformDocs = PLATFORMS.filter(
     (spec) => !fs.existsSync(path.join(packDir, spec.dir, '发布信息.md')),
   ).map((spec) => spec.dir);
   const allPlatformsCommitted = Boolean(pkg) && missingPlatformDocs.length === 0;
-  const archiveGate = wbExists ? evaluateArchiveGate(projectDir, srcDir) : { ok: false, error: '缺少 工程/src/workbench.ts' };
+  const archiveGate = wbExists
+    ? evaluateArchiveGate(projectDir, srcDir, { mode: 'status' })
+    : { ok: false, error: '缺少 工程/src/workbench.ts' };
 
   const stages = [
     {
@@ -99,10 +106,19 @@ export function inspectEpisodeStatus(topicDir) {
     },
     {
       stage: 1,
-      name: '口播定稿与豆包配音',
-      done: Boolean(script && audioQa && audioQa.ok !== false && audioQa.passed !== false && String(audioQa.verdict || '').toUpperCase() !== 'FAIL'),
+      name: '口播定稿、飞书审稿与豆包配音',
+      done: Boolean(
+        script &&
+        feishuApproval.ok &&
+        audioQa &&
+        audioQa.ok !== false &&
+        audioQa.passed !== false &&
+        String(audioQa.verdict || '').toUpperCase() !== 'FAIL',
+      ),
       details: {
         script: Boolean(script),
+        feishuApproved: Boolean(feishuApproval.ok),
+        feishuExempt: Boolean(feishuApproval.exempt),
         audioQaPresent: Boolean(audioQa),
         audioQaVerdict: audioQa?.verdict ?? (audioQa ? (audioQa.ok === false ? 'FAIL' : 'PASS') : 'missing'),
       },
@@ -155,9 +171,11 @@ export function inspectEpisodeStatus(topicDir) {
         publishPackage: Boolean(pkg),
         allPlatformsCommitted,
         missingPlatformDocs,
+        deliverPrepOk: Boolean(deliverPrep?.ok),
         preDeliverQaOk: Boolean(preQa?.ok),
         finalReviewVerdict: finalReview?.verdict || 'missing',
         archiveGateOk: archiveGate.ok,
+        archiveGateFrozen: archiveGate.reason === 'frozen-delivery',
         archiveGateError: archiveGate.ok ? null : archiveGate.error,
         deliveredArchives: deliveredCount,
       },
@@ -166,22 +184,26 @@ export function inspectEpisodeStatus(topicDir) {
 
   const relTopic = path.relative(process.cwd(), absTopic) || absTopic;
   let nextAction = '已完成归档，可在工作台 http://localhost:5198「成片库」审看定稿并导出渲染。';
-  if (!dossier) {
+  if (deliveredCount > 0 && archiveGate.ok && archiveGate.reason === 'frozen-delivery') {
+    nextAction = '历史已交付封存（frozen-delivery），可在工作台 http://localhost:5198「成片库」审看定稿并导出渲染。';
+  } else if (!dossier) {
     nextAction = `node tools/paper-research/research.mjs search "<核心短词>" --en "<English academic terms>" --topic-dir "${relTopic}"`;
   } else if (!evidenceManifest) {
     nextAction = `node tools/evidence-capture/capture.mjs "${relTopic}"`;
-  } else if (!script || !audioQa) {
-    nextAction = `完成 文案/script.json 后运行 python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir "${relTopic}/文案"`;
+  } else if (!script) {
+    nextAction = `完成 文案/script.json（v2）并清零 0 费用机审后，运行 node tools/feishu-review/review-script.mjs "${relTopic}" 推送飞书审阅`;
+  } else if (!feishuApproval.ok) {
+    nextAction = `运行 node tools/feishu-review/review-script.mjs "${relTopic}" 推送口播稿至飞书并等待审阅同意后再进入配音`;
+  } else if (!audioQa) {
+    nextAction = `飞书审稿已通过，完成审音签章后运行 python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir "${relTopic}/文案"`;
   } else if (!fs.existsSync(path.join(srcDir, 'index.ts')) && !fs.existsSync(path.join(srcDir, 'Root.tsx'))) {
     nextAction = `node workbench/scripts/init-episode.mjs "${relTopic}"`;
   } else if (!nar || !cueMapExists) {
     nextAction = `node tools/narration/prepare.mjs "${relTopic}/文案" "${relTopic}/工程" 30 && node tools/cue-sync/build-cues.mjs "${relTopic}"`;
-  } else if (!verifyReport?.ok || verifyReport?.checks?.stills?.skipped) {
-    nextAction = `node tools/qa/verify-episode.mjs --topic "${relTopic}"`;
   } else if (!pkg || !allPlatformsCommitted) {
     nextAction = `在工作台「封面制作器」保存全部 8 平台，或运行 node workbench/scripts/cover-package.mjs --topic "${path.basename(absTopic)}" --input <input.json>`;
-  } else if (!preQa?.ok) {
-    nextAction = `node tools/qa/pre-deliver-qa.mjs "${relTopic}"`;
+  } else if (!deliverPrep?.ok && (!verifyReport?.ok || verifyReport?.checks?.stills?.skipped || !preQa?.ok)) {
+    nextAction = `node tools/qa/deliver-prep.mjs "${relTopic}" --bundle`;
   } else if (String(finalReview?.verdict || '').toUpperCase() !== 'PASS') {
     nextAction = `派发干净上下文 subagent 按 references/final-review.md 独立终检并落盘 "${relTopic}/文案/review/final-review.json"`;
   } else if (!archiveGate.ok) {

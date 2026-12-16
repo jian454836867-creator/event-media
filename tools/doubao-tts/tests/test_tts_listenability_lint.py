@@ -35,12 +35,12 @@ class TestTtsListenabilityLint(unittest.TestCase):
         ]
         res = lint_script_listenability(bad_specs)
         joined = "\n".join(res["errors"])
-        self.assertIn("LS01_COMMA_RATIO", joined)
         self.assertIn("LS02_MIDCLAUSE_PERIOD", joined)
         self.assertIn("LS03_PCT_PER_SEGMENT", joined)
         self.assertIn("LS04_PERSONA_TEMPLATE", joined)
         self.assertIn("LS05_CITATION_PREAMBLE", joined)
         self.assertIn("LS07_BARE_DATE_OPENING", joined)
+        self.assertTrue(any("LS01_COMMA_RATIO" in w for w in res["warnings"]))
         self.assertTrue(any("LS06_SPOKEN_ACRONYM" in w for w in res["warnings"]))
 
     def test_passes_natural_rewritten_script(self):

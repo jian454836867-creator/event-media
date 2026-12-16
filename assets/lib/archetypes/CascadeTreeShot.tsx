@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface CascadeTreeRootSpec {
@@ -37,6 +38,9 @@ const CLAMP_LINEAR = {
   extrapolateRight: 'clamp',
 } as const;
 
+const colorMix = (color: string, pct: number): string =>
+  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
 interface Pt {
   readonly x: number;
   readonly y: number;
@@ -48,10 +52,6 @@ interface ElbowGeom {
   readonly at: (u: number) => Pt;
 }
 
-/**
- * 计算圆角正交折线（父底端口 → 下探 → 横移 → 下探到子顶端口）
- * 同时支持同列直连（dx ≈ 0）并精确按弧长采样，供领跑光点定位。
- */
 const buildElbowGeom = (x1: number, y1: number, x2: number, y2: number, radius = 18): ElbowGeom => {
   const dx = x2 - x1;
   const dy = Math.max(2, y2 - y1);
@@ -106,8 +106,8 @@ const buildElbowGeom = (x1: number, y1: number, x2: number, y2: number, radius =
 };
 
 /**
- * 受控叙事母版：股权穿透 / 组织级联树状图（CascadeTreeShot）
- * 编辑部浅色卡片内自顶向下展开：深色根节点率先落座 → 正交圆角折线先行生长 → 中层分支与持股比例药丸错峰弹出 → 底层叶子节点依次到位。
+ * 受控叙事母版：股权穿透 / 组织级联树状图（CascadeTreeShot · Optical Bento 3.0）
+ * 光学点阵图谱主舱 + 顶层 TitaniumVault 黑钛控股母体暗舱 + 正交激光折线与双环端口 + 底部黑钛结论舱
  */
 export const CascadeTreeShot: React.FC<CascadeTreeShotProps> = (props) => {
   const { shotId, theme, root, branches, takeaway } = props;
@@ -116,31 +116,31 @@ export const CascadeTreeShot: React.FC<CascadeTreeShotProps> = (props) => {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
 
   const isLightCard = tokens.preferLightSurface;
+  const ink = isLightCard ? tokens.paperInk : tokens.textPrimary;
   const safeBranches = branches.slice(0, 3);
   const branchCount = Math.max(1, safeBranches.length);
 
-  // 内部图谱坐标系（严格落在 ShotFrame 1768×732 安全区内）
-  const W = 1640;
-  const H = takeaway ? 556 : 624;
+  // 严格落在 ShotFrame (1776×732) 内 BentoChassis 分舱后的安全几何区内
+  const W = 1660;
+  const H = takeaway ? 566 : 646;
 
-  const rootW = 580;
-  const rootH = 104;
+  const rootW = 720;
+  const rootH = 108;
   const rootX = W / 2;
-  const rootTop = 8;
+  const rootTop = 6;
   const rootBottom = rootTop + rootH;
 
-  const branchTop = takeaway ? 196 : 216;
-  const branchH = takeaway ? 124 : 132;
+  const branchTop = takeaway ? 186 : 210;
+  const branchH = takeaway ? 128 : 138;
   const branchBottom = branchTop + branchH;
-  const branchGap = 32;
+  const branchGap = 28;
   const branchColW = (W - branchGap * (branchCount - 1)) / branchCount;
-  const branchCardW = Math.min(branchCount === 2 ? 640 : 488, branchColW - 16);
+  const branchCardW = Math.min(branchCount === 2 ? 660 : 510, branchColW - 12);
 
-  const leafTop = takeaway ? 412 : 454;
-  const leafH = takeaway ? 124 : 134;
-  const leafGap = 18;
+  const leafTop = takeaway ? 396 : 444;
+  const leafH = takeaway ? 148 : 164;
+  const leafGap = 14;
 
-  // 计算分支与叶子几何位置及时间表
   const branchLayouts = safeBranches.map((branch, bIdx) => {
     const colLeft = bIdx * (branchColW + branchGap);
     const cx = colLeft + branchColW / 2;
@@ -150,8 +150,8 @@ export const CascadeTreeShot: React.FC<CascadeTreeShotProps> = (props) => {
     const maxLeafW =
       leafCount > 1
         ? (branchColW - leafGap) / 2
-        : Math.min(branchCardW, branchColW - 24);
-    const leafW = Math.max(220, Math.min(340, maxLeafW));
+        : Math.min(branchCardW, branchColW - 20);
+    const leafW = Math.max(220, Math.min(372, maxLeafW));
 
     const leafLayouts = safeLeaves.map((label, lIdx) => {
       const lx =
@@ -198,355 +198,408 @@ export const CascadeTreeShot: React.FC<CascadeTreeShotProps> = (props) => {
     CLAMP_OUT,
   );
 
+  const rootTitleLen = root.title.length + (root.tag?.length ?? 0);
+  const rootFont = rootTitleLen > 24 ? 27 : 32;
+
   return (
     <ArchetypeStage {...props} component="CascadeTreeShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={76}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
+          padding={10}
+          gap={10}
           style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: 24,
-            background: isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
-            border: `1.5px solid ${tokens.surfaceBorder}`,
-            boxShadow: tokens.shadowLg,
-            padding: '22px 36px',
-            boxSizing: 'border-box',
-            display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'space-between',
             opacity: cardIn,
           }}
         >
-          {/* 级联树主体舞台 */}
-          <div
+          {/* 级联穿透主画布：光学点阵纸舱 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
             style={{
-              position: 'relative',
-              width: W,
-              height: H,
-              flexShrink: 0,
+              flex: 1,
+              padding: '12px 22px',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            {/* 正交圆角折线 SVG 层 */}
-            <svg
-              aria-hidden="true"
-              width={W}
-              height={H}
-              viewBox={`0 0 ${W} ${H}`}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                overflow: 'visible',
-                pointerEvents: 'none',
-              }}
-            >
-              <defs>
-                <radialGradient id={`ct-head-${uid}`}>
-                  <stop offset="0%" stopColor={tokens.maskWhite} stopOpacity="1" />
-                  <stop offset="45%" stopColor={tokens.accent} stopOpacity="0.9" />
-                  <stop offset="100%" stopColor={tokens.accent} stopOpacity="0" />
-                </radialGradient>
-              </defs>
-
-              {/* 根 → 分支折线 */}
-              {branchLayouts.map((b, bIdx) => {
-                const start = Math.max(6, b.reveal - 12);
-                const grow = interpolate(frame, [start, start + 14], [0, 1], CLAMP_OUT);
-                if (grow <= 0) return null;
-                const tip = b.edge.at(grow * b.edge.len);
-                const headOp = 1 - interpolate(frame, [start + 12, start + 18], [0, 1], CLAMP_LINEAR);
-                const portIn = interpolate(frame, [start + 10, start + 16], [0, 1], CLAMP_OUT);
-                return (
-                  <g key={`rb-edge-${bIdx}`}>
-                    <path
-                      d={b.edge.d}
-                      fill="none"
-                      stroke={tokens.accent}
-                      strokeOpacity={0.22}
-                      strokeWidth={10}
-                      strokeLinecap="round"
-                      strokeDasharray={`${b.edge.len} ${b.edge.len}`}
-                      strokeDashoffset={(b.edge.len * (1 - grow)).toFixed(1)}
-                    />
-                    <path
-                      d={b.edge.d}
-                      fill="none"
-                      stroke={tokens.accent}
-                      strokeWidth={3.5}
-                      strokeLinecap="round"
-                      strokeDasharray={`${b.edge.len} ${b.edge.len}`}
-                      strokeDashoffset={(b.edge.len * (1 - grow)).toFixed(1)}
-                    />
-                    {headOp > 0.01 && (
-                      <circle cx={tip.x} cy={tip.y} r={14} fill={`url(#ct-head-${uid})`} opacity={headOp} />
-                    )}
-                    <circle
-                      cx={b.cx}
-                      cy={branchTop - 6}
-                      r={6 * portIn}
-                      fill={isLightCard ? tokens.surfaceBg : tokens.darkPanelBg}
-                      stroke={tokens.accent}
-                      strokeWidth={3}
-                    />
-                  </g>
-                );
-              })}
-
-              {/* 根底端口 */}
-              {rootPortScale > 0 && (
-                <circle
-                  cx={rootX}
-                  cy={rootBottom + 6}
-                  r={6.5 * rootPortScale}
-                  fill={tokens.darkPanelBg}
-                  stroke={tokens.accent}
-                  strokeWidth={3}
-                />
-              )}
-
-              {/* 分支 → 叶子折线 */}
-              {branchLayouts.map((b, bIdx) => {
-                if (b.leaves.length === 0) return null;
-                const firstLeafEdge = Math.min(...b.leaves.map((l) => l.reveal - 10));
-                const bPort = interpolate(frame, [firstLeafEdge - 3, firstLeafEdge + 4], [0, 1], CLAMP_OUT);
-                return (
-                  <g key={`bl-group-${bIdx}`}>
-                    {bPort > 0 && (
-                      <circle
-                        cx={b.cx}
-                        cy={branchBottom + 6}
-                        r={5.5 * bPort}
-                        fill={isLightCard ? tokens.surfaceBg : tokens.darkPanelBg}
-                        stroke={tokens.info}
-                        strokeWidth={2.5}
-                      />
-                    )}
-                    {b.leaves.map((leaf, lIdx) => {
-                      const start = Math.max(10, leaf.reveal - 10);
-                      const grow = interpolate(frame, [start, start + 12], [0, 1], CLAMP_OUT);
-                      if (grow <= 0) return null;
-                      const tip = leaf.edge.at(grow * leaf.edge.len);
-                      const headOp = 1 - interpolate(frame, [start + 10, start + 16], [0, 1], CLAMP_LINEAR);
-                      const portIn = interpolate(frame, [start + 8, start + 14], [0, 1], CLAMP_OUT);
-                      return (
-                        <g key={`bl-edge-${bIdx}-${lIdx}`}>
-                          <path
-                            d={leaf.edge.d}
-                            fill="none"
-                            stroke={tokens.info}
-                            strokeOpacity={0.18}
-                            strokeWidth={8}
-                            strokeLinecap="round"
-                            strokeDasharray={`${leaf.edge.len} ${leaf.edge.len}`}
-                            strokeDashoffset={(leaf.edge.len * (1 - grow)).toFixed(1)}
-                          />
-                          <path
-                            d={leaf.edge.d}
-                            fill="none"
-                            stroke={tokens.info}
-                            strokeWidth={3}
-                            strokeLinecap="round"
-                            strokeDasharray={`${leaf.edge.len} ${leaf.edge.len}`}
-                            strokeDashoffset={(leaf.edge.len * (1 - grow)).toFixed(1)}
-                          />
-                          {headOp > 0.01 && (
-                            <circle cx={tip.x} cy={tip.y} r={12} fill={`url(#ct-head-${uid})`} opacity={headOp} />
-                          )}
-                          <circle
-                            cx={leaf.cx}
-                            cy={leafTop - 6}
-                            r={5 * portIn}
-                            fill={isLightCard ? tokens.surfaceBg : tokens.darkPanelBg}
-                            stroke={tokens.info}
-                            strokeWidth={2.5}
-                          />
-                        </g>
-                      );
-                    })}
-                  </g>
-                );
-              })}
-            </svg>
-
-            {/* 顶层深色根节点 */}
             <div
               style={{
-                position: 'absolute',
-                left: rootX - rootW / 2,
-                top: rootTop,
-                width: rootW,
-                height: rootH,
-                borderRadius: 18,
-                background: tokens.darkPanelBg,
-                border: `2.5px solid ${tokens.accent}`,
-                boxShadow: tokens.shadowMd,
-                padding: '0 28px',
-                boxSizing: 'border-box',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 16,
-                opacity: rootIn,
-                transform: `translateY(${((1 - rootIn) * -14).toFixed(2)}px) scale(${(0.92 + 0.08 * rootIn).toFixed(4)})`,
+                position: 'relative',
+                width: W,
+                height: H,
+                flexShrink: 0,
               }}
             >
-              {root.tag && (
-                <span
-                  style={{
-                    flexShrink: 0,
-                    padding: '6px 16px',
-                    borderRadius: 999,
-                    background: tokens.accent,
-                    color: tokens.accentInk,
-                    fontSize: 26,
-                    fontWeight: 900,
-                    fontFamily: tokens.monoFamily,
-                    lineHeight: 1.1,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {root.tag}
-                </span>
-              )}
-              <span
+              {/* 正交圆角折线与双环端口 SVG 层 */}
+              <svg
+                aria-hidden="true"
+                width={W}
+                height={H}
+                viewBox={`0 0 ${W} ${H}`}
                 style={{
-                  fontSize: 34,
-                  fontWeight: 900,
-                  color: tokens.darkPanelText,
-                  lineHeight: 1.2,
-                  textAlign: 'center',
+                  position: 'absolute',
+                  inset: 0,
+                  overflow: 'visible',
+                  pointerEvents: 'none',
                 }}
               >
-                {root.title}
-              </span>
-            </div>
+                <defs>
+                  <radialGradient id={`ct-head-${uid}`}>
+                    <stop offset="0%" stopColor={tokens.maskWhite} stopOpacity="1" />
+                    <stop offset="45%" stopColor={tokens.accent} stopOpacity="0.9" />
+                    <stop offset="100%" stopColor={tokens.accent} stopOpacity="0" />
+                  </radialGradient>
+                </defs>
 
-            {/* 中层分支节点 */}
-            {branchLayouts.map((b, bIdx) => {
-              const pop = interpolate(frame, [b.reveal, b.reveal + 14], [0, 1], CLAMP_OUT);
-              return (
-                <div
-                  key={`branch-${bIdx}`}
-                  style={{
-                    position: 'absolute',
-                    left: b.cx - b.width / 2,
-                    top: branchTop,
-                    width: b.width,
-                    height: branchH,
-                    borderRadius: 18,
-                    background: isLightCard ? tokens.surfaceAltBg : tokens.darkPanelAltBg,
-                    border: `2px solid ${tokens.accent}`,
-                    boxShadow: tokens.shadowSm,
-                    padding: '14px 22px',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    opacity: pop,
-                    transform: `translateY(${((1 - pop) * -14).toFixed(2)}px) scale(${(0.9 + 0.1 * pop).toFixed(4)})`,
-                    transformOrigin: '50% 0%',
-                  }}
-                >
-                  {b.branch.ratio && (
-                    <span
-                      style={{
-                        padding: '4px 16px',
-                        borderRadius: 999,
-                        background: tokens.accentSoft,
-                        border: `1.5px solid ${tokens.accent}`,
-                        color: isLightCard ? tokens.paperInk : tokens.accent,
-                        fontSize: 26,
-                        fontWeight: 900,
-                        fontFamily: tokens.monoFamily,
-                        lineHeight: 1.15,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {b.branch.ratio}
-                    </span>
-                  )}
-                  <div
+                {branchLayouts.map((b, bIdx) => {
+                  const start = Math.max(6, b.reveal - 12);
+                  const grow = interpolate(frame, [start, start + 14], [0, 1], CLAMP_OUT);
+                  if (grow <= 0) return null;
+                  const tip = b.edge.at(grow * b.edge.len);
+                  const headOp = 1 - interpolate(frame, [start + 12, start + 18], [0, 1], CLAMP_LINEAR);
+                  const portIn = interpolate(frame, [start + 10, start + 16], [0, 1], CLAMP_OUT);
+                  return (
+                    <g key={`rb-edge-${bIdx}`}>
+                      <path
+                        d={b.edge.d}
+                        fill="none"
+                        stroke={tokens.accent}
+                        strokeOpacity={0.22}
+                        strokeWidth={10}
+                        strokeLinecap="round"
+                        strokeDasharray={`${b.edge.len} ${b.edge.len}`}
+                        strokeDashoffset={(b.edge.len * (1 - grow)).toFixed(1)}
+                      />
+                      <path
+                        d={b.edge.d}
+                        fill="none"
+                        stroke={tokens.accent}
+                        strokeWidth={3.2}
+                        strokeLinecap="round"
+                        strokeDasharray={`${b.edge.len} ${b.edge.len}`}
+                        strokeDashoffset={(b.edge.len * (1 - grow)).toFixed(1)}
+                      />
+                      {headOp > 0.01 && (
+                        <circle cx={tip.x} cy={tip.y} r={14} fill={`url(#ct-head-${uid})`} opacity={headOp} />
+                      )}
+                      <circle cx={b.cx} cy={branchTop - 6} r={10 * portIn} fill={tokens.accentSoft} />
+                      <circle
+                        cx={b.cx}
+                        cy={branchTop - 6}
+                        r={5.5 * portIn}
+                        fill={tokens.accent}
+                        stroke={tokens.maskWhite}
+                        strokeWidth={2}
+                      />
+                    </g>
+                  );
+                })}
+
+                {rootPortScale > 0 && (
+                  <g>
+                    <circle cx={rootX} cy={rootBottom + 6} r={11 * rootPortScale} fill={tokens.accentSoft} />
+                    <circle
+                      cx={rootX}
+                      cy={rootBottom + 6}
+                      r={6 * rootPortScale}
+                      fill={tokens.accent}
+                      stroke={tokens.maskWhite}
+                      strokeWidth={2}
+                    />
+                  </g>
+                )}
+
+                {branchLayouts.map((b, bIdx) => {
+                  if (b.leaves.length === 0) return null;
+                  const firstLeafEdge = Math.min(...b.leaves.map((l) => l.reveal - 10));
+                  const bPort = interpolate(frame, [firstLeafEdge - 3, firstLeafEdge + 4], [0, 1], CLAMP_OUT);
+                  return (
+                    <g key={`bl-group-${bIdx}`}>
+                      {bPort > 0 && (
+                        <g>
+                          <circle cx={b.cx} cy={branchBottom + 6} r={9 * bPort} fill={tokens.infoSoft} />
+                          <circle
+                            cx={b.cx}
+                            cy={branchBottom + 6}
+                            r={5 * bPort}
+                            fill={tokens.info}
+                            stroke={tokens.maskWhite}
+                            strokeWidth={2}
+                          />
+                        </g>
+                      )}
+                      {b.leaves.map((leaf, lIdx) => {
+                        const start = Math.max(10, leaf.reveal - 10);
+                        const grow = interpolate(frame, [start, start + 12], [0, 1], CLAMP_OUT);
+                        if (grow <= 0) return null;
+                        const tip = leaf.edge.at(grow * leaf.edge.len);
+                        const headOp = 1 - interpolate(frame, [start + 10, start + 16], [0, 1], CLAMP_LINEAR);
+                        const portIn = interpolate(frame, [start + 8, start + 14], [0, 1], CLAMP_OUT);
+                        return (
+                          <g key={`bl-edge-${bIdx}-${lIdx}`}>
+                            <path
+                              d={leaf.edge.d}
+                              fill="none"
+                              stroke={tokens.info}
+                              strokeOpacity={0.18}
+                              strokeWidth={8}
+                              strokeLinecap="round"
+                              strokeDasharray={`${leaf.edge.len} ${leaf.edge.len}`}
+                              strokeDashoffset={(leaf.edge.len * (1 - grow)).toFixed(1)}
+                            />
+                            <path
+                              d={leaf.edge.d}
+                              fill="none"
+                              stroke={tokens.info}
+                              strokeWidth={2.8}
+                              strokeLinecap="round"
+                              strokeDasharray={`${leaf.edge.len} ${leaf.edge.len}`}
+                              strokeDashoffset={(leaf.edge.len * (1 - grow)).toFixed(1)}
+                            />
+                            {headOp > 0.01 && (
+                              <circle cx={tip.x} cy={tip.y} r={12} fill={`url(#ct-head-${uid})`} opacity={headOp} />
+                            )}
+                            <circle cx={leaf.cx} cy={leafTop - 6} r={8.5 * portIn} fill={tokens.infoSoft} />
+                            <circle
+                              cx={leaf.cx}
+                              cy={leafTop - 6}
+                              r={4.8 * portIn}
+                              fill={tokens.info}
+                              stroke={tokens.maskWhite}
+                              strokeWidth={2}
+                            />
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* 顶层控股根节点：TitaniumVault 黑钛核心金库 */}
+              <TitaniumVault
+                tokens={tokens}
+                topBeamColor={tokens.accent}
+                topBeamGlow={tokens.accentGlow}
+                glowColor={tokens.accentSoft}
+                borderColor={colorMix(tokens.accent, 52)}
+                borderRadius={18}
+                style={{
+                  position: 'absolute',
+                  left: rootX - rootW / 2,
+                  top: rootTop,
+                  width: rootW,
+                  height: rootH,
+                  padding: '10px 26px',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 14,
+                  opacity: rootIn,
+                  transform: `translateY(${((1 - rootIn) * -12).toFixed(2)}px) scale(${(0.94 + 0.06 * rootIn).toFixed(4)})`,
+                }}
+              >
+                {root.tag && (
+                  <span
                     style={{
-                      fontSize: 30,
+                      flexShrink: 0,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '5px 16px',
+                      borderRadius: 999,
+                      background: tokens.accent,
+                      color: tokens.accentInk,
+                      boxShadow: `0 0 14px ${tokens.accentGlow}`,
+                      fontSize: 26,
                       fontWeight: 900,
-                      color: isLightCard ? tokens.paperInk : tokens.textPrimary,
-                      lineHeight: 1.22,
-                      textAlign: 'center',
+                      fontFamily: tokens.monoFamily,
+                      lineHeight: 1.1,
+                      maxWidth: '42%',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
                     }}
                   >
-                    {b.branch.title}
-                  </div>
-                </div>
-              );
-            })}
+                    <VectorIcon name="bank" color={tokens.accentInk} size={20} />
+                    <span>{root.tag}</span>
+                  </span>
+                )}
+                <span
+                  style={{
+                    fontSize: rootFont,
+                    fontWeight: 900,
+                    color: tokens.darkPanelText,
+                    lineHeight: 1.2,
+                    textAlign: 'center',
+                    minWidth: 0,
+                  }}
+                >
+                  {root.title}
+                </span>
+              </TitaniumVault>
 
-            {/* 底层叶子节点 */}
-            {branchLayouts.map((b, bIdx) =>
-              b.leaves.map((leaf, lIdx) => {
-                const pop = interpolate(frame, [leaf.reveal, leaf.reveal + 12], [0, 1], CLAMP_OUT);
+              {/* 中层分支节点：带顶刃光学表面卡 */}
+              {branchLayouts.map((b, bIdx) => {
+                const pop = interpolate(frame, [b.reveal, b.reveal + 14], [0, 1], CLAMP_OUT);
+                const bFont = b.branch.title.length > 16 ? 26 : 29;
                 return (
                   <div
-                    key={`leaf-${bIdx}-${lIdx}`}
+                    key={`branch-${bIdx}`}
                     style={{
                       position: 'absolute',
-                      left: leaf.cx - leaf.width / 2,
-                      top: leafTop,
-                      width: leaf.width,
-                      height: leafH,
-                      borderRadius: 16,
-                      background: isLightCard ? tokens.paperBg : tokens.darkPanelBg,
-                      border: `1.5px solid ${tokens.info}`,
-                      boxShadow: tokens.shadowSm,
-                      padding: '14px 16px',
+                      left: b.cx - b.width / 2,
+                      top: branchTop,
+                      width: b.width,
+                      height: branchH,
+                      borderRadius: 18,
+                      background: tokens.paperGradient,
+                      border: `1.5px solid ${colorMix(tokens.accent, 52)}`,
+                      boxShadow: tokens.paperShadow,
+                      padding: '12px 20px',
                       boxSizing: 'border-box',
                       display: 'flex',
+                      flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
+                      gap: 6,
                       opacity: pop,
-                      transform: `translateY(${((1 - pop) * -12).toFixed(2)}px) scale(${(0.9 + 0.1 * pop).toFixed(4)})`,
+                      transform: `translateY(${((1 - pop) * -12).toFixed(2)}px) scale(${(0.92 + 0.08 * pop).toFixed(4)})`,
                       transformOrigin: '50% 0%',
+                      overflow: 'hidden',
                     }}
                   >
                     <div
+                      aria-hidden="true"
                       style={{
-                        fontSize: 26,
-                        fontWeight: 800,
-                        color: isLightCard ? tokens.paperInk : tokens.textPrimary,
-                        lineHeight: 1.28,
+                        position: 'absolute',
+                        top: 0,
+                        left: 24,
+                        right: 24,
+                        height: 3,
+                        borderRadius: 2,
+                        background: tokens.accent,
+                      }}
+                    />
+                    {b.branch.ratio && (
+                      <span
+                        style={{
+                          padding: '3px 14px',
+                          borderRadius: 999,
+                          background: tokens.accentSoft,
+                          border: `1px solid ${colorMix(tokens.accent, 50)}`,
+                          color: isLightCard ? tokens.paperInk : tokens.accent,
+                          fontSize: 26,
+                          fontWeight: 900,
+                          fontFamily: tokens.monoFamily,
+                          lineHeight: 1.15,
+                          maxWidth: '94%',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {b.branch.ratio}
+                      </span>
+                    )}
+                    <div
+                      style={{
+                        fontSize: bFont,
+                        fontWeight: 900,
+                        color: ink,
+                        lineHeight: 1.2,
                         textAlign: 'center',
+                        maxWidth: '100%',
                       }}
                     >
-                      {leaf.label}
+                      {b.branch.title}
                     </div>
                   </div>
                 );
-              }),
-            )}
-          </div>
+              })}
 
-          {/* 底部结论条 */}
+              {/* 底层叶子节点：内凹终端槽 */}
+              {branchLayouts.map((b, bIdx) =>
+                b.leaves.map((leaf, lIdx) => {
+                  const pop = interpolate(frame, [leaf.reveal, leaf.reveal + 12], [0, 1], CLAMP_OUT);
+                  return (
+                    <div
+                      key={`leaf-${bIdx}-${lIdx}`}
+                      style={{
+                        position: 'absolute',
+                        left: leaf.cx - leaf.width / 2,
+                        top: leafTop,
+                        width: leaf.width,
+                        height: leafH,
+                        borderRadius: 16,
+                        background: tokens.recessedWellBg,
+                        boxShadow: tokens.recessedWellShadow,
+                        border: `1.5px solid ${colorMix(tokens.info, 48)}`,
+                        padding: '10px 14px',
+                        boxSizing: 'border-box',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: pop,
+                        transform: `translateY(${((1 - pop) * -10).toFixed(2)}px) scale(${(0.92 + 0.08 * pop).toFixed(4)})`,
+                        transformOrigin: '50% 0%',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 26,
+                          fontWeight: 800,
+                          color: ink,
+                          lineHeight: 1.22,
+                          textAlign: 'center',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        {leaf.label}
+                      </div>
+                    </div>
+                  );
+                }),
+              )}
+            </div>
+          </PaperChamber>
+
+          {/* 底部黑钛结论暗舱 */}
           {takeaway && (
-            <div
+            <TitaniumVault
+              tokens={tokens}
+              borderColor={colorMix(tokens.accent, 50)}
+              borderRadius={16}
               style={{
-                padding: '12px 32px',
-                borderRadius: 999,
-                background: tokens.darkPanelBg,
-                border: `1.5px solid ${tokens.accent}`,
-                color: tokens.darkPanelText,
-                fontSize: 28,
-                fontWeight: 800,
-                lineHeight: 1.2,
-                boxShadow: tokens.shadowSm,
+                flexShrink: 0,
+                padding: '10px 28px',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12,
                 opacity: takeawayIn,
-                transform: `translateY(${((1 - takeawayIn) * 12).toFixed(2)}px)`,
+                transform: `translateY(${((1 - takeawayIn) * 10).toFixed(2)}px)`,
               }}
             >
-              {takeaway}
-            </div>
+              <VectorIcon name="shield" color={tokens.accent} size={23} />
+              <span
+                style={{
+                  fontSize: takeaway.length > 28 ? 26 : 28,
+                  fontWeight: 800,
+                  color: tokens.darkPanelText,
+                  lineHeight: 1.2,
+                  textAlign: 'center',
+                  minWidth: 0,
+                }}
+              >
+                {takeaway}
+              </span>
+            </TitaniumVault>
           )}
-        </div>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

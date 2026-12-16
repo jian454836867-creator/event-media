@@ -6,10 +6,10 @@ description: >-
   calibration, pre-review citation consistency auditing, and clean delivery.
 ---
 
-# Remotion 高速批量验帧与送审前自检手册
+# Remotion 高速批量验帧与交付实操手册
 
-## 0. 写分镜前的 10 秒前置体检（杜绝后期返工与多轮打回）
-1. **实拍帧数 `ffprobe` 盘点与单源台账**：本地切片与接触图一律优先使用仓库内置 `.local-tools/bin/ffmpeg` / `.local-tools/bin/ffprobe`（不盲探系统路径）；下载/切条前先查清非口播、无 `2x`/台标水印，且切条脚本、`asset-coverage.json` 与 `Shot*.tsx` `source` 须由同一份源清单同步生成（严禁补片后只改一处）；后台下载/转码任务**严禁循环调 `manage_task` 轮询**。编码前先核查所有视频帧数（用 `find` 避免 zsh 空目录报错）：
+## 1. 写分镜前 10 秒速检
+1. **实拍帧数盘点**（优先用仓库 `.local-tools/bin/ffprobe`）：
    ```bash
    FFPROBE="$( [ -x .local-tools/bin/ffprobe ] && echo .local-tools/bin/ffprobe || command -v ffprobe )"
    for dir in "项目输出/<TOPIC_ID>/工程/public/raw" "项目输出/<TOPIC_ID>/工程/public/broll"; do
@@ -19,37 +19,45 @@ description: >-
      done
    done
    ```
-2. **`cueMap.ts` 关键词零漏查验**：注意 `cueMap.ts` 对齐的是 `tts_text`（数字多为中文基数词，如 `三百七十二`），所有拟用的 `cue()` 查询词先跑一次匹配确认 **`MISS = 0`** 再进 `Shot*.tsx` 编写；`CinematicHook` 传 `staticFile(...)`，`EvidenceShot` / `PureEvidenceVideo` / `LoopingBgVideo` 内部均幂等解析相对路径。
-3. **局部原件裁条像素换算**：如需在看板内嵌 `manifest.json` 局部放大图，先按 `scaleRatio = 目标容器宽 / pageW` 换算 `top = 留白 - 行y * scaleRatio` 与高亮坐标，严禁凭手感估百分比。
+2. **按需查母版 Props**：先看 `references/editorial-archetypes-index.md` 选定本集母版，再用 `node tools/docs/gen-catalog-docs.mjs --inspect CompA CompB ...` 一次读完所选组件契约与禁忌（全局 `header.title <= 26` 字；全工作流顶栏已移除 `header.subtitle`，严禁传小标题）。
+   - **机制表意与语言边界**：① `IsoLayersShot` 仅限软件/协议/商业白盒分层 vs 封闭黑盒成品的抽象对比，严禁用于物理建筑、机械受力、生物解剖或崩溃因果链（改用 `FlowNodesShot`、`SplitPanelsShot` 或 20% 配额内的 `ShotFrame` 专属结构剖面 SVG）；② `FocusCalloutShot` 有原件图必传 `imageSrc`（竖长原件入横窗前先按 `~1.55:1` 无损裁出目标段落局部图防 `objectFit: cover` 裁字），无图走摘要面时必须写精炼中文核查摘要，严禁手填裸英文充当伪文档。
+   - **布局探针与静态正则底线**：① 自定义 `ShotFrame` / SVG 机制图内所有文字节点字号底线 `>= 26px`（防 `HF_FONT_TOO_SMALL`）；② 曲线图母版（`DropCurveShot`/`DivergeCurveShot` 等）`yAxisLabel` 控短 `<= 4` 字（防与单位拼接顶出左安全边触发 `HF_SAFEZONE_COLLISION`）；③ 生成或手写 `Shot*.tsx` 属性对象时键名**严禁加引号**（写 `videoSrc: 'broll/...'`，勿写 `"videoSrc":`），防 `pre-deliver-qa.mjs` 正则漏检导致资产对账失败。
+3. **关键产物路径速查**：
+   - `工程/src/narration.generated.json`：`fps, total, shots[], chapters[], voiceover[], captions[]`
+   - `工程/src/cueMap.ts`：导出 `splitShotByCues / scopedCue / beatWindow / holdWindow`
+   - `素材/asset-coverage.json`：`segments[{id,parentShotId,shotRole,visualType,isEvidence,durationSec,componentFile,publicPath,sourceUrl,sourceNote}]`
+   - `素材/evidence/manifest.json`：`items[{fact_id,pageW,pageH,focusBox,anchorBoxes[]}]`
+4. **EvidenceShot 坐标、引文与图表真值速校**：
+   - **原图首验必须在阶段 0/1 配音前完成，编码前二次复核坐标（防口播返工、空白页与 DPR 坐标偏差）**：阶段 0 `capture.mjs` 后及阶段 1 推飞书前就必须先用 `read_file` 核验全部 `evidence/Fxx.png`（剔除 `<100KB` 空白页并确保 `script.json` 口播与截图原文零矛盾）；阶段 5 写 `Shot*.tsx` 前再次复核：① 高亮区零 Cookie 横幅/登录框遮挡（若有遮挡，用 Chrome CDP `el.remove()` 清弹窗后重截并重测 DOM 坐标）；② 用 `ffprobe` 核实 PNG 实测像素与 `manifest.json` `pageW/pageH` 的 DPR 倍率（常见 2x/4x），确保 `focusBox` 完整覆盖整行锚点且左右留足安全边距不切尾字。
+   - 使用 `evidence/Fxx.png` 前，核对 `research-dossier.json` 关键量化句无残缺（API 摘要为空时从核查原件回填定量 `quote`），并在 `manifest.json` 逐条检查所用 `anchorBoxes[].matchedText` 与 `y` 坐标是否落在实际数据段（警惕短数字误中页眉/出版日期，如 `"20"` 命中 `"2026"`）。
+   - **严禁将远距 `focusBox` 与单行/单段 `highlights` 混用**：若高亮均落在同一小段内（跨度 `<= 460px`），必须将 `focusBox` 同步收窄/移至该段落外框，防止触发 Mode A 过度放大裁切行首字符。
+   - **图表数值与引语母版零造假**：母版要求 `>= 2` 个点（如 `AxisRescaleShot`）而原件仅 1 个真值时，严禁编造占位点凑数，改用 `BarCompareShot` / `MatrixGridShot`；`QuoteCiteShot` / `VoiceprintShot` 必须逐字忠实翻译或摘录已锁入 `research-dossier.json` `quote` 的真实原话，严禁混入未入库意译金句或脱库行业常识（如未锁库的 GDP 占比、“腰斩”夸大折算）。
 
-## 1. 工程初始化、编译与无交互打包（零 `npx`）
-1. 一键初始化零依赖 `工程/` 骨架与白名单 `src/lib/`（自动递归同步 `archetypes/` 与 `helpers/`，剔除 `FlatPanel.tsx`、`helpers/camera.tsx` 与 `__tests__/`；存量单集刷新底座加 `--sync-lib`）：
-   ```bash
-   node workbench/scripts/init-episode.mjs "项目输出/<TOPIC_ID>"
-   ```
-2. 执行单集统一编译与交付前门禁（直接复用底座 `workbench/node_modules/.bin/tsc`，自动落盘 `文案/review/verify-episode.json` 供归档门禁校核）+ 可选无交互打包校验（未加 `--no-stills` 时自动复用静帧阶段的同一次 bundle，不重复打包）：
+## 2. 实拍素材 3 步批处理
+1. **批量下载与真实时长探查**：调 `tools/broll-fetch/fetch.mjs` 时，`--plan` **必须传相对 `--topic-dir` 的路径**（如 `--plan "素材/broll-plan.json"`，禁传重复前缀）。若 Node 访问 `cdn.pixabay.com` 触发 IPv6 超时，直接用 `curl -4` 将 Pixabay `medium` 1080p MP4 预取到 `~/.cache/event-media-v3/broll-raw/pixabay_<id>.mp4`，再重跑 `fetch.mjs` 走缓存完成标准化与 `manifest.json` 署名。独立下载 Wikimedia/候选片段时低并发 `<=2` 带 UA/Referer，Pixabay 排除 `animation/cartoon/illustration/vector/3d`，非交互脚本优先解析 `.local-tools/ffmpeg-full/ffmpeg` 或 `tools/shared/media-bin.mjs`；**先跑 `ffprobe -count_frames` 核实真实可解码帧数**（防容器头时长虚标或截断）。
+2. **精确切分、脚本防错与全切片首帧验收**：拼接触图直接用 `ffmpeg` `tile` 滤镜（环境无 `PIL`），临时 Python 脚本优先用 heredoc `python3 - << 'PY'`（避开 `<3.12` f-string 反斜杠语法错）。出接触图筛除主持人同框/硬字幕/台标/黑边片段；**切分 WebM/OGV 必把 `-ss` 放在 `-i` 之后**，裁切铺满 `1920x1080 30fps` 后跑 `ffprobe` + `cropdetect` 并拼 **1 张全切片首帧审片图**目视确认，再写 `Shot*.tsx`。若底片用于 `LoopingBgVideo` 且自带高反差文字/表格，`darkenOpacity >= 0.90`、`blurPx >= 6`。
+3. **台账与开源署名一次对齐**：
+   - **`asset-coverage.json` 帧区间零估算**：必须直接导入单集 `工程/src/cueMap.ts` 的 `splitShotByCues` 实算每个子分镜的 `fromFrame / durationInFrames / durationSec`，严禁用 `parent.duration / n` 均分估算；
+   - `evidence_doc` 的 `factId` / `sourceUrl` 必须直接由 `Shot*.tsx` 引用的 `evidence/Fxx.png` 文件名反推，严禁手抄错配；
+   - `CinematicHook` 多切片镜头（如 `S01-A`）须在 `asset-coverage.json` 同步登记全部切片文件名（`publicPath` / `assetPath` / `file`）与完整 `sourceUrls` / `sourceCredits`；
+   - 台账 `sourceUrl` 为 Wikimedia 时，`<PureEvidenceVideo source>` 必须包含 `Wikimedia`，含 `CC BY-SA` 许可时须在对应镜头（含 `bridge_data` 背景署名）及 `交付包/package.json` `disclaimer` 中同步写明完整许可号与作者。
+
+## 3. 高效验帧闭环（防反复冷启全量抽帧）
+1. **先 0 浏览器清零静态错误**：跑 `node tools/qa/verify-episode.mjs --topic "项目输出/<TOPIC_ID>" --no-stills` 秒级清零 TS 与 `cue()` 漏词（子镜关键卡用 `Math.min(c('...'), dur - 105)` 保 `>=3.5s` 读屏，收尾金句 `<= dur - 130` 保 `>=4.0s`）。
+2. **首次全量抽帧（直接非沙盒，设 `NotificationTimeoutSeconds: 180`）**：
    ```bash
    node tools/qa/verify-episode.mjs --topic "项目输出/<TOPIC_ID>" --bundle
    ```
-3. **90 帧 `OUTPUT_AUDIO_OFFSET` 三探针实测**（首次更换 Remotion 版本 / 音频格式时运行）：用 `renderMedia` 导出含 `f=15,45,75` 三点脉冲音效的极小 320×180 MP4，转 48kHz f32le WAV 做互相关，实测 AAC priming 帧偏置（如 Remotion `4.0.484 / aac / 48kHz / mp4` 下为 `+2048 samples = +1.280f @30fps`）。
+   单轮并发看完全部动效与原件静帧，**合并所有问题一次改完**。
+3. **局部快验 + 收尾单次全量**：修改 1–3 个镜头后先用 `node tools/qa/sample-stills.mjs "项目输出/<TOPIC_ID>" --frames "S04-B:2464,S06-B:3860"`（~8 秒）确认，定稿后再跑 1 次全量 `--bundle` 刷新 `verify-episode.json` 与 `hf-layout-report.json`。
+4. **3D 翻转、SVG 碰撞与原件目视重点**：3D 翻转采 `at + Math.round(dur * 0.7)` 避开 `0.5 * dur` 侧立死点；`HyperFramesLayoutProbe` 不查 `<svg>` 内部重叠与光栅原件裁字，目视重点核对 `DropCurveShot`、`BarCompareShot`、`FlowNodesShot`、`ChecklistPaperShot` 的标签与图形间隙、`EvidenceShot` 单行整句左右不裁字、`DivergeCurveShot` 绿升红降方向与 `yAxisLabel` 正向语义同向、`ChecklistPaperShot` 印章在 `0.7 * dur` 静帧可见且留屏 `>= 90f`（3s）；`QuoteCiteShot` 的 `speaker`/`roleTitle`/`citationTag` 同行展示须从紧控字防水平截断。
 
-## 2. 单 Chromium 实例局部快验 + 终审前单次全量抽帧
-禁止在循环中反复冷启单帧渲染，也禁止仅修改 1–3 个镜头就重跑全片 84 帧：
-- **调试期局部快验（~8 秒）**：仅针对刚改动的镜头执行 `node tools/qa/sample-stills.mjs --topic "项目输出/<TOPIC_ID>" --frames "S04-B:2464,S06-B:3860"`，肉眼确认构图、边框与标签无误；
-- **终审前单次全量抽帧**：全部改动定稿后再运行 **1 次** `node tools/qa/verify-episode.mjs --topic "项目输出/<TOPIC_ID>" --bundle`（自动清空并重渲 `工程/out/qa/`、复用 `workbench/node_modules/.remotion` 且隔离 webpack 缓存，不污染单集 `工程/node_modules`）。
-- **3D 翻转过渡采样公式（防 `rotY = 90°` 0px 死点）**：过渡态统一取 `at + Math.round(dur * 0.7)`（约 `35°` 立体斜透视），定格态取 `at + dur + 6`，**严禁取 `at + Math.round(dur * 0.5)`**。
-- **高频排版与受控母版防呆**：常规 `bridge_data` / `mechanism_canvas` 镜头优先复用 `src/lib/archetypes/` 的 8 大受控母版（`FlipRulesShot` / `CompareColumnsShot` / `CascadeTreeShot` / `SplitMechanismShot` / `EquationOutroShot` / `TimelineCruiseShot` / `DotSwarmLedgerShot` / `MetricBarsShot`，必传 `shotId` 与 `duration`）；定制镜头基于 `ShotFrame` 2.0 + `ShotHeader` + `helpers/motionRecipes.ts` 编写。`verify-episode.mjs` 与 `sample-stills.mjs` 抽帧时自动运行 `HyperFramesLayoutProbe` 并落盘 `文案/review/hf-layout-report.json`，直接阻断溢出裁切、压底栏、字高 `< 26px`、文本 `scale > 1.15`、SVG 贴边与 3D 空屏。
-
-## 3. EvidenceShot 原件取证 3 步校准
-1. 读取 `素材/evidence/manifest.json` 确认 `pageW`、`pageH`、`focusBox.{x,w,cx}` 以及词/行级 `anchorBoxes[]`（含精确 `x/y/w/h` 与 `bgLuminance`），**直接采用 `anchorBoxes` 坐标，严禁肉眼估算行高**。
-2. 宽幅正文（如 arXiv `w = 1101`）确保 `EvidenceShot.tsx` 采用自适应缩放 `Math.max(1.12, (1920 * 0.85) / Math.max(680, box.w))` 并夹紧 `endCx`，多锚点纵向跨度 `> 460px` 时自动跟摇，深底（`bgLuminance < 0.38`）自动切明暗双模笔触。
-3. `EvidenceShot.tsx` 已内置尾部 `16f` 安全退场夹紧；仍须核对每个 `Sequence` 的起止帧与 `cueMap.ts` 对应论点区间一致，避免口播切换主题后原件仍滞留屏幕。
-
-## 4. 派发独立终审 Subagent 前的一键自查
-1. 对照 `文案/research-dossier.json` 与 `文案/script.json` 逐项核对 `工程/src/shots/`、`素材/asset-coverage.json`、`交付包/` 中的论文编号、样本人群与机构名。
-2. **送审前静态防呆扫雷（目标 1 轮终审直过）**：
-   - `verify-episode.mjs` 已自动拦截 `cue()`/`scopedCue()` 漏词、**跨子分镜词轴越界静默夹紧（`0.03s` 闪现）**、子镜尾卡留屏 `< 1.0s` 与收尾 `short_sentence < 4.0s`；写分镜时关键卡片统一用 `Math.min(c('...'), dur - 105)` 保证 `>= 3.5s` 读屏，收尾金句用 `Math.min(c('...'), dur - 130)` 保证 `>= 4.3s >= 4.0s`；
-   - `pre-deliver-qa.mjs` 已自动拦截 `<EvidenceShot>`/`<SourceCredit>` 及 8 大母版缺 `duration`/`shotId`、单集根目录野生底座副本（`HF_STATIC_ROGUE_LIB_COPY`）、主内容区裸 `position: 'absolute'` 堆叠（`HF_STATIC_RAW_ABSOLUTE_LAYOUT`）、过期/失败的 `hf-layout-report.json`、`Date.now()`/`Math.random()`/`new Date()`、`preserve-3d` 挂 `filter`/`opacity`、`manifest.json` 越界坐标、未入档案的 arXiv/DOI 编号、母分镜实测 `> 28s` 与 `SourceCredit` 超宽；调试期间可加 `--no-sheet` 跳过拼图（正常跑也已支持 mtime 智能缓存）。
-3. 运行 `node workbench/scripts/cover-package.mjs --validate "项目输出/<TOPIC_ID>/交付包/package.json"` 与 `node tools/qa/pre-deliver-qa.mjs "项目输出/<TOPIC_ID>"`（确认 `ok: true, blockers: []`）。
-4. 仅在全量静帧时间戳晚于最后一次 `.tsx` 编辑、且肉眼逐张查完高风险帧（首尾/证据高亮/翻牌/左右对比卡/底栏）无遮挡无裁切后，再派发独立终审 `subagent`（终审通过后须落盘 `文案/review/final-review.json` 供归档门禁核验），争取 1 轮直过。
-5. **防重复终审硬上限**：要求终审报告区分 `[P0 阻断]` 与 `[P2 建议]`，**严禁因 P2 建议返工**；终审**最多 2 轮封顶**，第 2 轮只对修过的镜头做增量复核，P0 清零即刻归档；源码零改动时严禁重复派发终审。
+## 4. 送审前一键收尾与静态单测
+- **声音时间轴越界自检**：编写 `工程/src/soundTimeline.ts` 时，每个 `syncFrame` / `offsetFrames` 必须校验 `< 对应子镜 durationInFrames`（尤其 `S01-A <= 75f` 切点声效），严禁偏移越界掉入下一镜。
+- **8 平台交付包一次过清单**：① 标题上限（**主标题与 `altTitles` 同受约束**）：小红书 `20` 字、抖音/视频号/公众号/今日头条 `30` 字、B站/知乎 `40` 字、YouTube `100` 字；② **公众号必填 `summary`（摘要）与 `article`（`>= 120` 字正文）**；③ B站/YouTube `chapters` 标题映射为中文可读章节名（勿留 `act1`–`act6` 幕代号）。
+- **送审收尾一键预检**：`工程/src` 下任何 `.ts/.tsx/.json`（含 `workbench.ts`）、视觉素材或核心台账改动后，统一跑 `node tools/qa/deliver-prep.mjs "项目输出/<TOPIC_ID>" --bundle` 一次刷新静帧、DOM 几何与静态 QA 主凭证 `deliver-prep.json`（纯局部快调仍可先用 `sample-stills.mjs` 或 `pre-deliver-qa.mjs --no-sheet` 诊断）。
+- **改 `tools/qa/` 后的静态单测白名单（禁通配符）**：
+  ```bash
+  node --test tools/qa/tests/infra-guards.test.mjs tools/qa/tests/investigation-rules.test.mjs tools/qa/tests/workflow-audit-fixes.test.mjs
+  ```
+- **独立终审**：`deliver-prep` 全绿后派发干净上下文 Subagent 按 `references/final-review.md` 审检落盘 `文案/review/final-review.json`（仅 `[P0]` 返工；最多 2 轮全量终审，针对已修镜头的局部增量复核标 `"scope": "incremental"` 免计全量轮次），通过后无头归档。

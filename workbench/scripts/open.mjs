@@ -27,14 +27,14 @@ const args = process.argv.slice(2);
 const flag = (k) => args.includes(`--${k}`);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
 const PORT = Number(opt("port", "5198"));
-const positional = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--port", "--title"].includes(args[i - 1])));
+const positional = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--port", "--title", "--reason"].includes(args[i - 1])));
 
 const log = (s) => console.log(`[workbench] ${s}`);
 const die = (s, code = 1) => { console.error(`[workbench] ${s}`); process.exit(code); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const verifyPreDeliverQaBeforeArchive = (projectDir, srcDir) => {
-  const gate = evaluateArchiveGate(projectDir, srcDir);
+  const gate = evaluateArchiveGate(projectDir, srcDir, { mode: "deliver" });
   if (!gate.ok) {
     die(gate.error);
   }
@@ -94,12 +94,29 @@ if (positional[0]) {
   const srcDir = candidates.find((d) => existsSync(d) && readdirSync(d).some((f) => /^(Root|index|entry|workbench)\.tsx?$/.test(f)));
   if (!srcDir) die(`在 ${projectDir} 下找不到 Remotion 源码目录（src/ 或 remotion/src/）`, 2);
   if (delivering) {
-    if (!flag("skip-qa")) {
-      verifyPreDeliverQaBeforeArchive(projectDir, srcDir);
-    } else {
-      log("⚠ 已通过 --skip-qa 跳过前置 QA 门禁校验");
+    if (flag("skip-qa")) {
+      die(
+        '--skip-qa 已废除（禁止无留痕跳过 QA 门禁）。请运行 node tools/qa/deliver-prep.mjs "<选题目录>" --bundle 修复门禁；确需应急归档请使用 --force-archive --reason "<不少于6字理由>"。',
+        2,
+      );
     }
-    const entry = archiveFilm(wb, projectDir, srcDir, opt("title", undefined));
+    let archiveOpts = {};
+    if (flag("force-archive")) {
+      const reason = String(opt("reason", "") || "").trim();
+      if (Array.from(reason).length < 6) {
+        die('使用 --force-archive 必须同时提供不少于 6 个字的应急理由：--force-archive --reason "<具体原因>"', 2);
+      }
+      const gate = evaluateArchiveGate(projectDir, srcDir, { mode: "deliver" });
+      log(`⚠ 已启用 --force-archive 应急留痕归档（理由：${reason}）`);
+      archiveOpts = {
+        gateOverridden: true,
+        overrideReason: reason,
+        gateError: gate.ok ? null : gate.error,
+      };
+    } else {
+      verifyPreDeliverQaBeforeArchive(projectDir, srcDir);
+    }
+    const entry = archiveFilm(wb, projectDir, srcDir, opt("title", undefined), archiveOpts);
     log(`已归档 ${entry.title} → 成片库（${entry.id}）`);
   } else {
     linkFilmProject(wb, srcDir, log);

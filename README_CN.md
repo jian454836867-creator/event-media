@@ -1,11 +1,5 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/logo-mark-reverse.svg">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/brand/logo-mark.svg">
-  <img alt="event-media logo" src="./assets/brand/logo-mark.svg" width="84" height="84">
-</picture>
-
 # event-media (v3)
 
 <p>
@@ -17,14 +11,13 @@
 [![Remotion](https://img.shields.io/badge/Remotion-4.0-2563eb)](template/package.json)
 [![Workbench](https://img.shields.io/badge/Workbench-5198-10b981)](workbench/README.md)
 
-<img src="./assets/readme/cover.webp" width="100%" alt="event-media 镜头动效预览">
-
 </div>
 
 ## 项目简介
 
 `event-media` 是一套基于 [Remotion](https://www.remotion.dev/) 的私有端到端程序化视频生产流水线，整合了：
 
+- **ConflictLens 结构化冲突选题引擎**（`tools/conflict-lens/`）：三层 39 源 8 路并发采集、评论区反驳提取、双语防缝合聚类、四维正交一票否决、品味防火墙即时闭环，以及对齐编辑部母版的 `T1–T4` `Scene IR` 分镜交接，原生集成于工作台顶栏「新建选题」。
 - **152+ 动效镜头卡库**（`demos/`、`references/shots/`）：纯代码驱动的高清产品/UI 动效配方，配套严格 TypeScript 类型门禁与首中尾抽帧冒烟测试。
 - **豆包 TTS 3.0 口播配音与词轴字幕**（`tools/doubao-tts/`、`tools/narration/`）：配音前逐字审音签章门禁、火山流式服务级词轴、交付单段 48kHz 响度与 `<= -1.0 dBTP` 真峰值质检、自动 BGM 侧链闪避。
 - **可视化动效工作台与 8 平台封面工作室**（`workbench/`，端口 `5198`）：多轨时间轴精修、成片库切换、定稿快照（`定稿.json` 自动同步 `subtitles.srt`）、顶栏「封面与发布包」8 平台封面合成与硬校验（含 `公众号/文章.md` 与 `YouTube/subtitles.srt`），以及闲时串行批量渲染队列（渲染后自动运行音画质检与 3×4 抽帧）。
@@ -47,13 +40,16 @@ node workbench/scripts/new-topic.mjs "选题名称"
 ### 2. 豆包 TTS 3.0 审音、配音与旁白注入
 先配置 `tools/doubao-tts/.env`（模板见 [tools/doubao-tts/.env.example](tools/doubao-tts/.env.example)），再依次执行：
 ```bash
+# 校验阶段 0.5 白话台账（v2 剧本缺失 vernacular-ledger.json 将在配音前 0 费用硬阻断）
+node tools/doubao-tts/hotwords.mjs ledger-check "项目输出/<编号>/文案"
+
 # 扫描多音字与数字开头英文词（如 3D / 4K）
 node tools/doubao-tts/hotwords.mjs scan "项目输出/<编号>/文案"
 
 # 审音签章后验签
 node tools/doubao-tts/hotwords.mjs verify-pronunciation "项目输出/<编号>/文案"
 
-# 批量合成与 48kHz 真峰值质检（默认 1.12x）
+# 批量合成与 48kHz 真峰值质检（只读锁定 1.05x 基准语速，即 speed_pct = 5）
 python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir "项目输出/<编号>/文案"
 
 # 初始化 工程/src/ 后生成旁白、词轴字幕与闪避曲线
@@ -73,8 +69,9 @@ node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --title
 - Agent 创作规范：[SKILL.md](SKILL.md)
 - 全链路生产流程：[references/pipeline.md](references/pipeline.md)
 - 工作台使用指南：[workbench/GUIDE.md](workbench/GUIDE.md)
-- 模板说明：[template/TEMPLATE.md](template/TEMPLATE.md)
+- 编辑部受控母版选型索引：[references/editorial-archetypes-index.md](references/editorial-archetypes-index.md)
 - 豆包配音与旁白适配：[tools/doubao-tts/README.md](tools/doubao-tts/README.md) · [tools/narration/README.md](tools/narration/README.md)
+- 结构化冲突选题引擎：[tools/conflict-lens/README.md](tools/conflict-lens/README.md)
 - 论文与可溯源数据检索：[tools/paper-research/README.md](tools/paper-research/README.md)
 - 全时长叙事架构与合规角标：[references/narrative-architectures.md](references/narrative-architectures.md) · [references/compliance.md](references/compliance.md)
 

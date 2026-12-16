@@ -27,7 +27,7 @@
 1. **安全区锁定（与 `AGENTS.md` 严格对齐）**：
    - 底部居中（`bottom: 24px, fontSize: 46px`，占 `bottom 24–103px`，单条 `<= 22` 字）永久保留给口播字幕；
    - 右上角（`top: 48px, right: 72px, zIndex: 70`）保留给统一频道角标 `<ChannelBadge name="事件" />`；
-   - `<SourceCredit />` **默认停靠左下安全区 `placement="bottom-left"`**（锁定 `bottom: 114px, left: 76px, maxWidth: 780px`，占 `bottom 114–152px`，严格高于字幕区顶缘且避开左上角标题与 AI 标）；仅在左下区被特殊画面占用时显式切 `placement="top-left"`（`top: 48px, left: 76px`）；
+   - `<SourceCredit />` **默认停靠左下安全区 `placement="bottom-left"`**（锁定 `bottom: 114px, left: 76px, maxWidth: 780px`，占 `bottom 114–152px`，严格高于字幕区顶缘且避开左上角 `ShotHeader` 标题）；仅在左下区被特殊画面主体占用时切右下安全区 `placement="bottom-right"`（`bottom: 114px, right: 76px`）。**严禁新片显式传 `placement="top-left"`**（`pre-deliver-qa.mjs` 静态阻断；历史代码传 `top-left` 运行时自动映射至右下避让）；
    - 主内容卡片/公式/边框底沿必须 `bottom >= 176px`（严禁压角标或压字幕）。
 2. **视觉极度克制**：
    - 单行半透明暗玻璃胶囊（`fontSize: 20px`、`opacity: 0.78`、`maxWidth: 780px` 超长自动省略）；

@@ -1,129 +1,56 @@
 # pipeline — event-media-v3 八阶段制作流水线
 
-本文件定义 `event-media-v3` 深度调查与科普口播视频的唯一标准流水线（阶段 0–7）。所有选题（T1–T4 2.0）统一执行 `investigation` 硬门禁，具体几何安全区、口播禁用词、三级子分镜护栏与联网白名单均以仓库根 `AGENTS.md` 为唯一事实源。
-
-## 目录
-
-- 阶段 0：选题立项、一手调研与证据固化
-- 阶段 1：口播定稿与豆包审音配音
-- 阶段 2：视觉方向与镜头卡选型
-- 阶段 3：分镜与三级子分镜规划
-- 阶段 4：真实视频与原件取证素材采集
-- 阶段 5：逐镜头实现与静帧自检
-- 阶段 6：声音设计（本地 CC0 优先 + 卡拍/BGM）
-- 阶段 7：独立终检与无头归档交付
+本文件定义 `event-media-v3` 深度调查与科普口播视频的唯一标准流水线（阶段 0–7）。所有选题（T1–T4）统一执行 `investigation` 硬门禁；阈值数字以 `tools/shared/script-lint-rules.json` 与 `tools/shared/investigation-rules.mjs` 为单一事实源，跨阶段红线见 `AGENTS.md`。
 
 两处执行铁律：
-1. **证据先固化再深挖**：立项瞬间锁死 `文案/locked-evidence.json`，下游重跑 `research.mjs --topic-dir` 仅增量去重追加，永不覆盖早期已核实证据。
-2. **验收贯穿全程、默认不整片渲染**：每镜头完成即用 `node tools/qa/verify-episode.mjs` / `node tools/qa/sample-stills.mjs` 单 Chromium 静帧自检（产物每次清空并写入 `工程/out/qa/`，严禁裸跑 `npx remotion still`）。阶段 7 通过后直接 `--deliver --no-open` 无头归档入「成片库」，由用户在工作台审核定稿并在「导出库」触发渲染。
-
----
+1. **证据先固化再深挖，且前后道必须 100% 兑现（唯一事实源：`tools/shared/script-lint-rules.json -> upstreamFidelityContract`）**：立项瞬间锁死 `文案/locked-evidence.json`（自动区分 `primary_doc` 一手铁证与 `hook_lead` 舆情/视频切口），下游重跑 `research.mjs --topic-dir` 仅增量去重追加；同时以四道机器门禁强制兑现上游规划的硬核锚点与核心视觉母题，**核心设计意义是根治“前道精心筛选冲突与高潮视觉，后道僵尸锁库不写进剧本、或把数据/结构高潮偷懒做成纯文字列表卡糊弄过关”的上下游脱节**。
+2. **验收贯穿全程、默认不整片渲染**：开发期用 `verify-episode.mjs` / `sample-stills.mjs` 单 Chromium 静帧自检（产物写入 `工程/out/qa/`，严禁裸跑 `npx`）。阶段 7 统一走 `deliver-prep.mjs --bundle` + 独立终审 + `--deliver --no-open` 无头归档入「成片库」。
 
 ## 阶段 0：选题立项、一手调研与证据固化
+1. **立项**：工作台「新建选题」（ConflictLens 四维冲突过滤 + `Scene IR` 生产包）一键立项（或运行 `node tools/conflict-lens/src/cli.ts triage <briefId> approved` / `node workbench/scripts/new-topic.mjs "选题名称"`）。产物收口于 `项目输出/<编号>/`（含 `选题.json`、`文案/topic-brief.json`、`文案/scene-ir.json` 与 `文案/locked-evidence.json`）。
+2. **双轨增量深挖与舆情切口溯源升级**：按 `tools/paper-research/README.md` 显式开网（严禁把中文长标题/问句裸传给 `research.mjs search`）：① 学术轨拆 2–4 个核心短词 + `--en` 先不带 `--topic-dir` 预览，切题后再带 `--topic-dir "项目输出/<编号>"` 落盘；② 产业公告/研报/国标走 `add-fact --topic-dir` 入账；③ 对 `topic-brief.json -> hookLeads`（知乎/热榜/视频等 `evidenceRole: "hook_lead"` 线索），必须溯源补齐其背后的官方论文、财报或法规一手原件（若升级替换原切口，在阶段 0.5 台账标注 `"superseded_by": "F0x"`）；手动立项核验无误后 `lock --topic-dir` 冻结 `文案/locked-evidence.json`。
+3. **原件取证截图与即时读图首验**：显式开网运行 `node tools/evidence-capture/capture.mjs "项目输出/<编号>"`，抓取 2x 高清截图与 `anchorBoxes` 至 `素材/evidence/{F01.png..., manifest.json}`（优先对 `primary_doc` 一手原件做 `EvidenceShot` 纸面划线，避免拿热榜聚合页充当纸面铁证）；**抓取后立即用 `read_file` 逐张核验 `captured` 的 `Fxx.png`（剔除空白页并读清高亮句原文分子分母/家数），严禁拖到配音后写分镜时才首次看图**。
 
-1. **立项**：在工作台「新建选题」一键立项（系统通过 `recommendDurationTier(cand)` 按取证密度自动推荐并预选 T1–T4 2.0 档位，用户拍板或手动改档后立项），或运行 `node workbench/scripts/new-topic.mjs "选题名称"`。所有资料严格收口于 `项目输出/<编号>/`（`文案/`、`素材/`、`工程/`、`成片/`、`交付包/`）。
-2. **档位与叙事骨架**：按 `references/narrative-architectures.md` 锁定 T1–T4 2.0 时长档位（`T1 30–75s / T2 75s–4m / T3 4–10m / T4 10m+`）及 6 大叙事模型第 2/3 幕动态变阵策略。
-3. **双轨增量深挖一手档案**：按 `tools/paper-research/README.md` 显式开网执行双轨取证（**严禁把中文长标题/问句裸传给 `research.mjs search`**）：① 学术轨先拆 2–4 个核心实体短词 + `--en "<English academic terms>"` 不带 `--topic-dir` 试搜预览，确认切题后再带 `--topic-dir "项目输出/<编号>"`（或单篇 `arxiv` / `doi`）落盘，重洗未锁定草稿可加 `--replace-unlocked`；② 产业公告/研报/国标等非学术一手网页通过 `add-fact --topic-dir "项目输出/<编号>"` 规范入账；③ 手动立项核验无误后执行 `lock --topic-dir "项目输出/<编号>"` 冻结 `文案/locked-evidence.json`（雷达立项已自动冻结；脚本始终置顶保留锁定证据并去重追加至 `文案/research-dossier.json/.md` 与 `source-ledger.md`）。
-4. **原件取证截图**：显式开网运行 `node tools/evidence-capture/capture.mjs "项目输出/<编号>"`，抓取 2x 高清原件截图及词/行级精确坐标 `anchorBoxes` / `bgLuminance` 至 `素材/evidence/{F01.png..., manifest.json}`。
+## 阶段 0.5：口语转译台账（眼耳分流 + 锁定锚点对账）
+1. **产出 `文案/vernacular-ledger.json`**：对照 `research-dossier.json` 每条 `fact_id`（**必须完整覆盖 `locked-evidence.json` 中立项锁定的 `primary_doc` 一手核心锚点**；若某条立项锚点已被阶段 0 深挖出的更权威一手证据替代，须保留该条并显式填写 `"superseded_by": "F0x"`），填写 `plain_conclusion`、`rmb_or_sensory_anchor`、`spoken_source_alias`（`first`/`subsequent`）与 `visual_only_terms`（仅上画面 `SourceCredit`/`EvidenceShot`、禁念进 `tts_text`）。
+2. **机审联动**：`hotwords.mjs ledger-check` 与 `pre-deliver-qa.mjs` 联合调用 `validateVernacularLedger` + `validateLockedEvidenceConsumption`，在配音前 0 费用硬拦截 `fact_id` 失配、直译词、`visual_only_terms` 泄露以及“立项核心一手证据漏入台账或剧本未引用（僵尸锁库）”。
 
-**产出**：`文案/topic-brief.json`、`文案/locked-evidence.json`、`文案/research-dossier.json/.md`、`文案/source-ledger.md`、`素材/evidence/manifest.json`。
+## 阶段 1：口播定稿、飞书人工审稿与豆包审音配音
+1. **阶段 1A 纯享口播初稿（`文案/voiceover-draft.md`）**：按 `references/scriptwriter-persona.md` 撰写（禁预标 `S01..Sxx`，自然长短段变速、单台人民币/体感实账优先、平视陈述收尾）。
+2. **阶段 1B 落盘 `文案/script.json`（v2）、0 费用机审与逐数核销**：按母分镜 ID（`S01..Sxx`）落盘，每段必填 `fact_ids`（或合法 `fact_exempt`），`display_text` 与 `tts_text` 双轨独立（禁用 `hold_after_s`）。运行 `hotwords.mjs scan`、`hotwords.mjs ledger-check` 与 `tts_doubao_engine.py --lint-only --episode-dir "项目输出/<编号>/文案"` 清零硬阻断，再严格按 `references/script-ear-check.md` 完成 **6 项快速自检（含逐段数字/日期反查 `quote` 原文与 `Fxx.png` 截图对表，微调新增数字必重核）**。
+3. **阶段 1.5 飞书人工审稿硬门禁（必过，未同意严禁进入下一阶段）**：显式开网运行 `node tools/feishu-review/review-script.mjs "项目输出/<编号>"`（自动读取 `/Users/mr-jian/event-media-v3/key.txt` 飞书自建应用凭证，通过原生 `ws/v2` 长连接推送全文卡片并等待用户回复，后台任务设 `NotificationTimeoutSeconds: 1800` 被动唤醒）。若用户在飞书回复具体修改意见（脚本退出码 `10`），立即按意见修订 `文案/script.json` 并重推飞书审阅；唯有用户在飞书回复「同意 / 通过 / 可以 / ok」（或点击卡片通过按钮）并落盘 HMAC 防篡改签章 `文案/review/feishu-script-approval.json`（严格绑定 `spoken_text_hash`）后，才允许推进至配音与后续工序。
+4. **阶段 1.8/1.9 审音与批量配音**：完成 `pronunciation.json` 审音并通过 `hotwords.mjs verify-pronunciation` 后，显式开网运行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir "项目输出/<编号>/文案"`（自动强校验 `feishu-script-approval.json` 指纹与 HMAC），确认 `文案/review/audio_qa_report.json` 为 `PASS`。
 
----
-
-## 阶段 0.5：口语转译台账（眼耳分流）
-
-1. **产出 `文案/vernacular-ledger.json`**：对照 `文案/research-dossier.json` 的每条 `fact_id`，逐一填写 `plain_conclusion`（≤35 字纯口语结论，禁直译腔）、`rmb_or_sensory_anchor`（单台/单人人民币或体感换算）、`spoken_source_alias`（`first` 首次冠名 / `subsequent` 二次代称）与 `visual_only_terms`（仅上画面 `SourceCredit`/`EvidenceShot`、禁止念进 `tts_text` 的国标/型号/代码词）。
-2. **机审联动**：`validateVernacularLedger` 与 `pre-deliver-qa.mjs` 会硬拦截台账 `fact_id` 失配、直译词与 `visual_only_terms` 泄露到口播。
-
-**产出**：`文案/vernacular-ledger.json`。
-
----
-
-## 阶段 1：口播定稿、独立盲听与豆包审音配音
-
-1. **阶段 1A 纯享口播初稿（`文案/voiceover-draft.md`）**：严格按 `references/scriptwriter-persona.md` 撰写（**禁预标 `S01..Sxx` 槽位**；采用双峰节奏：长段 `100–145` 净字 + `2–4` 段 `56–75` 净字短段即 `10–13s`；取消“段尾必收金句”；数据优先单台/单人人民币或时间实账，严禁百分比报菜名、论文报幕腔、风控免责台词、`OB01–OB06` 开场黑名单与绝对禁用词）。
-2. **阶段 1B 落盘 `文案/script.json`（`schema_version: 2`）与 `LS01–LS12`**：按母分镜 ID（`S01..Sxx`，每段 `10s–28s`，严禁超 `28s`）落盘，顶层声明 `"schema_version": 2`，每段必填 `fact_ids: string[]`（为空时须提供合法 `fact_exempt: "hook" | "bookend" | "beat"`，`role` 仅管配音语气）。先运行 `node tools/doubao-tts/hotwords.mjs scan "项目输出/<编号>/文案"`（自动幂等冻结首版快照 `文案/provenance/v0-script.json`）与 `python3 tools/doubao-tts/tts_doubao_engine.py --lint-only --episode-dir "项目输出/<编号>/文案"` 通过 0 费用 `LS01–LS12` 听感门禁。
-3. **阶段 1.5 配音前独立盲听签章**：派干净上下文子代理按 `references/script-ear-check.md`（仅读 `vernacular-ledger.json`、`script.json`、`scriptwriter-persona.md`，禁读分镜）审查 E1–E4，调用 `node tools/doubao-tts/hotwords.mjs spoken-hash "项目输出/<编号>/文案/script.json"` 并落盘 `文案/review/script-ear-check.json`（`verdict: "PASS"`, `p0_count: 0`）。
-4. **阶段 1.8/1.9 审音与批量配音**：完成 `pronunciation.json` 逐段审音后运行 `hotwords.mjs verify-pronunciation`（两层词典 + 多义短词黑名单），再显式开网运行 `python3 tools/doubao-tts/tts_doubao_engine.py --episode-dir 项目输出/<编号>/文案`（发音签章 + LS01–LS12 + 盲听签章三锁齐备才联网，无需单独 `--test-connection`），产出 48kHz 单段 WAV、服务级词轴与 `文案/review/audio_qa_report.json`（确认 `PASS`）。
-
-**产出**：`文案/voiceover-draft.md`、`文案/script.json`、`文案/review/script-ear-check.json`、48kHz 分镜配音与词轴、`文案/review/audio_qa_report.json`。
-
----
-
-## 阶段 2：视觉方向与镜头卡选型
-
-1. **视觉与动效 tokens**：根据选题调性与主理人纪实/深拆质感锁定色板、字体、明暗节奏与动效性格 tokens（能量轴 + 调性轴，写入 `design-spec.md`；如需定调可先用纯 HTML/CSS 静态 styleframe 验证，不预渲染视频）。
-2. **目录驱动选卡映射**：按 `references/narrative-architectures.md` 与 `references/editorial-archetypes.md`（由 `assets/lib/catalog/catalog.ts` 自动生成）执行「故事段落 → 编辑部母版/过场/转场」映射。一种视觉母版全片避免连续重复，并在工作台素材库中实时预览确认。
-3. **单一事实源与契约护栏**：直接复用 `assets/lib/archetypes/` 的受控组件与 `assets/lib/helpers/motionRecipes.ts` 纯时间配方，严禁从 `demos/_legacy/` 拷贝旧 demo 绝对像素坐标、硬编码色值或固定帧号表。
-
-**产出**：`design-spec.md`（色板/字体/动效 tokens + 镜头卡映射表）。
-
----
+## 阶段 2：视觉方向与镜头卡选型（承接立项核心视觉母题）
+1. **视觉与动效 tokens**：按主理人纪实深拆质感锁定色板、字体与动效性格 tokens，写入 `design-spec.md`。
+2. **先读立项视觉契约再克制选卡**：**必先读取 `文案/topic-brief.json` 的 `visualMotifs`（`climaxSceneDescription` / `archetype`）与 `文案/scene-ir.json`**，再结合轻量索引 `references/editorial-archetypes-index.md` 选定组件并运行 `node tools/docs/gen-catalog-docs.mjs --inspect <组件名...>` 查详细 Props 与禁忌。**动效模板只在算关键账、核心机制与极重要单段原话（仅 `QuoteCiteShot` / `VoiceprintShot <= 56` 字，其余母版文本槽位一律 `<= 22` 字）时克制点缀**；分镜工程必须真实落地 `visualMotifs` 对应的母题族群（映射唯一事实源：`tools/shared/script-lint-rules.json -> upstreamFidelityContract.visualMotifFamilies`；`compile-shots.mjs` 与 `pre-deliver-qa.mjs` 硬拦截把数据对比/结构剖面高潮退化为纯文字列表卡的行为）。直接复用 `assets/lib/archetypes/` 与 `motionRecipes.ts`，严禁从 `demos/_legacy/` 拷源码（仅供工作台旧存档兼容）。
 
 ## 阶段 3：分镜与三级子分镜规划
-
-1. **帧级时间轴与三级嵌套**：依据阶段 1 锁定的母分镜配音时长，规划「幕/章 → 母分镜（`S01..Sxx`）→ 视觉子分镜（`Sxx-A/B/C`）」方案：`<9s` 不拆（`S01` 开场快切除外）、`9s–17s` 拆 `1–2` 子镜、`18s–28s` 拆 `2–3` 子镜。
-2. **四类子分镜职责与时长护栏**：
-   - `evidence_video`（`3.5s–7.0s`，`S01` 特例 `1.5s–2.5s`）：纯净证据原片，使用 `PureEvidenceVideo.tsx` 物理禁叠数据卡；
-   - `bridge_data`（`5.5s–14.0s`）：使用 `LoopingBgVideo.tsx` 低干扰过桥衬底 + `assets/lib/archetypes/` 受控叙事母版（或 `ShotFrame` 2.0 前景数据卡）；
-   - `evidence_doc`（`>= 8.0s`，相邻间隔 `>= 25s`）：使用 `EvidenceShot.tsx` 荧光黄双模笔触 + `anchorBoxes` 精确坐标；
-   - `mechanism_canvas`（`6.0s–14.0s`）：**默认使用** `assets/lib/archetypes/` 编辑部浅色 UI 受控母版（单一事实源 `assets/lib/catalog/catalog.ts`，共 68 个母版/过场 + 4 个转场遮罩 + 4 个原语，选型、Props 规范与禁忌详参 `references/editorial-archetypes.md`；默认 `light-ui` 皮肤配 `事件 / SHIJIAN` 品牌字墙，可切 `cut-desk` / `renzhi` / `xuge` / `zhangfei`）；仅在编辑部母版无法满足需求时才使用定制机制镜或其他动效，且全片动效类镜头中**编辑部母版与非编辑部动效比例必须 >= 8:2（非编辑部占比 <= 20%，由 `pre-deliver-qa.mjs` 硬门禁拦截）**；连续最多 2 个无视频画布/原件子镜，第 3 个必须切回视频类子镜换气。
-3. **落盘逐段素材台账**：生成 `素材/asset-coverage.json`（按子分镜粒度登记 `parentShotId`、`shotRole`、`visualType`、`durationSec`、`publicPath` 与来源留痕），确保去重真实动态影像占比 `>= 50%`、无连续 3 模板。
-4. **若用户指定强节奏 BGM**：按 `references/music-beat-sync.md` 先出音乐结构表，镜头边界锚到 `beatF(n)`。
-
-**产出**：`design-spec.md` 完整分镜表、`素材/asset-coverage.json`。
-
----
+1. **三级嵌套**：规划「幕/章 → 母分镜（`S01..Sxx`）→ 视觉子分镜（`Sxx-A/B/C`）」，四类子分镜（`evidence_video` / `bridge_data` / `evidence_doc` / `mechanism_canvas`）职责边界与时长护栏以 `AGENTS.md` 第 4–5 条及 `investigation-rules.mjs` 为准。
+2. **落盘逐段素材台账与硬配比门禁**：生成 `素材/asset-coverage.json`（登记 `parentShotId`、`shotRole`、`visualType`、`durationSec`、`publicPath` 与来源留痕）。全片硬门禁（唯一事实源 `script-lint-rules.json -> shotMixContract`）：纯净证据视频 `evidence_video >= 55%`（单镜 `3.5–14.0s`，按实际证据自由切分 `1–3` 子镜禁强拆凑模板）且必含真实查证视频 `real_footage`；动效模板总时长 `bridge_data + mechanism_canvas <= 25%`，纯画布动效 `mechanism_canvas <= 10%`；**严禁连续 2 个动效模板挨着用**（`bridge_data` 必挂循环背景视频衬底），且严禁连续 3 个无视频画布/原件子镜；T3/T4（或总长 `>= 180s`）去重 `real_footage >= 50%`。
+3. **若用户指定强节奏 BGM**：按 `references/music-beat-sync.md` 先出音乐结构表，镜头边界锚到 `beatF(n)`。
 
 ## 阶段 4：真实视频与原件取证素材采集
-
-严格执行三源真实视频优先级与留痕制度：
-1. **首选（P1 · `real_footage` → `素材/raw/`）**：全网真实搜索新闻现场、官方发布会、实测原片或用户实拍，登记 `sourceUrl` / `sourceNote`。严禁 `ffmpeg` 直连远程 HTTPS，一律先下载到本地再裁剪转码。
-2. **次选（P2 · `ai_video` → `素材/ai-video/`）**：仅在已查证无可用真实原片或需隐喻视觉时启用，登记 `realVideoSearchLog` / `prompt` / `fallbackReason` 并挂克制示意角标。
-3. **备选（P3 · `stock_broll` → `素材/broll/`）**：显式开网调用 `node tools/broll-fetch/fetch.mjs --topic-dir "项目输出/<编号>" --query "<英文动作词>" --name "<文件名>" --duration <秒>`（自动写 `manifest.json` 留痕），仅作过桥与环境衬底，**严禁冒充案件证据**。
-4. **帧数盘点**：编码前按 `.agents/skills/remotion-fast-qa/SKILL.md` 盘点全部 MP4 真实帧数，防止短片冻帧。
-
-**产出**：`素材/raw/`、`素材/broll/`、`素材/evidence/` 及已整理至 `工程/public/` 的媒体文件。
-
----
+1. **首选（P1 · `real_footage` → `素材/raw/`）**：搜索新闻现场、官方发布会或实测原片并登记 `sourceUrl` / `sourceNote`（先下载本地再裁剪转码，严禁 `ffmpeg` 直连远程 HTTPS）。
+2. **次选（P2 · `ai_video` → `素材/ai-video/`）**：仅无真实原片或需隐喻视觉时启用，登记 `realVideoSearchLog` / `prompt` / `fallbackReason` 并标明示意角标。
+3. **备选（P3 · `stock_broll` → `素材/broll/`）**：显式开网调用 `node tools/broll-fetch/fetch.mjs` 抓取环境衬底，**严禁冒充案件证据**。编码前盘点全部 MP4 真实帧数防冻帧。
 
 ## 阶段 5：逐镜头实现与静帧自检
-
-**前置条件**：运行 `node workbench/scripts/init-episode.mjs "项目输出/<编号>"` 自动初始化零 `node_modules` 的 `工程/` 骨架与白名单 `src/lib/`（自动剔除 `FlatPanel.tsx`、`helpers/camera.tsx` 与 `helpers/__tests__/`），**严禁在单集工程安装独立 `node_modules` 或裸跑 `npx`**，统一复用内置盘 `workbench/node_modules`。中途恢复或交接时可随时运行 `node tools/qa/episode-status.mjs "项目输出/<编号>"` 查看阶段完成度与下一步命令。
-
-1. **生成旁白与词轴**：运行 `node tools/narration/prepare.mjs 项目输出/<编号>/文案 项目输出/<编号>/工程 30` 与 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"`，产出 `src/narration.generated.json`、`src/narration.workbench.ts` 与 `src/cueMap.ts`。
-2. **子镜切分与声画咬合**：在母分镜内用 `splitShotByCues(parentId, from, duration, specs)` 吸附气口帧切分子镜，子镜内用 `scopedCue(parentId, sub.localOffset, sub.duration)` + `VoiceSync` 实现「读到哪、哪动起来」。正文数据卡统一用 `ShotFrame.tsx` 静态 Flex/Grid 布局，严禁主内容区手写绝对定位叠卡片。
-3. **引用组件与信源红线**：所有引用一手数据/原件的镜头挂载 `SourceCredit.tsx`（`bottom: 114, maxWidth: 780`，显式传实际帧数 `duration`）；全片保持右上角 `<ChannelBadge name="事件" />` 不断档；严禁 `preserve-3d` 直挂 `filter`/`opacity`；严禁使用 `before-after-slider-scrub`。
-4. **单 Chromium 静帧验收**：每批镜头完成后运行 `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"`（零依赖 `tsc` + `cue()` 零漏词门禁 + 单 Chromium 关键帧抽检，3D 翻转自动采 `0.7 * dur` 立体斜态）或 `node tools/qa/sample-stills.mjs`，肉眼逐帧核对构图/字锐度/底栏安全区。
-5. **写入 `src/workbench.ts`**：按 `references/workbench.md` §2–3 通过 `withNarration()` 导出时间线、子分镜组件、字幕与音频清单，确保工作台无损拆解。
-
-**产出**：零编译错误、零漏词的 `工程/src/` + `工程/out/qa/` 静帧档案 + `src/workbench.ts`。
-
----
+1. **初始化工程骨架**：运行 `node workbench/scripts/init-episode.mjs "项目输出/<编号>"`（零 `node_modules`、零 `npx`，进度诊断用 `node tools/qa/episode-status.mjs "项目输出/<编号>"`）。
+2. **生成旁白与词轴**：运行 `node tools/narration/prepare.mjs "项目输出/<编号>/文案" "项目输出/<编号>/工程" 30` 与 `node tools/cue-sync/build-cues.mjs "项目输出/<编号>"`。
+3. **声画实现与安全区**：用 `splitShotByCues` + `scopedCue` 实现子镜切分，正文用 `ShotFrame.tsx` Flex/Grid 布局，挂载 `SourceCredit.tsx`（默认 `bottom-left` 或避让切 `bottom-right`，禁 `top-left`）与右上角 `<ChannelBadge name="事件" />`。
+4. **开发期快验与清单**：用 `verify-episode.mjs` 或 `sample-stills.mjs` 抽帧核对，并按 `references/workbench.md` 写入 `src/workbench.ts`。
 
 ## 阶段 6：声音设计
+1. **本地 CC0 金库优先**：先跑 `python3 assets/scripts/sfx-source.py vault` 复用本机 `assets/audio/sfx-vault/`，缺特殊拟音再开网 `search`/`get`（自动生成 `audio-manifest.json` 与 `FREESOUND-CREDITS.md`）。
+2. **BGM 与钉帧**：BGM 首尾加 `24f` 淡入淡出并受 `bgm` inputProp 控制，同步入 `src/workbench.ts`；SFX 按 `sound-design.md` 扣除峰值滞后与输出偏移。
 
-**前置条件**：画面时间线已锁定（画面改动后必须全表重对 SFX 相对帧号）。
-
-1. **本地 CC0 金库优先**：按 `references/sound-design.md` 与 `references/sfx-sourcing.md`，先跑 `python3 assets/scripts/sfx-source.py vault` 从本机 `assets/audio/sfx-vault/` 秒取复用；仅缺特殊拟音时显式开网 `search` / `get`（下载后自动沉淀入库，并生成 `public/audio/sfx/audio-manifest.json` 与 `FREESOUND-CREDITS.md`）。调查模式严禁高频廉价电子提示音。
-2. **BGM 与淡入淡出**：选用合适 BGM（或 `assets/audio/bgm/` 备选），首尾必须加 `24f` `interpolate` 淡入淡出，并受 `bgm` inputProp 控制（方便导出库同时导出无 BGM 版），同步配置进 `src/workbench.ts`。
-3. **中央 SFX 表 + 相对钉帧**：使用 `SHOTS.x.from + offset` 或 `beatF(n)`，按 `sound-design.md §4.6` 扣除音源峰值滞后与实测 `OUTPUT_AUDIO_OFFSET`；>5s 样本显式给 `durationInFrames`。
-
-**产出**：带声工程（含 `bgm` inputProp、SFX 相对钉帧表、`audio-manifest.json` 与 `FREESOUND-CREDITS.md`）。
-
----
-
-## 阶段 7：独立终检与无头归档交付（默认不整片渲染）
-
-1. **8 平台交付包生成与硬校验**：运行 `node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（严禁自动生图，仅保留封面生图提示词与 8 平台发布文案/`公众号/文章.md`/`YouTube/subtitles.srt`）。
-2. **全量编译与前置 QA 门禁**：依次运行：
-   - `node tools/qa/verify-episode.mjs --topic "项目输出/<编号>"`（确认 `ok: true`，零 TS 错、零 `cue()` 漏词、静帧已刷新至 `工程/out/qa/`）；
-   - `node tools/qa/pre-deliver-qa.mjs "项目输出/<编号>"`（确认 `ok: true, blockers: []`，产出 `文案/review/pre-deliver-qa.json` 与 `clip-sheet.jpg`）。
-3. **独立终检（必做）**：派一个干净上下文 subagent 按 `references/final-review.md` 与 `references/aesthetic-rules.md` 逐镜头检查静帧、工程源码、数据出处一致性与音频清单，并将结论落盘至 `文案/review/final-review.json`（`{"verdict":"PASS","round":1,"p0Count":0,"reviewedAt":"..."}`）。终审报告强制区分 `[P0 阻断]` 与 `[P2 建议]`，仅 P0 触发返工，**最多 2 轮封顶**（第 2 轮仅增量复核改过镜头），源码零改动严禁重复派审。
-4. **无头归档交付**：终审 `PASS` 后执行：
-
-```bash
-node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-open --title "选题名称"
-```
-
-脚本自动校验 `pre-deliver-qa.json`、`verify-episode.json`（严禁 `--no-stills`）与 `final-review.json` 三凭证均通过且晚于工程源码及核心台账最新修改，归档进「成片库」并刷新索引后直接以退出码 `0` 结束（不启动 dev server、不弹出浏览器）。告知用户工作台地址 http://localhost:5198，由用户在工作台「成片库」审看定稿并在「导出库」触发渲染（渲染完成后自动触发 `tools/qa/post-render-qa.mjs` 输出 `*.qa.json` 与 `*.contact.jpg`）。
+## 阶段 7：一键预检、独立终审与无头归档（默认不整片渲染）
+1. **8 平台全中文交付包与生图提示词落盘**：运行 `node workbench/scripts/cover-package.mjs --topic <编号> --input <input.json>`（抖音默认 `9:16` 竖屏，小红书 `3:4`，其余横屏平台 `16:9`；**全 8 平台含 YouTube 的标题、正文与 `coverText` 封面 5 行花字一律使用中文**；严禁自动调生图 API 出图，但入参必须包含紧扣本集核心意象的 3 风格 `cinema`/`surreal`/`macro` 中英双语无字底图提示词，由工具自动扩写 `3:4`/`9:16`/`16:9` `promptsByRatio` 并强制落盘至 `交付包/生图提示词.md`、`文案/cover-prompts.md`、`交付包/package.json` 及各平台 `发布信息.{json,md}`）。
+2. **收尾三步闭环**：
+   ```bash
+   node tools/qa/deliver-prep.mjs "项目输出/<编号>" --bundle
+   # 派干净上下文 subagent 终审（或对已修镜头做 scope: "incremental" 增量复审，免计全量轮次） → 落盘 文案/review/final-review.json
+   node workbench/scripts/open.mjs "项目输出/<编号>/工程" --deliver --no-open --title "选题名称"
+   ```
+   `open.mjs --deliver` 通过 `tools/qa/archive-gate.mjs` 单一事实源强校验 `deliver-prep.json`（含 `toolVersion`、三域哈希及必在的 `hf-layout-report.json`）与 `final-review.json`，通过后无头归档进「成片库」并退出码 `0` 结束。告知用户工作台地址 http://localhost:5198 审看并在「导出库」触发渲染。

@@ -61,6 +61,13 @@ const FIELD_LABEL_ZH: Record<string, string> = {
   accentColor: '高亮强调色',
   leftTitle: '左侧标题',
   rightTitle: '右侧标题',
+  windowTitle: '原件窗口标题',
+  imageSrc: '原件截图路径',
+  docLines: '原文条款摘录',
+  docRows: '核验账本条目',
+  platform: '披露信源/平台',
+  sourceFootnote: '来源脚注',
+  deltaBadge: '变动幅度胶囊',
 };
 
 function labelForKey(key: string): string {
@@ -188,7 +195,7 @@ function deepClone<T>(val: T): T {
  * Applies flat dot-path overrides from Workbench Inspector (e.g. `{ "header.title": "...", "items.0.label": "..." }`)
  * back onto a cloned copy of the nested archetype props object without mutating the original.
  */
-export function applyFlatArchetypeOverrides<T extends Record<string, unknown>>(
+export function applyFlatArchetypeOverrides<T extends object>(
   baseProps: T,
   flatOverrides: Record<string, unknown> = {},
 ): T {

@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ConflictLens v2.3 · 结构化冲突过滤器与立项审阅台</title>
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --panel: #151921;
+      --panel-hover: #1b202b;
+      --border: #262d3d;
+      --text: #e8ecf4;
+      --muted: #8b95a7;
+      --accent: #4f8cff;
+      --accent-bg: rgba(79, 140, 255, 0.12);
+      --green: #30c48d;
+      --green-bg: rgba(48, 196, 141, 0.12);
+      --amber: #f5b041;
+      --amber-bg: rgba(245, 176, 65, 0.12);
+      --red: #f05252;
+      --red-bg: rgba(240, 82, 82, 0.12);
+    }
+    * { box-sizing border-box; box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      background: #101319;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0.3px; }
+    .brand span { font-size: 12px; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: var(--panel-hover); border-color: #3a455e; }
+    .btn-primary { background: var(--accent-bg); border-color: var(--accent); color: #9ec2ff; }
+    .btn-approve { background: var(--green-bg); border-color: var(--green); color: #7ce8be; font-weight: 600; }
+    .btn-stash { background: var(--amber-bg); border-color: var(--amber); color: #fbd085; }
+    .btn-reject { background: var(--red-bg); border-color: var(--red); color: #ff9b9b; }
+    .btn-mini { padding: 2px 7px; font-size: 11px; border-radius: 5px; }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 22px;
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 22px 28px;
+    }
+    @media (max-width: 1060px) { .layout { grid-template-columns: 1fr; } }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab {
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+    }
+    .tab.active {
+      background: var(--accent-bg);
+      color: #b4d0ff;
+      border-color: var(--accent);
+      font-weight: 500;
+    }
+    .diag-banner {
+      display: none;
+      background: #121722;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 15px;
+      margin-bottom: 16px;
+      font-size: 12.5px;
+    }
+    .diag-banner.open { display: block; }
+    .health-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 28px;
+      background: #12161f;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .health-pills { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+    }
+    .health-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin-bottom: 18px;
+    }
+    .card.focused {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(79, 140, 255, 0.3);
+    }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .badge.synergy { background: var(--accent-bg); border-color: var(--accent); color: #9ec2ff; }
+    .badge.veto { background: var(--red-bg); border-color: var(--red); color: #ff9b9b; }
+    .badge.warn { background: var(--amber-bg); border-color: var(--amber); color: #fbd085; }
+    .badge.approved { background: var(--green-bg); border-color: var(--green); color: #7ce8be; }
+    .tier-select {
+      width: auto !important;
+      margin-bottom: 0 !important;
+      padding: 2px 8px !important;
+      font-size: 11.5px !important;
+      border-radius: 999px !important;
+      background: #1d2331 !important;
+      color: #d5deef !important;
+      border: 1px solid #354159 !important;
+      cursor: pointer;
+    }
+    .pill-del { cursor: pointer; color: #ffb4b4; font-weight: 700; padding: 0 2px; }
+    .pill-del:hover { color: #fff; }
+    .card h2 { margin: 4px 0 12px; font-size: 19px; line-height: 1.4; }
+    .skeleton-box {
+      background: #10141c;
+      border-left: 3px solid var(--accent);
+      padding: 12px 15px;
+      border-radius: 6px;
+      font-size: 14.5px;
+      margin-bottom: 16px;
+      color: #eef3ff;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+    .dim-box {
+      background: #11151d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      font-size: 12.5px;
+    }
+    .dim-header { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 5px; }
+    .pass-tag { color: var(--green); }
+    .fail-tag { color: var(--red); }
+    .section-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin: 14px 0 8px;
+    }
+    .motif-list, .anchor-list { margin: 0; padding-left: 18px; font-size: 13.5px; }
+    .motif-list li, .anchor-list li { margin-bottom: 7px; }
+    .verified-pill {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--green-bg);
+      color: var(--green);
+      margin-right: 6px;
+    }
+    .triage-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .triage-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+    .reject-drawer, .pack-drawer {
+      display: none;
+      margin-top: 12px;
+      padding: 14px;
+      background: #10131a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .reject-drawer { border-color: var(--red); }
+    .pack-drawer { border-color: var(--green); }
+    .reject-drawer.open, .pack-drawer.open { display: block; }
+    .scene-row {
+      background: #141923;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+    .quick-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .quick-tag {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #1a202c;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .quick-tag.selected { border-color: var(--red); color: #ff9b9b; background: var(--red-bg); }
+    input[type="text"], input[type="number"], textarea, select {
+      width: 100%;
+      background: #0d1016;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      margin-bottom: 8px;
+      font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 64px; }
+    aside .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    aside h3 { margin: 0 0 10px; font-size: 14.5px; display: flex; justify-content: space-between; align-items: center; }
+    .rule-item { font-size: 12px; color: var(--muted); border-bottom: 1px dashed var(--border); padding: 7px 0; }
+    .rule-item strong { color: #ff9b9b; }
+    .standing-item {
+      font-size: 12px;
+      color: #c5d1e8;
+      border-left: 2px solid var(--amber);
+      padding-left: 8px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .source-row { padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 12px; }
+    .source-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .median-inline { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+    .median-inline input { width: 118px !important; margin-bottom: 0 !important; padding: 3px 6px !important; font-size: 11px !important; }
+    .source-list-scroll { max-height: 340px; overflow-y: auto; padding-right: 4px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 24px;
+      background: #1d2536;
+      border: 1px solid var(--accent);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 50;
+      max-width: 460px;
+    }
+    kbd {
+      background: #222938;
+      border: 1px solid #38435a;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>ConflictLens v2.3 · 结构化冲突过滤器</h1>
+      <span>防缝合语义聚类 × 评论区反驳切口 × 四维一票否决 × T1-T4 编辑部母版 Scene IR 直连</span>
+    </div>
+    <div class="top-actions">
+      <span style="font-size:12px;color:var(--muted)">快捷键: <kbd>J</kbd>/<kbd>K</kbd> 切换 <kbd>A</kbd> 立项 <kbd>S</kbd> 暂存 <kbd>R</kbd> 毙掉 <kbd>U</kbd> 撤销回滚</span>
+      <button onclick="rerunPipeline()">重跑本地线索过滤</button>
+      <button class="btn-primary" onclick="harvestAndFilter()">在线并发拉取 39 源并过滤</button>
+    </div>
+  </header>
+  <div class="health-strip" id="health-strip">
+    <div class="health-pills" id="health-pills">
+      <span style="color:var(--muted)">正在并发探活 6 大配合模块...</span>
+    </div>
+    <button class="btn-mini" onclick="fetchHealth(true)">重新实时体检</button>
+  </div>
+
+  <div class="layout">
+    <main>
+      <div class="tabs" id="tabs"></div>
+      <div class="diag-banner" id="diag-banner"></div>
+      <div id="cards-container"></div>
+    </main>
+
+    <aside>
+      <div class="panel">
+        <h3>品味防火墙 (rejected_patterns.json)</h3>
+        <p style="font-size:12px;color:var(--muted);margin-top:0">
+          增删常驻红线（如直输“禁止预制菜”）或黑名单词将<strong>即时重算</strong>待审卡片池；误毙卡片支持一键撤销回滚。
+        </p>
+        <div style="margin-bottom:8px;display:flex;flex-direction:column;gap:6px">
+          <input type="text" id="custom-rule-input" placeholder="新增淘汰红线（如：禁止预制菜 / 禁止「某词」）..." style="margin-bottom:0" />
+          <div style="display:flex;gap:6px">
+            <button style="flex:1" onclick="addStandingRule()">+ 写入红线并重算</button>
+            <button class="btn-stash" style="flex:1" onclick="compactRules()">归纳压缩负样本</button>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:2px">
+            <input type="text" id="custom-kw-input" placeholder="新增全局套路黑名单词..." style="margin-bottom:0;flex:1" />
+            <button onclick="addBlacklistKeyword()">+ 拉黑词</button>
+          </div>
+        </div>
+        <div class="section-label">常驻与母题归纳红线</div>
+        <div id="standing-rules-list"></div>
+        <div class="section-label">近期未归档毙稿记录</div>
+        <div id="rejected-history-list"></div>
+        <div class="section-label">词法黑名单（点击 × 可移除）</div>
+        <div id="blacklist-pills" class="badges"></div>
+      </div>
+
+      <div class="panel">
+        <h3><span>+ 手动投喂高势能/反驳线索</span></h3>
+        <select id="inject-tier">
+          <option value="high_potential">第一层：高势能信息源（论文/财报/工程复盘）</option>
+          <option value="public_sentiment">第二层：大众舆论反驳切口（评论区算账/误区）</option>
+          <option value="outlier_benchmark">第三层：对标频道异常爆款（&gt;=3x 中位数）</option>
+        </select>
+        <input type="text" id="inject-title" placeholder="线索标题（含具体冲突或异常现象）..." />
+        <textarea id="inject-summary" placeholder="输入核心事实数字、账本对比或评论区高赞反驳内容（至少 10 字）..."></textarea>
+        <input type="text" id="inject-url" placeholder="原始出处链接或 URN 标识（选填，用于防幻觉白名单锚定）..." />
+        <button class="btn-primary" style="width:100%" onclick="submitCustomSignal()">投喂线索并立即重算立项卡</button>
+      </div>
+
+      <div class="panel">
+        <h3>
+          <span>三层信源与基准管理 (<span id="sources-count">0</span> 源)</span>
+          <button class="btn-mini" onclick="toggleSourcesList()">展开/收起</button>
+        </h3>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+          可在线启停任意 RSS/API 信源，并直接修改对标频道播放中位数基准。
+        </div>
+        <div id="sources-panel-body" style="display:none">
+          <div class="source-list-scroll" id="sources-list"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const TIER_MAP = {
+      T1_60S_SLICE: 'T1 · 60秒极速爆款 (4拍穿透)',
+      T2_3M_MECHANISM: 'T2 · 2-4分钟深度拆解 (先果后因5幕)',
+      T3_8M_DEEP_DIVE: 'T3 · 5-10分钟专题调查 (深水区6幕)',
+      T4_15M_DOCUMENTARY: 'T4 · 10分钟+纪录长片 (零序幕+4章+终章)'
+    };
+    const ARCHETYPE_MAP = {
+      data_contrast: '悬殊数据动态对比',
+      system_breakdown: '黑盒系统结构拆解',
+      timeline_cascade: '崩溃链路时间线推演',
+      spatial_scale: '空间尺度与流向对比'
+    };
+    const ENGINE_MAP = {
+      llm: { label: 'LLM 在线主评', cls: 'approved' },
+      deterministic_heuristic: { label: '本地确定性引擎', cls: '' }
+    };
+    const REJECT_CATS = [
+      { key: 'common_sense_fluff', label: '太水 / 正确的废话' },
+      { key: 'unshootable_abstract', label: '视觉没法拍 / 纯嘴炮' },
+      { key: 'overwashed_cliche', label: '洗过八百遍的老生常谈' },
+      { key: 'weak_evidence', label: '缺乏硬核数据锚点' },
+      { key: 'ephemeral_gossip', label: '48h短命吃瓜' },
+      { key: 'cheap_marketing_tone', label: '廉价营销号味' }
+    ];
+
+    let state = { briefs: [], firewall: null, feeds: [], diagnostics: [] };
+    let currentTab = 'pending';
+    let focusedIndex = 0;
+    let selectedCategoryByCard = {};
+    let draftReasonByCard = {};
+    let draftBlockedKwByCard = {};
+    let openPackIds = {};
+    let openRejectIds = {};
+    let loadedPacks = {};
+    let sourcesExpanded = false;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3800);
+    }
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getFilteredBriefs() {
+      const briefs = Array.isArray(state.briefs) ? state.briefs : [];
+      const list = currentTab === 'vetoed'
+        ? briefs.filter(b => b.status === 'auto_vetoed' || b.status === 'rejected')
+        : briefs.filter(b => b.status === currentTab);
+      if (list.length === 0) focusedIndex = 0;
+      else if (focusedIndex >= list.length) focusedIndex = list.length - 1;
+      else if (focusedIndex < 0) focusedIndex = 0;
+      return list;
+    }
+
+    async function fetchHealth(force) {
+      try {
+        const res = await fetch('/api/health' + (force ? '?force=1' : ''));
+        const data = await res.json();
+        if (!res.ok || !data.health) return;
+        const wrap = document.getElementById('health-pills');
+        if (!wrap) return;
+        wrap.innerHTML = '<span style="color:var(--muted);font-weight:600">系统状态灯：</span>' +
+          data.health.modules.map(function (m) {
+            const color = m.level === 'green' ? 'var(--green)' : (m.level === 'amber' ? 'var(--amber)' : 'var(--red)');
+            const bg = m.level === 'green' ? 'var(--green-bg)' : (m.level === 'amber' ? 'var(--amber-bg)' : 'var(--red-bg)');
+            const tip = m.label + '：' + m.summary + (m.actionHint ? (' | 建议：' + m.actionHint) : '');
+            return '<span class="health-pill" style="border-color:' + color + ';background:' + bg + '" title="' + escapeHtml(tip) + '">' +
+              '<span class="health-dot" style="background:' + color + ';box-shadow:0 0 6px ' + color + '"></span>' +
+              '<strong>' + escapeHtml(m.label) + '</strong>' +
+              '<span style="color:' + color + '">' + escapeHtml(m.shortValue) + '</span>' +
+            '</span>';
+          }).join('');
+      } catch (_e) {
+        // ignore transient probe errors
+      }
+    }
+
+    async function fetchState() {
+      try {
+        const res = await fetch('/api/state');
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('加载状态失败: ' + (data.error || res.status));
+          return;
+        }
+        state.briefs = Array.isArray(data.briefs) ? data.briefs : [];
+        state.firewall = data.firewall || null;
+        state.feeds = Array.isArray(data.feeds) ? data.feeds : [];
+        render();
+        fetchHealth(false);
+      } catch (err) {
+        showToast('无法连接本地服务: ' + err.message);
+      }
+    }
+
+    async function rerunPipeline() {
+      showToast('正在执行跨语种语义聚类与四维一票否决...');
+      try {
+        const res = await fetch('/api/run-pipeline', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('执行失败: ' + (data.error || res.status));
+          return;
+        }
+        state.briefs = Array.isArray(data.briefs) ? data.briefs : [];
+        state.firewall = data.firewall || state.firewall;
+        currentTab = 'pending';
+        focusedIndex = 0;
+        render();
+        showToast('已刷新立项卡片池并更新每日 Markdown 简报');
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    async function harvestAndFilter() {
+      showToast('正在 8 路并发探测 39 个信源、提取评论反驳并执行四维过滤...');
+      try {
+        const res = await fetch('/api/harvest-and-filter', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('在线采集失败: ' + (data.error || res.status));
+          return;
+        }
+        state.briefs = Array.isArray(data.briefs) ? data.briefs : [];
+        state.firewall = data.firewall || state.firewall;
+        state.diagnostics = Array.isArray(data.diagnostics) ? data.diagnostics : [];
+        currentTab = 'pending';
+        focusedIndex = 0;
+        render();
+        fetchHealth(true);
+        const okFeeds = state.diagnostics.filter(d => d.ok).length;
+        showToast(data.harvestedLiveCount > 0
+          ? `连通 ${okFeeds}/${state.diagnostics.length} 源，抓取 ${data.harvestedLiveCount} 条新线索并完成过滤`
+          : `连通 ${okFeeds}/${state.diagnostics.length} 源，暂无跨门槛新增，已按本地线索池完成过滤`);
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    function renderDiagnostics() {
+      const banner = document.getElementById('diag-banner');
+      const diags = Array.isArray(state.diagnostics) ? state.diagnostics : [];
+      if (diags.length === 0) {
+        banner.className = 'diag-banner';
+        banner.innerHTML = '';
+        return;
+      }
+      const okCount = diags.filter(d => d.ok).length;
+      const failList = diags.filter(d => !d.ok);
+      banner.className = 'diag-banner open';
+      banner.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div>
+            <strong>最近一次在线采集诊断：</strong>
+            连通 <span style="color:var(--green)">${okCount}</span> / ${diags.length} 个信源
+            ${failList.length ? ` | 未连通 <span style="color:var(--amber)">${failList.length}</span> 个` : ''}
+          </div>
+          <button class="btn-mini" onclick="state.diagnostics=[];renderDiagnostics()">收起诊断</button>
+        </div>
+      `;
+    }
+
+    async function compactRules() {
+      try {
+        const res = await fetch('/api/firewall/compact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('归纳失败: ' + (data.error || res.status));
+          return;
+        }
+        if (data.firewall) state.firewall = data.firewall;
+        renderFirewall();
+        showToast(`已归纳压缩 ${data.compactedCount || 0} 条毙稿记录，提炼 ${(data.newStandingRules || []).length} 条母题防线`);
+      } catch (err) {
+        showToast('归纳请求失败: ' + err.message);
+      }
+    }
+
+    async function removeStandingRule(idx) {
+      try {
+        const res = await fetch('/api/firewall/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ standingRuleIndex: idx })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('删除失败: ' + (data.error || res.status));
+          return;
+        }
+        state.firewall = data.firewall || state.firewall;
+        if (Array.isArray(data.briefs)) state.briefs = data.briefs;
+        render();
+        showToast('已移除该条常驻红线并即时重算卡片池');
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    async function removeBlacklistWord(word) {
+      try {
+        const res = await fetch('/api/firewall/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ blacklistWord: word })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('移除失败: ' + (data.error || res.status));
+          return;
+        }
+        state.firewall = data.firewall || state.firewall;
+        if (Array.isArray(data.briefs)) state.briefs = data.briefs;
+        render();
+        showToast(`已从黑名单移除「${word}」并即时重算卡片池`);
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    async function addBlacklistKeyword() {
+      const input = document.getElementById('custom-kw-input');
+      const keyword = input.value.trim();
+      if (!keyword) return;
+      try {
+        const res = await fetch('/api/firewall/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keyword })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('添加失败: ' + (data.error || res.status));
+          return;
+        }
+        state.firewall = data.firewall || state.firewall;
+        if (Array.isArray(data.briefs)) state.briefs = data.briefs;
+        input.value = '';
+        render();
+        showToast(`已拉黑「${keyword}」并即时重算待审卡片`);
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    async function submitCustomSignal() {
+      const tier = document.getElementById('inject-tier').value;
+      const title = document.getElementById('inject-title').value.trim();
+      const summary = document.getElementById('inject-summary').value.trim();
+      const url = document.getElementById('inject-url').value.trim();
+      if (title.length < 4 || summary.length < 10) {
+        showToast('请填写至少 4 字标题与 10 字事实/争议摘要');
+        return;
+      }
+      try {
+        const res = await fetch('/api/signals/inject', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier, title, summary, url: url || undefined })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('投喂失败: ' + (data.error || res.status));
+          return;
+        }
+        document.getElementById('inject-title').value = '';
+        document.getElementById('inject-summary').value = '';
+        document.getElementById('inject-url').value = '';
+        state.briefs = Array.isArray(data.briefs) ? data.briefs : state.briefs;
+        state.firewall = data.firewall || state.firewall;
+        currentTab = 'pending';
+        focusedIndex = 0;
+        render();
+        showToast('线索已入池并完成跨层合簇与四维重算！');
+      } catch (err) {
+        showToast('投喂请求异常: ' + err.message);
+      }
+    }
+
+    function toggleSourcesList() {
+      sourcesExpanded = !sourcesExpanded;
+      document.getElementById('sources-panel-body').style.display = sourcesExpanded ? 'block' : 'none';
+    }
+
+    async function toggleFeedEnabled(feedId, nextEnabled) {
+      try {
+        const res = await fetch('/api/sources/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ feedId, enabled: nextEnabled })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('更新信源失败: ' + (data.error || res.status));
+          return;
+        }
+        state.feeds = Array.isArray(data.feeds) ? data.feeds : state.feeds;
+        renderSourcesPanel();
+        showToast(`已${nextEnabled ? '启用' : '停用'}信源 ${feedId}`);
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    async function saveFeedMedian(feedId) {
+      const inputEl = document.getElementById(`median-${feedId}`);
+      if (!inputEl) return;
+      const val = Number(inputEl.value);
+      if (!Number.isFinite(val) || val <= 0) {
+        showToast('请输入大于 0 的中位数播放量数值');
+        return;
+      }
+      try {
+        const res = await fetch('/api/sources/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ feedId, baselineMedianMetric: Math.round(val) })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('保存基准失败: ' + (data.error || res.status));
+          return;
+        }
+        state.feeds = Array.isArray(data.feeds) ? data.feeds : state.feeds;
+        renderSourcesPanel();
+        showToast(`已更新 ${feedId} 中位数基准为 ${Math.round(val).toLocaleString()}`);
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    function renderSourcesPanel() {
+      const feeds = Array.isArray(state.feeds) ? state.feeds : [];
+      const enabledCount = feeds.filter(f => f.enabled).length;
+      document.getElementById('sources-count').textContent = `${enabledCount}/${feeds.length}`;
+      const el = document.getElementById('sources-list');
+      if (!el) return;
+      el.innerHTML = feeds.map(f => {
+        const fid = escapeHtml(f.id);
+        return `
+          <div class="source-row">
+            <div class="source-top">
+              <div style="min-width:0;flex:1">
+                <div style="color:${f.enabled ? '#e8ecf4' : 'var(--muted)'};font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  ${escapeHtml(f.name)}
+                </div>
+                <div style="color:var(--muted);font-size:11px">${escapeHtml(f.tier)}</div>
+              </div>
+              <button class="btn-mini ${f.enabled ? 'btn-approve' : ''}" data-fid="${fid}" data-en="${f.enabled ? '1' : '0'}" onclick="toggleFeedEnabled(this.dataset.fid, this.dataset.en !== '1')">
+                ${f.enabled ? '已启用' : '已停用'}
+              </button>
+            </div>
+            ${f.tier === 'outlier_benchmark' ? `
+              <div class="median-inline">
+                <span style="color:var(--muted);font-size:11px">中位数基准:</span>
+                <input type="number" id="median-${fid}" min="100" step="1000" value="${Number(f.baselineMedianMetric || 100000)}" />
+                <button class="btn-mini" data-fid="${fid}" onclick="saveFeedMedian(this.dataset.fid)">存基准</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function changeCardTier(briefId, newTier) {
+      try {
+        const res = await fetch('/api/briefs/tier', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ briefId, tier: newTier })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('切换档位失败: ' + (data.error || res.status));
+          return;
+        }
+        if (Array.isArray(data.briefs)) state.briefs = data.briefs;
+        delete loadedPacks[briefId];
+        if (data.productionPack) loadedPacks[briefId] = data.productionPack;
+        else if (openPackIds[briefId]) {
+          const pRes = await fetch(`/api/downstream?briefId=${encodeURIComponent(briefId)}&tier=${encodeURIComponent(newTier)}`);
+          const pData = await pRes.json();
+          if (pData.pack) loadedPacks[briefId] = pData.pack;
+        }
+        renderCards();
+        showToast(`已切换卡片档位为 ${TIER_MAP[newTier] || newTier}`);
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    async function toggleDownstreamPreview(briefId) {
+      if (openPackIds[briefId]) {
+        delete openPackIds[briefId];
+        renderCards();
+        return;
+      }
+      const card = (state.briefs || []).find(b => b.id === briefId);
+      const currentTier = card ? card.recommendedTier : '';
+      if (!loadedPacks[briefId] || loadedPacks[briefId].targetTier !== currentTier) {
+        try {
+          const res = await fetch(`/api/downstream?briefId=${encodeURIComponent(briefId)}&tier=${encodeURIComponent(currentTier)}`);
+          const data = await res.json();
+          if (!res.ok || data.error) {
+            showToast('生成预览失败: ' + (data.error || res.status));
+            return;
+          }
+          if (data.pack) loadedPacks[briefId] = data.pack;
+        } catch (err) {
+          showToast('预览请求异常: ' + err.message);
+          return;
+        }
+      }
+      openPackIds[briefId] = true;
+      renderCards();
+    }
+
+    function renderTabs() {
+      const briefs = Array.isArray(state.briefs) ? state.briefs : [];
+      const counts = {
+        pending: briefs.filter(b => b.status === 'pending').length,
+        approved: briefs.filter(b => b.status === 'approved').length,
+        stashed: briefs.filter(b => b.status === 'stashed').length,
+        vetoed: briefs.filter(b => b.status === 'auto_vetoed' || b.status === 'rejected').length,
+      };
+      const defs = [
+        { id: 'pending', label: `待审立项卡片 (${counts.pending})` },
+        { id: 'approved', label: `已立项 & 分镜生产包 (${counts.approved})` },
+        { id: 'stashed', label: `暂存观察 (${counts.stashed})` },
+        { id: 'vetoed', label: `红线一票否决 & 已毙 (${counts.vetoed})` },
+      ];
+      document.getElementById('tabs').innerHTML = defs.map(t =>
+        `<button class="tab ${currentTab === t.id ? 'active' : ''}" data-tab="${escapeHtml(t.id)}" onclick="switchTab(this.dataset.tab)">${escapeHtml(t.label)}</button>`
+      ).join('');
+    }
+
+    function switchTab(tabId) {
+      currentTab = tabId;
+      focusedIndex = 0;
+      render();
+    }
+
+    function focusCard(idx) {
+      if (focusedIndex === idx) return;
+      focusedIndex = idx;
+      document.querySelectorAll('#cards-container .card').forEach((el, i) => {
+        el.classList.toggle('focused', i === focusedIndex);
+      });
+    }
+
+    function renderFirewall() {
+      if (!state.firewall) return;
+      document.getElementById('standing-rules-list').innerHTML =
+        (state.firewall.standingNegativeRules || [])
+          .map((r, idx) => `
+            <div class="standing-item">
+              <span style="flex:1">${escapeHtml(r)}</span>
+              <button class="btn-mini" title="删除此条常驻红线" onclick="removeStandingRule(${idx})">×</button>
+            </div>
+          `)
+          .join('') || '<div class="rule-item">暂无常驻红线</div>';
+
+      const activeHist = [...(state.firewall.rejectedHistory || [])]
+        .filter(r => !r.compactedIntoRule)
+        .reverse();
+      document.getElementById('rejected-history-list').innerHTML = activeHist.map(r => `
+        <div class="rule-item">
+          <div><strong>[${escapeHtml(r.category)}]</strong> ${escapeHtml(r.userOneLineReason)}</div>
+          <div style="margin-top:3px;color:#aeb7c8">选题：${escapeHtml(r.rejectedTitle)}</div>
+        </div>
+      `).join('') || '<div class="rule-item">全部历史记录已归纳至上方常驻防线</div>';
+
+      document.getElementById('blacklist-pills').innerHTML = (state.firewall.globalLexicalBlacklist || [])
+        .map(w => `
+          <span class="badge veto">
+            ${escapeHtml(w)}
+            <span class="pill-del" data-kw="${escapeHtml(w)}" title="移除黑名单词" onclick="removeBlacklistWord(this.dataset.kw)">×</span>
+          </span>
+        `).join('');
+    }
+
+    function renderCards() {
+      const list = getFilteredBriefs();
+      const container = document.getElementById('cards-container');
+      if (list.length === 0) {
+        container.innerHTML = `<div class="card" style="color:var(--muted);text-align:center;padding:42px">当前分组没有卡片</div>`;
+        return;
+      }
+      container.innerHTML = list.map((card, idx) => {
+        const ev = card.evaluation;
+        const safeId = escapeHtml(card.id);
+        const selectedCat = selectedCategoryByCard[card.id] || 'common_sense_fluff';
+        const draftReason = draftReasonByCard[card.id] || '';
+        const draftKw = draftBlockedKwByCard[card.id] || '';
+        const pack = loadedPacks[card.id];
+        const isPackOpen = Boolean(openPackIds[card.id]);
+        const isRejectOpen = Boolean(openRejectIds[card.id]);
+        const isFallback = String(card.engineDiagnostic || '').includes('失败回退');
+        const baseEng = ENGINE_MAP[card.evaluationEngine || 'deterministic_heuristic'] || ENGINE_MAP.deterministic_heuristic;
+        const engInfo = isFallback ? { label: 'LLM 异常回退', cls: 'warn' } : baseEng;
+        const canUndo = card.status === 'approved' || card.status === 'stashed' || card.status === 'rejected';
+
+        return `
+          <div class="card ${idx === focusedIndex ? 'focused' : ''}" id="card-${safeId}" onclick="focusCard(${idx})">
+            <div class="badges">
+              <select class="tier-select" data-id="${safeId}" onclick="event.stopPropagation()" onchange="changeCardTier(this.dataset.id, this.value)">
+                ${Object.entries(TIER_MAP).map(([tKey, tLabel]) => `
+                  <option value="${escapeHtml(tKey)}" ${card.recommendedTier === tKey ? 'selected' : ''}>${escapeHtml(tLabel)}</option>
+                `).join('')}
+              </select>
+              <span class="badge ${engInfo.cls}" title="${escapeHtml(card.engineDiagnostic || '')}">${escapeHtml(engInfo.label)}</span>
+              ${card.crossTierSynergy ? '<span class="badge synergy">跨语种/跨层势能交叉命中</span>' : ''}
+              ${(card.sourceTiersInvolved || []).map(t => `<span class="badge">${escapeHtml(t)}</span>`).join('')}
+              ${card.status === 'auto_vetoed' ? '<span class="badge veto">四维红线自动淘汰</span>' : ''}
+              ${card.status === 'rejected' ? '<span class="badge veto">人工毙稿沉淀</span>' : ''}
+              ${card.status === 'approved' ? '<span class="badge approved">已立项 & 生成 Scene IR 生产包</span>' : ''}
+              ${card.triageDecision && card.triageDecision.promotedTopicId ? `<span class="badge approved">项目输出/${escapeHtml(card.triageDecision.promotedTopicId)}</span>` : ''}
+            </div>
+
+            <h2>${escapeHtml(card.workingTitle)}</h2>
+
+            <div class="skeleton-box">
+              <strong>一句话冲突骨架：</strong>${escapeHtml(card.conflictSkeleton)}
+            </div>
+
+            <div class="grid-2">
+              <div class="dim-box">
+                <div class="dim-header">
+                  <span>1. 认知反差度</span>
+                  <span class="${ev.cognitiveContrast.passed ? 'pass-tag' : 'fail-tag'}">${ev.cognitiveContrast.passed ? 'PASS' : 'VETO 一票否决'}</span>
+                </div>
+                <div><strong>大众直觉 A：</strong>${escapeHtml(ev.cognitiveContrast.publicIntuition)}</div>
+                <div><strong>真实机制 B：</strong>${escapeHtml(ev.cognitiveContrast.actualMechanism)}</div>
+                ${ev.cognitiveContrast.vetoReason ? `<div style="color:var(--red);margin-top:4px">${escapeHtml(ev.cognitiveContrast.vetoReason)}</div>` : ''}
+              </div>
+              <div class="dim-box">
+                <div class="dim-header">
+                  <span>2. 事实颗粒度</span>
+                  <span class="${ev.factGranularity.passed ? 'pass-tag' : 'fail-tag'}">${ev.factGranularity.passed ? `PASS (${ev.factGranularity.verifiedAnchorCount}锚点)` : 'VETO 一票否决'}</span>
+                </div>
+                <div>${escapeHtml(ev.factGranularity.reasoning)}</div>
+                ${ev.factGranularity.vetoReason ? `<div style="color:var(--red);margin-top:4px">${escapeHtml(ev.factGranularity.vetoReason)}</div>` : ''}
+              </div>
+              <div class="dim-box">
+                <div class="dim-header">
+                  <span>3. 视觉可拍性</span>
+                  <span class="${ev.visualShootability.passed ? 'pass-tag' : 'fail-tag'}">${ev.visualShootability.passed ? 'PASS' : 'VETO 一票否决'}</span>
+                </div>
+                <div><strong>主导视觉模型：</strong>${escapeHtml(ARCHETYPE_MAP[ev.visualShootability.primaryVisualForm] || ev.visualShootability.primaryVisualForm)}</div>
+                <div>${escapeHtml(ev.visualShootability.reasoning)}</div>
+              </div>
+              <div class="dim-box">
+                <div class="dim-header">
+                  <span>4. 时效半衰期</span>
+                  <span class="${ev.halfLife.passed ? 'pass-tag' : 'fail-tag'}">${ev.halfLife.passed ? 'PASS' : 'VETO 一票否决'}</span>
+                </div>
+                <div><strong>分类：</strong>${escapeHtml(ev.halfLife.halfLifeCategory)}</div>
+                <div>${escapeHtml(ev.halfLife.reasoning)}</div>
+              </div>
+            </div>
+
+            <div class="section-label">硬核事实锚点（防幻觉信源白名单核验）</div>
+            <ul class="anchor-list">
+              ${(card.factAnchors || []).map(a => `
+                <li>
+                  <span class="verified-pill">${a.urlVerifiedInInput ? '已核验原始信源' : '未匹配输入源'}</span>
+                  ${escapeHtml(a.claim)}
+                  <span style="color:var(--muted)"> — ${escapeHtml(a.sourceTitle)} (${escapeHtml(a.sourceUrl)})</span>
+                </li>
+              `).join('')}
+            </ul>
+
+            <div class="triage-bar">
+              <div style="font-size:12.5px;color:var(--muted)">${escapeHtml(card.tierRationale)}</div>
+              <div class="triage-btns">
+                <button data-id="${safeId}" onclick="event.stopPropagation(); toggleDownstreamPreview(this.dataset.id)">预览口播与 Scene IR 分镜表</button>
+                ${canUndo ? `<button data-id="${safeId}" onclick="event.stopPropagation(); submitTriage(this.dataset.id, 'pending')">[U] 撤销回滚至待审</button>` : ''}
+                <button class="btn-approve" data-id="${safeId}" onclick="event.stopPropagation(); submitTriage(this.dataset.id, 'approved')">[A] 立项并生成生产包</button>
+                <button class="btn-stash" data-id="${safeId}" onclick="event.stopPropagation(); submitTriage(this.dataset.id, 'stashed')">[S] 暂存</button>
+                <button class="btn-reject" data-id="${safeId}" onclick="event.stopPropagation(); toggleRejectDrawer(this.dataset.id)">[R] 毙掉 + 一句话原因</button>
+              </div>
+            </div>
+
+            <div class="pack-drawer ${isPackOpen ? 'open' : ''}" id="pack-${safeId}" onclick="event.stopPropagation()">
+              ${pack ? `
+                <div style="font-weight:600;color:var(--green);margin-bottom:8px">
+                  声画严格对齐生产包（${escapeHtml(TIER_MAP[pack.targetTier] || pack.targetTier)} · 共 ${(pack.scenes || []).length} 幕 · 预计总时长 ${escapeHtml(pack.estimatedTotalDurationSec)}s）
+                </div>
+                ${(pack.scenes || []).map(sc => `
+                  <div class="scene-row">
+                    <div><strong>[${escapeHtml(sc.sceneId)}] ${escapeHtml(sc.phaseLabel)}</strong> (${escapeHtml(sc.startSec)}s - ${escapeHtml(sc.startSec + sc.durationSec)}s) · <code>${escapeHtml((sc.motionGraphicsSpec.recommendedArchetypes || []).join(' / ') || sc.motionGraphicsSpec.layoutType)}</code></div>
+                    <div style="margin-top:4px;color:#eef3ff"><strong>口播（说人话）：</strong>${escapeHtml(sc.spokenCopyDraft)}</div>
+                    <div style="margin-top:3px;color:var(--muted)"><strong>程序化画面动作：</strong>${escapeHtml(sc.motionGraphicsSpec.animationAction)}</div>
+                  </div>
+                `).join('')}
+              ` : '<div style="color:var(--muted)">加载生产包中...</div>'}
+            </div>
+
+            <div class="reject-drawer ${isRejectOpen ? 'open' : ''}" id="drawer-${safeId}" onclick="event.stopPropagation()">
+              <div style="font-size:12.5px;margin-bottom:8px;color:#ff9b9b">选择毙稿定性标签并输入一句话原因：</div>
+              <div class="quick-tags" id="tags-${safeId}">
+                ${REJECT_CATS.map(c => `
+                  <span class="quick-tag ${selectedCat === c.key ? 'selected' : ''}" data-id="${safeId}" data-cat="${escapeHtml(c.key)}" onclick="selectCat(this.dataset.id, this.dataset.cat)">${escapeHtml(c.label)}</span>
+                `).join('')}
+              </div>
+              <input type="text" id="reason-${safeId}" value="${escapeHtml(draftReason)}" data-id="${safeId}" oninput="draftReasonByCard[this.dataset.id]=this.value" placeholder="一句话毙稿原因..." />
+              <input type="text" id="blockkw-${safeId}" value="${escapeHtml(draftKw)}" data-id="${safeId}" oninput="draftBlockedKwByCard[this.dataset.id]=this.value" placeholder="可选：顺手拉黑的营销套路词（逗号分隔）..." />
+              <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button data-id="${safeId}" onclick="toggleRejectDrawer(this.dataset.id)">取消</button>
+                <button class="btn-reject" data-id="${safeId}" onclick="confirmReject(this.dataset.id)">确认毙掉并训练防火墙</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function render() {
+      renderTabs();
+      renderDiagnostics();
+      renderCards();
+      renderFirewall();
+      renderSourcesPanel();
+    }
+
+    function toggleRejectDrawer(cardId) {
+      if (openRejectIds[cardId]) delete openRejectIds[cardId];
+      else openRejectIds[cardId] = true;
+      const el = document.getElementById(`drawer-${cardId}`);
+      if (!el) return;
+      el.classList.toggle('open', Boolean(openRejectIds[cardId]));
+    }
+
+    function selectCat(cardId, catKey) {
+      selectedCategoryByCard[cardId] = catKey;
+      const group = document.getElementById(`tags-${cardId}`);
+      if (group) {
+        group.querySelectorAll('.quick-tag').forEach(pill => {
+          pill.classList.toggle('selected', pill.dataset.cat === catKey);
+        });
+      }
+    }
+
+    async function confirmReject(cardId) {
+      const reasonInput = document.getElementById(`reason-${cardId}`);
+      const kwInput = document.getElementById(`blockkw-${cardId}`);
+      const rejectReason = reasonInput ? reasonInput.value.trim() : (draftReasonByCard[cardId] || '').trim();
+      const kwRaw = kwInput ? kwInput.value.trim() : (draftBlockedKwByCard[cardId] || '').trim();
+      const blockedKeywords = kwRaw
+        ? kwRaw.split(/[,，;；]/).map(s => s.trim()).filter(s => s.length >= 2)
+        : [];
+      const rejectCategory = selectedCategoryByCard[cardId] || 'common_sense_fluff';
+      delete openRejectIds[cardId];
+      delete draftReasonByCard[cardId];
+      delete draftBlockedKwByCard[cardId];
+      await submitTriage(cardId, 'rejected', rejectCategory, rejectReason || '缺乏足够反常识深度或可拍性', blockedKeywords);
+    }
+
+    async function submitTriage(briefId, action, rejectCategory, rejectReason, blockedKeywords) {
+      try {
+        const res = await fetch('/api/triage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ briefId, action, rejectCategory, rejectReason, blockedKeywords })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('操作失败: ' + (data.error || res.status));
+          return;
+        }
+        state.briefs = Array.isArray(data.briefs) ? data.briefs : state.briefs;
+        state.firewall = data.firewall || state.firewall;
+        if (data.productionPack) loadedPacks[briefId] = data.productionPack;
+        else if (action !== 'approved') delete loadedPacks[briefId];
+        render();
+        if (action === 'approved') showToast('已立项！口播初稿与 Scene IR 分镜包已落盘');
+        else if (action === 'stashed') showToast('已移入暂存观察池');
+        else if (action === 'pending') showToast('已撤销回滚至待审状态');
+        else if (action === 'rejected') showToast('已毙掉并更新品味防火墙');
+      } catch (err) {
+        showToast('提交请求失败: ' + err.message);
+      }
+    }
+
+    async function addStandingRule() {
+      const input = document.getElementById('custom-rule-input');
+      const rule = input.value.trim();
+      if (!rule) return;
+      try {
+        const res = await fetch('/api/firewall/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rule })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showToast('添加失败: ' + (data.error || res.status));
+          return;
+        }
+        state.firewall = data.firewall || state.firewall;
+        if (Array.isArray(data.briefs)) state.briefs = data.briefs;
+        input.value = '';
+        render();
+        showToast('已添加常驻红线并即时完成待审池过滤');
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const tag = e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const list = getFilteredBriefs();
+      if (!list.length || !list[focusedIndex]) return;
+      if (e.key === 'j' || e.key === 'J') focusCard(Math.min(list.length - 1, focusedIndex + 1));
+      else if (e.key === 'k' || e.key === 'K') focusCard(Math.max(0, focusedIndex - 1));
+      else if (e.key === 'a' || e.key === 'A') submitTriage(list[focusedIndex].id, 'approved');
+      else if (e.key === 's' || e.key === 'S') submitTriage(list[focusedIndex].id, 'stashed');
+      else if (e.key === 'r' || e.key === 'R') toggleRejectDrawer(list[focusedIndex].id);
+      else if (e.key === 'u' || e.key === 'U') {
+        const st = list[focusedIndex].status;
+        if (st === 'approved' || st === 'stashed' || st === 'rejected') {
+          submitTriage(list[focusedIndex].id, 'pending');
+        }
+      }
+    });
+
+    fetchState();
+  </script>
+</body>
+</html>

@@ -18,6 +18,7 @@ import {
 export function compileEvolutionContext({
   narrativeType = '',
   platformId = '',
+  platformIds = /** @type {string[]} */ ([]),
   profileDir = resolveProfileDir(),
 } = {}) {
   const profile = loadProfileSafe(profileDir);
@@ -34,23 +35,51 @@ export function compileEvolutionContext({
 
   // Build <= 400-Token (<= 750 chars) fixed-budget prompt block
   const lines = [];
-  const hooks = Array.isArray(exemplars?.hooksByNarrative?.[narrativeType])
-    ? exemplars.hooksByNarrative[narrativeType].slice(0, 3)
-    : [];
-  if (hooks.length > 0) {
-    lines.push('【历史高留存开场范例】');
-    for (const h of hooks) {
+  const exactHooks =
+    narrativeType && Array.isArray(exemplars?.hooksByNarrative?.[narrativeType])
+      ? exemplars.hooksByNarrative[narrativeType].slice(0, 2)
+      : [];
+  if (exactHooks.length > 0) {
+    lines.push(`【历史高留存开场范例（${narrativeType}）】`);
+    for (const h of exactHooks) {
       lines.push(`- ${String(h.hook || '').slice(0, 75)}`);
+    }
+  } else if (
+    narrativeType &&
+    exemplars?.hooksByNarrative &&
+    typeof exemplars.hooksByNarrative === 'object'
+  ) {
+    const fallbackHooks = [];
+    for (const [nKey, arr] of Object.entries(exemplars.hooksByNarrative)) {
+      if (Array.isArray(arr) && arr.length > 0 && arr[0]?.hook) {
+        fallbackHooks.push({ nKey, hook: String(arr[0].hook) });
+        if (fallbackHooks.length >= 2) break;
+      }
+    }
+    if (fallbackHooks.length > 0) {
+      lines.push('【历史高留存开场范例（跨模型语感参考）】');
+      for (const fh of fallbackHooks) {
+        lines.push(`- [${fh.nKey}] ${fh.hook.slice(0, 72)}`);
+      }
     }
   }
 
-  const titles = Array.isArray(exemplars?.titlesByPlatform?.[platformId])
-    ? exemplars.titlesByPlatform[platformId].slice(0, 3)
-    : [];
-  if (titles.length > 0) {
-    lines.push(`【${platformId} 终稿标题范例】`);
-    for (const t of titles) {
-      lines.push(`- ${String(t.title || '').slice(0, 42)}`);
+  const targetPlatforms = [
+    ...new Set(
+      [...(platformId ? [platformId] : []), ...(Array.isArray(platformIds) ? platformIds : [])]
+        .map((p) => String(p || '').trim())
+        .filter(Boolean),
+    ),
+  ];
+  for (const pid of targetPlatforms) {
+    const titles = Array.isArray(exemplars?.titlesByPlatform?.[pid])
+      ? exemplars.titlesByPlatform[pid].slice(0, targetPlatforms.length > 1 ? 2 : 3)
+      : [];
+    if (titles.length > 0) {
+      lines.push(`【${pid} 终稿标题范例】`);
+      for (const t of titles) {
+        lines.push(`- ${String(t.title || '').slice(0, 42)}`);
+      }
     }
   }
 

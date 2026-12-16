@@ -190,7 +190,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
   'use strict';
   var centers=[100,305,510,715,920,1125,1330,1525];
   var stages=[
-    ['s-topic','topic','01 · 选题与立项','雷达发现 → 候选 → 建题'],
+    ['s-topic','topic','01 · 选题与立项','三层采集 → 四维否决 → Scene IR'],
     ['s-research','research','02 · 事实与证据','研究档案 → 原件取证'],
     ['s-script','script','03 · 叙事与分镜','脚本 → 母分镜 → 子镜头'],
     ['s-narration','narration','04 · 配音与时间轴','审音 → TTS → 词轴字幕'],
@@ -206,17 +206,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
   node('root','infra',810,37,'event-media-v3','端到端程序化视频生产平台','围绕可追溯事实、可复用镜头、单段旁白、可视化精修和自动质量门禁组成的视频生产系统。','选题和来源生成可审计内容；编排与工具生成可渲染工程；QA 决定能否进入出片与发布。',['选题方向、制作规则、受众与发布目标'],['Remotion 工程、旁白字幕、审核报告、成片与平台交付包'],['README_CN.md','references/pipeline.md','AGENTS.md'],'root');
   stages.forEach(function(s,i){node(s[0],s[1],centers[i],150,s[2],s[3],'这是端到端生产链的第 '+(i+1)+' 个主阶段。', '本阶段承接前序产物，输出后序所需资料。',[],[],[], 'stage');});
 
-  node('topic-tracks','topic',100,300,'赛道与配额','tracks.mjs · 定时分配','维护内容赛道、叙事模型、标题公式、时长档位与推荐镜头卡。','稳定赛道配额让雷达把扫描资源投向不同内容方向。',['平台规格、赛道权重、历史反馈'],['发现关键词、候选题、T1–T4 时长档位'],['tools/topic-radar/tracks.mjs']);
-  node('topic-curation','topic',100,440,'发现与候选筛选','radar · LLM curate','多源采集热点，按相关性、重复度、时效性与制作适配筛选。','候选经过筛选后，才进入人工选题或自动立项。',['关键词、热点信号、赛道配额'],['候选列表、风险提示、叙事建议'],['tools/topic-radar/radar.mjs','tools/topic-radar/llm-curate.mjs']);
-  node('topic-promote','topic',100,580,'立项与目录初始化','promote.mjs · 手动建题','候选立项后创建统一选题目录、制作 brief、封面提示和合规台账。','建题把候选从“想法”变成流程可读写的项目实体。',['选题标题、首选平台、时长档位'],['文案/、素材/、工程/、交付包/、成片/'],['tools/topic-radar/promote.mjs','workbench/scripts/new-topic.mjs'],'output');
-  node('topic-feedback','topic',100,720,'回标与反馈加权','win / flat / drop','回填选题结果并调整赛道有效权重，冷却近期反馈，抑制重复出题。','结果反馈改变后续扫描配额与候选排序，形成选题闭环。',['发布表现、人工回标'],['赛道权重与后续发现优先级'],['tools/topic-radar/radar.mjs','tools/topic-radar/gates.mjs']);
+  node('topic-tracks','topic',100,300,'三层势能采集','sources · comments · calibrator','8 路并发采集 39 个一手高势能、舆论反驳与对标 >=3x 异常爆款信源。','跨层信息势能差替代单一热榜爬虫，锁定反常识机制线索。',['39 个 RSS/API 信源、动态播放中位数'],['三层去重线索池、评论区高赞反驳'],['tools/conflict-lens/src/sources.ts','tools/conflict-lens/src/comments.ts','tools/conflict-lens/src/calibrator.ts']);
+  node('topic-curation','topic',100,440,'防缝合聚类与四维否决','matcher · evaluator','双语同义集防缝合聚类 + 四维正交一票否决 + URL 白名单防幻觉核验。','拒绝模糊总分和稀泥，任一维度不达标即自动淘汰。',['三层线索池、前置品味防火墙'],['待审立项卡片、四维判据快照'],['tools/conflict-lens/src/matcher.ts','tools/conflict-lens/src/evaluator.ts']);
+  node('topic-promote','topic',100,580,'立项与 Scene IR 交接','downstream · promote-bridge','按 T1(3幕)-T4(6幕) 生成编辑部母版 Scene IR 并原子创建统一选题目录。','立项瞬间固化真实 https 证据并交接分幕蓝图给下游生产会话。',['已审卡片、目标档位 T1–T4'],['选题.json、locked-evidence.json、scene-ir.json'],['tools/conflict-lens/src/downstream.ts','tools/conflict-lens/src/promote-bridge.ts','workbench/scripts/new-topic.mjs'],'output');
+  node('topic-feedback','topic',100,720,'品味防火墙闭环','feedback · compactor','毙稿一句话原因与自然语言红线即时重算卡片池，历史负样本自动归纳为母题防线。','负样本沉淀持续收紧前置防线，越审越准，支持一键撤销回滚。',['人工毙稿原因、常驻红线、黑名单词'],['rejected_patterns.json 与即时重算卡片池'],['tools/conflict-lens/src/feedback.ts','tools/conflict-lens/src/compactor.ts']);
 
   node('paper-research','research',305,300,'论文与公开信源','arXiv · OpenAlex · Crossref','检索论文、DOI、数据与新闻线索，抽取引用、样本、年份和数字。','研究候选汇入 research-dossier，成为脚本事实引用的可查依据。',['选题关键词、论文 ID、DOI'],['来源记录、研究事实、精确数字、引用链接'],['tools/paper-research/research.mjs','tools/paper-research/README.md'],'output');
   node('evidence-capture','research',305,440,'原件网页取证','Chrome · 页面锚点','按事实关键词定位网页原句，截图保存 focusBox、anchorBoxes 与亮度信息。','原件截图把文字事实连到可见证据，供 EvidenceShot 精确高亮。',['research-dossier.json 中的事实与 URL'],['素材/evidence/manifest.json、截图和行级坐标'],['tools/evidence-capture/capture.mjs']);
   node('dossier','research',305,580,'事实档案 SSOT','research-dossier.json','单一事实源保存事实编号、出处、原文、样本、研究限制和数字口径。','脚本、镜头出处、SourceCredit、QA 与交付引用必须回到同一档案。',['检索结果、网页原件、人工核查'],['可追溯事实 ID 与统一表述'],['AGENTS.md','references/compliance.md','tools/paper-research/research.mjs'],'guard');
   node('evidence-manifest','research',305,720,'证据素材清单','manifest.json · 来源坐标','登记媒体来源、锚点坐标、页面尺寸、素材性质和保存文件。','清单让“引用了什么”与“画面上显示什么”能双向对账。',['网页截图、原件图、媒体来源'],['可精确定位的 EvidenceShot 与资产台账'],['tools/evidence-capture/capture.mjs','tools/qa/pre-deliver-qa.mjs'],'output');
 
-  node('narrative-tiers','script',510,300,'叙事档位 T1–T4','30 秒 → 10 分钟+','按片长选择结构、字数预算、证据深度与分幕方式。','档位先锁定节奏预算，再约束脚本展开和资料覆盖量。',['平台目标、受众、时长'],['叙事结构、分幕与口播预算'],['references/narrative-architectures.md','tools/topic-radar/tracks.mjs']);
+  node('narrative-tiers','script',510,300,'叙事档位 T1–T4','30 秒 → 10 分钟+','按片长选择结构、字数预算、证据深度与分幕方式。','档位先锁定节奏预算，再约束脚本展开和资料覆盖量。',['平台目标、受众、时长'],['叙事结构、分幕与口播预算'],['references/narrative-architectures.md','tools/conflict-lens/src/downstream.ts']);
   node('persona','script',510,440,'口播人设与文案规则','实战派复盘口吻','脚本采用碎句、数据体感化比喻；避开禁用表达和视觉序号。','persona 约束进入脚本写作，也由 TTS 前 lint 与交付 QA 再次检查。',['叙事结构、事实档案、文案人格'],['script.json 母分镜台词与视觉意图'],['references/scriptwriter-persona.md','SKILL.md'],'guard');
   node('script','script',510,580,'剧本与分镜脚本','script.json · research-dossier','每个 Sxx 母分镜包含完整口播，绑定来源与事实；视觉按 1:N 子镜头细化。','事实先决定可讲内容；脚本再决定镜头时长、证据类型和字幕节奏。',['research-dossier.json、选题 brief、叙事档位'],['母分镜台词、镜头规划、source IDs'],['references/pipeline.md','references/narrative-architectures.md','AGENTS.md'],'output');
   node('subshots','script',510,720,'三级嵌套镜头','幕 → 母分镜 → 视觉子镜','母分镜 10–28 秒；按时长拆 evidence_video、bridge_data、evidence_doc 或 mechanism_canvas。','拆分让一段连续旁白对应多段换镜，并按角色套用纯粹性和时长规则。',['script.json、旁白词轴、asset-coverage'],['有类型、有时长、有父子关系的 Shot*.tsx 子镜头'],['AGENTS.md','tools/shared/investigation-rules.mjs','references/narrative-architectures.md'],'guard');

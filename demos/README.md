@@ -25,7 +25,7 @@ video-shotcraft，合适的文案换成它的宣传语——拿去给自己的�
 共享依赖（copy demo 时把用到的一并带上并改 import 路径）：
 
 - `_fixtures/Brand.tsx` — video-shotcraft 品牌件：「镜刻」标志 `<ShotcraftMark>`（可分段描出）、字标
-  `<ShotcraftWordmark>`、品牌色 `BRAND`、宣传文案库 `PITCH`（规范见 `assets/brand/BRAND.md`）。仅依赖 react。
+  `<ShotcraftWordmark>`、品牌色 `BRAND`、宣传文案库 `PITCH`。仅依赖 react。
 - `_fixtures/Look.tsx` — 第二轮的视觉系统：8 套调色板 `LOOKS`（暗场 midnight / aurora / ember / graphite / lime，
   亮场 paper / porcelain / sand）、字号阶梯 `TYPE` 与 `type()`、带主光/余光/地平线光带/暗角/颗粒的
   舞台 `<Stage>`、透视网格地面 `<GridFloor>`、确定性浮尘 `<Dust>`、单次扫光 `<Sheen>`、

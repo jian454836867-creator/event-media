@@ -20,6 +20,174 @@
   "parentShotDurationToleranceSec": 0.05,
   "parentShotMaxNetChars": 148,
   "openingCheckNetChars": 195,
+  "ttsPacing": {
+    "defaultSpeedPct": 5,
+    "maxPerShotSpeedDeltaPct": 4,
+    "roleSpeedDeltaPct": {
+      "hook": 0,
+      "setup": 0,
+      "explain": 0,
+      "tension": 0,
+      "causal_step": 0,
+      "turn": -2,
+      "climax": -2,
+      "payoff": -3,
+      "bookend": -3
+    },
+    "sameActSegmentGapSec": 0.5,
+    "crossActChapterGapSec": 0.9,
+    "intraBlockMinBoundaryGapSec": 0.5,
+    "standaloneBlockRoles": [
+      "turn",
+      "climax",
+      "payoff",
+      "bookend"
+    ],
+    "duckingAttackSec": 0.06,
+    "duckingReleaseSec": 0.65,
+    "postTtsSpeakingCpmRange": [350, 465]
+  },
+  "defaultContractLock": {
+    "defaultVoiceId": "multi_male_youyoujunzi_v3_uranus_bigtts",
+    "defaultSpeedPct": 5,
+    "defaultThemeId": "light-ui",
+    "defaultFps": 30,
+    "defaultOutroHoldSec": 2.0,
+    "legacyExemptTopicIds": [
+      "001EV-2026-12-06-01",
+      "002EV-2026-12-07-01",
+      "003EV-2026-12-08-01",
+      "004EV-2026-12-08-02",
+      "005EV-2026-12-08-03",
+      "006EV-2026-12-08-04",
+      "007EV-2026-12-09-01",
+      "008EV-2026-12-09-02",
+      "009EV-2026-12-09-03",
+      "010EV-2026-12-09-04",
+      "011EV-2026-12-09-05",
+      "012EV-2026-12-09-06",
+      "013EV-2026-12-10-01",
+      "016EV-2026-12-12-01",
+      "018EV-2026-12-12-03"
+    ]
+  },
+  "feishuScriptApproval": {
+    "requiredForSchemaV2": true,
+    "receiptRelativePath": "文案/review/feishu-script-approval.json",
+    "credentialsRelativePath": "key.txt",
+    "approveKeywords": [
+      "同意",
+      "通过",
+      "可以",
+      "没问题",
+      "准",
+      "准了",
+      "过",
+      "过了",
+      "行",
+      "好",
+      "好的",
+      "ok",
+      "okay",
+      "approve",
+      "approved",
+      "pass",
+      "yes",
+      "lgtm"
+    ],
+    "preGateTopicIds": [
+      "001EV-2026-12-06-01",
+      "002EV-2026-12-07-01",
+      "003EV-2026-12-08-01",
+      "004EV-2026-12-08-02",
+      "005EV-2026-12-08-03",
+      "006EV-2026-12-08-04",
+      "007EV-2026-12-09-01",
+      "008EV-2026-12-09-02",
+      "009EV-2026-12-09-03",
+      "010EV-2026-12-09-04",
+      "011EV-2026-12-09-05",
+      "012EV-2026-12-09-06",
+      "013EV-2026-12-10-01",
+      "016EV-2026-12-12-01",
+      "018EV-2026-12-12-03",
+      "019EV-2026-12-13-01",
+      "020EV-2026-12-13-02"
+    ]
+  },
+  "shotMixContract": {
+    "minEvidenceVideoRatio": 0.55,
+    "maxMotionTemplateRatio": 0.25,
+    "maxMechanismCanvasRatio": 0.10,
+    "maxConsecutiveMotionTemplates": 1,
+    "maxConsecutiveNonVideoShots": 2,
+    "evidenceVideoMaxSec": 14.0,
+    "requireRealFootageForNewTopics": true,
+    "preGateTopicIds": [
+      "001EV-2026-12-06-01",
+      "002EV-2026-12-07-01",
+      "003EV-2026-12-08-01",
+      "004EV-2026-12-08-02",
+      "005EV-2026-12-08-03",
+      "006EV-2026-12-08-04",
+      "007EV-2026-12-09-01",
+      "008EV-2026-12-09-02",
+      "009EV-2026-12-09-03",
+      "010EV-2026-12-09-04",
+      "011EV-2026-12-09-05",
+      "012EV-2026-12-09-06",
+      "013EV-2026-12-10-01",
+      "016EV-2026-12-12-01",
+      "018EV-2026-12-12-03",
+      "019EV-2026-12-13-01",
+      "020EV-2026-12-13-02",
+      "021EV-2026-12-14-01"
+    ]
+  },
+  "acousticCalibration": {
+    "commaPauseSec": 0.095,
+    "sentenceEndPauseSec": 0.445,
+    "speakingCharsPerSec": 5.6,
+    "defaultInterBlockGapSec": 0.5,
+    "crossActChapterGapSec": 0.9,
+    "hammerMinPauseMs": 1000,
+    "hammerMaxShortClauseChars": 6
+  },
+  "tierRhythmContracts": {
+    "T1": {
+      "netCharsRange": [155, 390],
+      "targetSilenceRatio": [0.12, 0.20],
+      "questionQuota": [1, 2],
+      "hammerBeatQuota": [0, 1],
+      "visualWindowQuota": [0, 0],
+      "visualWindowSecRange": [0, 0]
+    },
+    "T2": {
+      "netCharsRange": [360, 1150],
+      "targetSilenceRatio": [0.12, 0.22],
+      "questionQuota": [2, 3],
+      "hammerBeatQuota": [0, 2],
+      "visualWindowQuota": [0, 0],
+      "visualWindowSecRange": [0, 0]
+    },
+    "T3": {
+      "netCharsRange": [1150, 2950],
+      "targetSilenceRatio": [0.12, 0.22],
+      "questionQuota": [3, 4],
+      "hammerBeatQuota": [0, 3],
+      "visualWindowQuota": [0, 0],
+      "visualWindowSecRange": [0, 0]
+    },
+    "T4": {
+      "netCharsRange": [2950, 7500],
+      "targetSilenceRatio": [0.12, 0.18],
+      "questionQuota": [3, 6],
+      "hammerBeatQuota": [0, 5],
+      "visualWindowQuota": [0, 0],
+      "visualWindowSecRange": [0, 0],
+      "circuitBreakerMaxNetChars": 550
+    }
+  },
   "openingBlacklist": [
     {
       "id": "OB01_WHAT_YOU_PAID_FOR",
@@ -208,9 +376,6 @@
       "DRAM",
       "^\\d+(?:\\.\\d+)?(?:GB|TB|MB)$"
     ],
-    "questionSegRatioMinSegments": 6,
-    "questionSegRatioWarn": 0.25,
-    "questionSegRatioBlock": 0.34,
     "openerPrefixLen": 4,
     "openerRepeatWindow": 4,
     "openerRepeatWarn": 2,
@@ -219,7 +384,9 @@
     "pacingCvBlock": 0.12,
     "pacingMinShortCharsBlock": 95,
     "pacingCvWarn": 0.16,
-    "shortSegmentMinNetChars": 56,
+    "maxConsecutiveLongSegmentsWarn": 4,
+    "longSegmentThresholdNetChars": 110,
+    "shortSegmentMinNetChars": 48,
     "shortSegmentMaxNetChars": 75,
     "institutions": [
       "集邦",
@@ -304,6 +471,156 @@
       "beat"
     ],
     "beatMaxCount": 1,
-    "beatMaxNetChars": 55
+    "beatMaxNetChars": 55,
+    "closingSegmentsWindow": 2,
+    "imperativeChecklistPatterns": [
+      "第[一二三四1-4][，、：:\\s][^。！？!?\\n]{1,30}第[二三四2-4]",
+      "(?:一看|二看|三看|一查|二查|第一条|第二条)",
+      "(?:记住(?:这)?[一两三1-3]条(?:铁律|口诀|原则)?|请务必记住|照着这[一两三1-3]步做|只要盯死这[一两三1-3]个)"
+    ],
+    "requireConcreteOpening": true,
+    "maxConsecutiveAbstractSegments": 2,
+    "maxConsecutiveAbstractNetChars": 220,
+    "maxConsecutiveAbstractDurationSec": 45.0,
+    "breathTagMinMs": 400,
+    "breathTagMaxMs": 900,
+    "beatTagMinMs": 1000,
+    "beatTagMaxMs": 1800,
+    "maxBreathPerSegment": 1,
+    "maxBeatPerSegment": 2,
+    "ttsVisualSymbolPatterns": [
+      "(?:[A-Za-zµμΩ℃元千百十万亿]+)\\s*/\\s*(?:[A-Za-z0-9²³㎡]+)",
+      "[<>≤≥≠≈]",
+      "\\d+(?:\\.\\d+)?%?\\s*[~～–—]\\s*\\d+(?:\\.\\d+)?%"
+    ],
+    "epistemicLevels": [
+      "verified_actual",
+      "correlation_not_causation",
+      "lab_or_pilot_only",
+      "projected_estimate",
+      "contested_claim"
+    ],
+    "clauseRhythmMinSegments": 4,
+    "clauseMedianRange": [7.0, 14.0],
+    "clauseP90Max": 20.0,
+    "ttsClauseHardMaxChars": 24,
+    "pseudoQuestionPatterns": [
+      "(?:那么|那)(?:接下来)?[^。！？!?]{0,12}(?:是怎么(?:实现|做|运作)的呢|到底是什么呢)[？?]"
+    ],
+    "silenceQuotaMinSegments": 6,
+    "exactLargeNumberWarnMinCount": 2,
+    "t4CircuitBreakerPatterns": [
+      "等一下",
+      "等等",
+      "你可能会问",
+      "刚才不是说",
+      "说到这儿",
+      "停下来想",
+      "反过来想"
+    ]
+  },
+  "upstreamFidelityContract": {
+    "purpose": "确保立项阶段通过四维冲突筛选锁定的「硬核事实锚点 (locked-evidence.json)」与「核心视觉母题高潮 (visualMotifs / scene-ir.json)」100% 穿透至口播剧本、配音审校、三级分镜编译与阶段 7 终审交付，根治“前道精心规划、后道僵尸锁库不引用或降级成纯文字列表卡糊弄过关”的上下游脱节。",
+    "lockedEvidenceCitationPolicy": {
+      "maxRequiredPrimaryCitations": 3,
+      "supersededByField": "superseded_by",
+      "hookLeadHostPatterns": [
+        "(?:^|\\.)zhihu\\.com$",
+        "(?:^|\\.)douyin\\.com$",
+        "(?:^|\\.)iesdouyin\\.com$",
+        "(?:^|\\.)toutiao\\.com$",
+        "(?:^|\\.)v2ex\\.com$",
+        "(?:^|\\.)youtube\\.com$",
+        "(?:^|\\.)youtu\\.be$",
+        "(?:^|\\.)bilibili\\.com$",
+        "^news\\.ycombinator\\.com$"
+      ]
+    },
+    "visualMotifFamilies": {
+      "data_contrast": {
+        "label": "悬殊数据动态对比与剪刀差",
+        "layoutType": "BarCompareShot / DivergeCurveShot（双轴错峰与剪刀差对比母版）",
+        "designTokenHint": "assets/lib/archetypes/{BarCompareShot,DivergeCurveShot,AxisRescaleShot} · 底部安全区 >= 176px",
+        "primaryRecommended": [
+          "BarCompareShot",
+          "DivergeCurveShot",
+          "AxisRescaleShot",
+          "TallyNumberShot"
+        ],
+        "acceptedComponents": [
+          "BarCompareShot",
+          "DivergeCurveShot",
+          "AxisRescaleShot",
+          "DropCurveShot",
+          "TallyNumberShot",
+          "VersusSlamShot",
+          "EvidenceMetricShot",
+          "GaugeReadoutShot",
+          "HotRankShot"
+        ]
+      },
+      "system_breakdown": {
+        "label": "黑盒系统结构剖面与分层拆解",
+        "layoutType": "DepthLayersShot / FlowNodesShot（系统分层标尺与因果拆解母版）",
+        "designTokenHint": "assets/lib/archetypes/{DepthLayersShot,FlowNodesShot,CascadeTreeShot} · 必传 shotId 与 duration",
+        "primaryRecommended": [
+          "DepthLayersShot",
+          "FlowNodesShot",
+          "CascadeTreeShot",
+          "SplitPanelsShot"
+        ],
+        "acceptedComponents": [
+          "DepthLayersShot",
+          "FlowNodesShot",
+          "CascadeTreeShot",
+          "SplitPanelsShot",
+          "InspectorPanelShot",
+          "RelationHubShot",
+          "CognitionFlipShot",
+          "LogoEquationShot",
+          "IsoLayersShot"
+        ]
+      },
+      "timeline_cascade": {
+        "label": "崩溃链路时间线与级联推演",
+        "layoutType": "TimelineTravelShot / LiveSignalShot（时间线穿行与示波急停母版）",
+        "designTokenHint": "assets/lib/archetypes/{TimelineTravelShot,LiveSignalShot,ImpactSlamShot} · 入场 13-23f 动完静止",
+        "primaryRecommended": [
+          "TimelineTravelShot",
+          "LiveSignalShot",
+          "ImpactSlamShot",
+          "FlipBoardShot"
+        ],
+        "acceptedComponents": [
+          "TimelineTravelShot",
+          "LiveSignalShot",
+          "ImpactSlamShot",
+          "FlipBoardShot",
+          "RulerChapterShot",
+          "PushStackBridgeShot",
+          "LineCarryBridgeShot"
+        ]
+      },
+      "spatial_scale": {
+        "label": "空间尺度、轨迹与多方矩阵对峙",
+        "layoutType": "SpatialTourShot / RouteMapShot / MatrixGridShot（空间导览与矩阵对峙母版）",
+        "designTokenHint": "assets/lib/archetypes/{SpatialTourShot,RouteMapShot,MatrixGridShot} · 相邻 5 镜不复用同一母版",
+        "primaryRecommended": [
+          "SpatialTourShot",
+          "RouteMapShot",
+          "MatrixGridShot",
+          "PullBackRevealShot"
+        ],
+        "acceptedComponents": [
+          "SpatialTourShot",
+          "RouteMapShot",
+          "MatrixGridShot",
+          "PullBackRevealShot",
+          "UnitDotsShot",
+          "TabletopDossierShot",
+          "GrowZoomShot"
+        ]
+      }
+    }
   }
 }

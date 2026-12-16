@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { validateEpisodeDefaultContractLock } from '../../shared/investigation-rules.mjs';
 import { initEpisodeProject } from '../../../workbench/scripts/init-episode.mjs';
-import { PLATFORMS, writePublishPackage } from '../../../workbench/scripts/cover-package.mjs';
+import {
+  PLATFORMS,
+  buildDefaultCoverPrompts,
+  writePublishPackage,
+} from '../../../workbench/scripts/cover-package.mjs';
 import { evaluateArchiveGate } from '../archive-gate.mjs';
 import { inspectEpisodeStatus } from '../episode-status.mjs';
+import { computeSrcFingerprint } from '../hf-layout-gate.mjs';
+import {
+  buildStageReceipt,
+  computePublicMediaFingerprint,
+  computeTopicMetaFileDigests,
+  computeTopicMetaFingerprint,
+  computeTreeHash,
+  computeVisualPublicFingerprint,
+} from '../../shared/provenance-kernel.mjs';
 import {
   checkSubShotDurationSync,
   runPreDeliverQa,
@@ -29,17 +44,60 @@ function makeTempTopic() {
   return tmp;
 }
 
-test('archive-gate: blocks --no-stills verify report and missing/failed/stale final-review.json, passes when all 3 gates are fresh', () => {
+function buildFreshReceipts(topicDir, projectDir, srcDir, { stillsCount = 12, toolVersion } = {}) {
+  const publicDir = path.join(projectDir, 'public');
+  const srcTreeHash = computeTreeHash(srcDir);
+  const publicMediaHash = computePublicMediaFingerprint(publicDir);
+  const visualPublicHash = computeVisualPublicFingerprint(publicDir);
+  const metaHash = computeTopicMetaFingerprint(topicDir);
+  const metaFiles = computeTopicMetaFileDigests(topicDir);
+  const qaProv = buildStageReceipt({
+    stageId: 'pre_deliver_qa',
+    topicId: path.basename(topicDir),
+    inputs: { srcTreeHash, publicMediaHash, metaHash, metaFiles },
+    ok: true,
+    ...(toolVersion ? { toolVersion } : {}),
+  });
+  const verifyProv = buildStageReceipt({
+    stageId: 'verify_episode',
+    topicId: path.basename(topicDir),
+    inputs: { srcTreeHash, visualPublicHash, publicMediaHash },
+    ok: true,
+    ...(toolVersion ? { toolVersion } : {}),
+  });
+  const hfLayout = {
+    ok: true,
+    srcFingerprint: computeSrcFingerprint(srcDir),
+    blockers: [],
+    warnings: [],
+  };
+  return { qaProv, verifyProv, hfLayout };
+}
+
+test('archive-gate: blocks --no-stills, missing provenance, missing hf-layout-report, stale toolVersion, names changed meta files, supports incremental review & status freeze', () => {
   const tmp = makeTempTopic();
   try {
     const projectDir = path.join(tmp, '工程');
     const srcDir = path.join(projectDir, 'src');
     const reviewDir = path.join(tmp, '文案', 'review');
 
+    fs.writeFileSync(path.join(tmp, '文案', 'pronunciation.json'), JSON.stringify({ version: 1 }));
+    const fresh = buildFreshReceipts(tmp, projectDir, srcDir);
+
+    // 0) 伪造无 provenance 的 {"ok":true} 必须直接拦截
     fs.writeFileSync(path.join(reviewDir, 'pre-deliver-qa.json'), JSON.stringify({ ok: true, blockers: [] }));
+    const noProvRes = evaluateArchiveGate(projectDir, srcDir);
+    assert.equal(noProvRes.ok, false);
+    assert.match(noProvRes.error, /缺少血缘指纹 provenance/);
+
+    // 写入带真实 provenance 的 pre-deliver-qa，但 verify 跳过静帧 -> 拦截
+    fs.writeFileSync(
+      path.join(reviewDir, 'pre-deliver-qa.json'),
+      JSON.stringify({ ok: true, blockers: [], provenance: fresh.qaProv }),
+    );
     fs.writeFileSync(
       path.join(reviewDir, 'verify-episode.json'),
-      JSON.stringify({ ok: true, blockers: [], checks: { stills: { skipped: true, count: 0 } } }),
+      JSON.stringify({ ok: true, blockers: [], provenance: fresh.verifyProv, checks: { stills: { skipped: true, count: 0 } } }),
     );
     fs.writeFileSync(
       path.join(reviewDir, 'final-review.json'),
@@ -51,11 +109,17 @@ test('archive-gate: blocks --no-stills verify report and missing/failed/stale fi
     assert.equal(noStillsRes.ok, false);
     assert.match(noStillsRes.error, /--no-stills/);
 
-    // 补全静帧通过
+    // 1.5) 静帧已跑但删除了 hf-layout-report.json -> 必须拦截
     fs.writeFileSync(
       path.join(reviewDir, 'verify-episode.json'),
-      JSON.stringify({ ok: true, blockers: [], checks: { stills: { skipped: false, count: 12 } } }),
+      JSON.stringify({ ok: true, blockers: [], provenance: fresh.verifyProv, checks: { stills: { skipped: false, count: 12 } } }),
     );
+    const missingHf = evaluateArchiveGate(projectDir, srcDir);
+    assert.equal(missingHf.ok, false);
+    assert.match(missingHf.error, /缺失 文案\/review\/hf-layout-report\.json/);
+
+    // 补全 hf-layout-report.json
+    fs.writeFileSync(path.join(reviewDir, 'hf-layout-report.json'), JSON.stringify(fresh.hfLayout));
 
     // 2) 缺失 final-review.json 必须拦截
     fs.rmSync(path.join(reviewDir, 'final-review.json'));
@@ -72,13 +136,75 @@ test('archive-gate: blocks --no-stills verify report and missing/failed/stale fi
     assert.equal(failedReview.ok, false);
     assert.match(failedReview.error, /p0Count=2/);
 
-    // 4) 三凭证齐全且最新时放行
+    // 4) 2 次 full + 1 次 incremental（p0Count: 0）正常放行；若 3 次 full 则拦截
     fs.writeFileSync(
       path.join(reviewDir, 'final-review.json'),
-      JSON.stringify({ verdict: 'PASS', round: 1, p0Count: 0, reviewedAt: new Date().toISOString() }),
+      JSON.stringify({
+        verdict: 'PASS',
+        round: 3,
+        scope: 'full',
+        reviews: [
+          { round: 1, scope: 'full', p0Count: 2 },
+          { round: 2, scope: 'full', p0Count: 1 },
+          { round: 3, scope: 'full', p0Count: 0 },
+        ],
+        p0Count: 0,
+        reviewedAt: new Date().toISOString(),
+      }),
+    );
+    const overFullRounds = evaluateArchiveGate(projectDir, srcDir);
+    assert.equal(overFullRounds.ok, false);
+    assert.match(overFullRounds.error, /fullRounds=3 > 2/);
+
+    fs.writeFileSync(
+      path.join(reviewDir, 'final-review.json'),
+      JSON.stringify({
+        verdict: 'PASS',
+        round: 3,
+        scope: 'incremental',
+        reviews: [
+          { round: 1, scope: 'full', p0Count: 2 },
+          { round: 2, scope: 'full', p0Count: 1 },
+          { round: 3, scope: 'incremental', p0Count: 0 },
+        ],
+        p0Count: 0,
+        reviewedAt: new Date().toISOString(),
+      }),
     );
     const passed = evaluateArchiveGate(projectDir, srcDir);
     assert.equal(passed.ok, true);
+
+    // 5) 修改单个台账文件 -> 必须精确点名变更文件名（文案/pronunciation.json），不再只裸报 metaHash
+    fs.writeFileSync(path.join(tmp, '文案', 'pronunciation.json'), JSON.stringify({ version: 2 }));
+    const metaChanged = evaluateArchiveGate(projectDir, srcDir);
+    assert.equal(metaChanged.ok, false);
+    assert.match(metaChanged.error, /变更文件：文案\/pronunciation\.json/);
+
+    // 6) toolVersion 升级 -> 精确报出旧版本 → 新版本；且若存在历史 entry.json，mode: 'status' 冻结放行而 mode: 'deliver' 绝不短路
+    const oldReceipts = buildFreshReceipts(tmp, projectDir, srcDir, { toolVersion: '60a9e94010ca' });
+    fs.writeFileSync(
+      path.join(reviewDir, 'pre-deliver-qa.json'),
+      JSON.stringify({ ok: true, blockers: [], provenance: oldReceipts.qaProv }),
+    );
+    const delivSnapDir = path.join(tmp, '交付', '11111111-2222-3333-4444-555555555555');
+    fs.mkdirSync(delivSnapDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(delivSnapDir, 'entry.json'),
+      JSON.stringify({ id: '11111111-2222-3333-4444-555555555555', title: '历史归档', sourceDir: 'src', deliveredAt: new Date(Date.now() + 2000).toISOString() }),
+    );
+    // 即使归档后封面工作室微调了 交付包/package.json，巡检态仍保持 frozen-delivery
+    fs.writeFileSync(path.join(tmp, '交付包', 'package.json'), JSON.stringify({ updatedAfterArchive: true }));
+    const futureTime = new Date(Date.now() + 10000);
+    fs.utimesSync(path.join(tmp, '交付包', 'package.json'), futureTime, futureTime);
+
+    const statusFrozen = evaluateArchiveGate(projectDir, srcDir, { mode: 'status' });
+    assert.equal(statusFrozen.ok, true);
+    assert.equal(statusFrozen.skipped, true);
+    assert.equal(statusFrozen.reason, 'frozen-delivery');
+
+    const deliverStrict = evaluateArchiveGate(projectDir, srcDir, { mode: 'deliver' });
+    assert.equal(deliverStrict.ok, false);
+    assert.match(deliverStrict.error, /规则引擎版本已升级（60a9e94010ca → /);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -271,6 +397,32 @@ test('scanEvidenceManifestCrossCheck supports real capture.mjs schema, catches h
   scanEvidenceManifestCrossCheck(oobTsx, 'Shot05.tsx', { items: [] }, [], emptyWarnings);
   assert.equal(emptyWarnings.length, 1);
   assert.match(emptyWarnings[0], /0 条有效原件记录/);
+
+  // Disjoint focusBox dragging same-line highlights across 460px must block (S02-B regression)
+  const tallManifest = {
+    items: [{ fact_id: 'F13', fileName: 'F13.png', publicFile: 'evidence/F13.png', pageW: 1440, pageH: 1500 }],
+  };
+  const disjointTsx = `
+    <EvidenceShot
+      src="evidence/F13.png"
+      focusBox={{ x: 100, y: 746, w: 697, h: 18, cx: 448, cy: 755 }}
+      highlights={[
+        { at: 20, box: { x: 8, y: 374, w: 200, h: 18, cx: 108, cy: 383 } },
+        { at: 60, box: { x: 420, y: 374, w: 200, h: 18, cx: 520, cy: 383 } }
+      ]}
+      duration={240}
+    />
+  `;
+  const disjointBlockers = [];
+  const disjointHits = scanEvidenceManifestCrossCheck(disjointTsx, 'Shot02B.tsx', tallManifest, disjointBlockers, []);
+  assert.equal(disjointHits.some((h) => h.issue === 'disjoint_focus_box'), true);
+  assert.equal(disjointBlockers.length, 1);
+  assert.match(disjointBlockers[0], /跨区脱节/);
+
+  const alignedTsx = disjointTsx.replace('y: 746', 'y: 374');
+  const alignedBlockers = [];
+  assert.equal(scanEvidenceManifestCrossCheck(alignedTsx, 'Shot02B.tsx', tallManifest, alignedBlockers, []).length, 0);
+  assert.equal(alignedBlockers.length, 0);
 });
 
 test('pre-deliver-qa enforces 8-platform disk files and chapter bounds against narration duration', () => {
@@ -299,6 +451,10 @@ test('pre-deliver-qa enforces 8-platform disk files and chapter bounds against n
         ],
       }),
     );
+    const seedPrompts = buildDefaultCoverPrompts({
+      title: '审核测试选题',
+      conflictSkeleton: '一手公开证据拆解测试',
+    });
     const makePlat = (id, title) => ({
       title,
       altTitles: [`${title}备选`],
@@ -306,7 +462,15 @@ test('pre-deliver-qa enforces 8-platform disk files and chapter bounds against n
       description: '测试简介内容用于校验交付包结构',
       hashtags: ['科技', '测评', '真相'],
       firstComment: '欢迎在评论区讨论你的实测体验',
-      coverTextLines: ['第一行主标题', '第二行副标题', '第三行核心数字', '第四行对比', '第五行结论'],
+      coverText: {
+        kicker: '深度调查测试',
+        bigNum: '99%',
+        line1: '第一行主标题',
+        line2: '第二行副标题',
+        subTitle: '底部中文结论副标题',
+      },
+      prompts: seedPrompts.prompts,
+      promptsByRatio: seedPrompts.byRatio,
       ...(id === 'bilibili' || id === 'youtube'
         ? { chapters: [{ time: '00:00', title: '开场实证' }, { time: '02:30', title: '越界假章节' }] }
         : {}),
@@ -439,14 +603,18 @@ test('evaluateArchiveGate blocks when public media changes after pre-deliver-qa.
     const newTime = new Date((nowSec - 2) * 1000);
 
     fs.utimesSync(path.join(srcDir, 'workbench.ts'), oldTime, oldTime);
+    const freshBeforeMedia = buildFreshReceipts(tmp, projectDir, srcDir, { stillsCount: 6 });
     const qaPath = path.join(reviewDir, 'pre-deliver-qa.json');
     const verifyPath = path.join(reviewDir, 'verify-episode.json');
+    const hfPath = path.join(reviewDir, 'hf-layout-report.json');
     const finalPath = path.join(reviewDir, 'final-review.json');
-    fs.writeFileSync(qaPath, JSON.stringify({ ok: true, blockers: [] }));
-    fs.writeFileSync(verifyPath, JSON.stringify({ ok: true, checks: { stills: { skipped: false, count: 6 } } }));
+    fs.writeFileSync(qaPath, JSON.stringify({ ok: true, blockers: [], provenance: freshBeforeMedia.qaProv }));
+    fs.writeFileSync(verifyPath, JSON.stringify({ ok: true, provenance: freshBeforeMedia.verifyProv, checks: { stills: { skipped: false, count: 6 } } }));
+    fs.writeFileSync(hfPath, JSON.stringify(freshBeforeMedia.hfLayout));
     fs.writeFileSync(finalPath, JSON.stringify({ verdict: 'PASS', round: 1, p0Count: 0 }));
     fs.utimesSync(qaPath, midTime, midTime);
     fs.utimesSync(verifyPath, newTime, newTime);
+    fs.utimesSync(hfPath, newTime, newTime);
     fs.utimesSync(finalPath, newTime, newTime);
 
     const mediaFile = path.join(rawDir, 'clip01.mp4');
@@ -455,9 +623,77 @@ test('evaluateArchiveGate blocks when public media changes after pre-deliver-qa.
 
     const res = evaluateArchiveGate(projectDir, srcDir);
     assert.equal(res.ok, false);
-    assert.match(res.error, /public 素材/);
-    assert.match(res.error, /pre-deliver-qa\.mjs/);
+    assert.match(res.error, /publicMediaHash/);
+    assert.match(res.error, /deliver-prep\.mjs/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('scanSourceCreditOverflows blocks explicit placement="top-left" in shot files without flagging SourceCredit.tsx itself', () => {
+  const shotBlockers = [];
+  scanSourceCreditOverflows(
+    `export const Shot02 = () => <SourceCredit source="某机构报告" placement="top-left" duration={180} />;`,
+    '工程/src/shots/Shot02.tsx',
+    shotBlockers,
+  );
+  assert.equal(shotBlockers.length, 1);
+  assert.match(shotBlockers[0], /placement="top-left"/);
+
+  const selfBlockers = [];
+  scanSourceCreditOverflows(
+    `export type SourceCreditProps = { placement?: 'bottom-left' | 'bottom-right' | 'top-left' };`,
+    '工程/src/lib/SourceCredit.tsx',
+    selfBlockers,
+  );
+  assert.equal(selfBlockers.length, 0);
+});
+
+test('default contract lock blocks unauthorized parameter overrides and rejects deleted CLI override flags', () => {
+  const exemptAttr = ['data-hf', 'custom-canvas'].join('-') + '="approved"';
+  const res = validateEpisodeDefaultContractLock({
+    topicId: '099EV-2026-12-30-01',
+    schemaVersion: 2,
+    topicBrief: { durationTier: 'T3_8M_DEEP_DIVE' },
+    scriptData: {
+      schema_version: 2,
+      duration_tier: 'T2',
+      voice: { voice_id: 'unauthorized_voice', speed_pct: 8 },
+      segments: [{ id: 'S01', speed_pct: 9, voice_direction: '急促', display_text: '测试。', tts_text: '测试。' }],
+    },
+    coverage: { durationTier: 'T1' },
+    narrationData: { fps: 24, outroHoldSec: 3.5, speedPct: 8, voiceId: 'unauthorized_voice' },
+    shotSourceEntries: [
+      {
+        id: 'Shot01A.tsx',
+        rel: '工程/src/shots/Shot01A.tsx',
+        code: `<div ${exemptAttr}><ImpactSlamShot theme="cut-desk" /></div>`,
+      },
+    ],
+  });
+  assert.equal(res.ok, false);
+  const joined = res.blockers.join('\n');
+  assert.match(joined, /CONTRACT_SPEED_PCT_LOCKED/);
+  assert.match(joined, /CONTRACT_VOICE_ID_LOCKED/);
+  assert.match(joined, /CONTRACT_SEGMENT_VOICE_OVERRIDE_LOCKED/);
+  assert.match(joined, /CONTRACT_TIER_DRIFT/);
+  assert.match(joined, /CONTRACT_FPS_LOCKED/);
+  assert.match(joined, /CONTRACT_OUTRO_HOLD_LOCKED/);
+  assert.match(joined, /CONTRACT_THEME_LOCKED/);
+  assert.match(joined, /CONTRACT_SELF_EXEMPT_BANNED/);
+
+  // 确认 CLI 调参与豁免参数渠道已被物理删除并拒绝执行
+  const prepFlag = ['--allow', 'over', '28s'].join('-');
+  const prepRun = spawnSync(process.execPath, ['tools/narration/prepare.mjs', '/tmp/ep', '/tmp/film', prepFlag], {
+    encoding: 'utf8',
+  });
+  assert.notEqual(prepRun.status, 0);
+  assert.match(`${prepRun.stdout}${prepRun.stderr}`, /已废除一切 CLI 覆盖与豁免参数/);
+
+  const ttsFlag = ['--speed', 'pct'].join('-');
+  const ttsRun = spawnSync('python3', ['tools/doubao-tts/tts_doubao_engine.py', ttsFlag, '8'], {
+    encoding: 'utf8',
+  });
+  assert.notEqual(ttsRun.status, 0);
+  assert.match(`${ttsRun.stdout}${ttsRun.stderr}`, /unrecognized arguments/);
 });

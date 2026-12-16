@@ -89,6 +89,52 @@ test('validateArchetypeProps 拦截必填项、字数上限、越界索引、子
     settleFrame: 60,
   });
   assert.equal(vClean.length, 0);
+
+  // 6) AxisRescaleShot shockFrame 与 ChecklistPaperShot stamp.revealFrame 留屏预算校验
+  const vAxisLate = validateArchetypeProps('AxisRescaleShot', {
+    shotId: 'S03',
+    duration: 180,
+    series: [{ label: '2021死亡', value: 5.64 }, { label: '2021新发', value: 24.94 }],
+    breakValue: 168.08,
+    breakLabel: '现患总存量',
+    oldMax: 30,
+    newMax: 200,
+    unit: '千例',
+    shockFrame: 150,
+  });
+  assert.ok(vAxisLate.some((v) => v.rule.kind === 'readBudget'));
+
+  const vChecklistLate = validateArchetypeProps('ChecklistPaperShot', {
+    shotId: 'S16',
+    duration: 278,
+    sheetTitle: '核查清单',
+    items: [
+      { text: '条款一', state: 'yes', markFrame: 20 },
+      { text: '条款二', state: 'yes', markFrame: 40 },
+    ],
+    stamp: { text: '已核实', revealFrame: 218 },
+  });
+  assert.ok(vChecklistLate.some((v) => v.rule.kind === 'readBudget'));
+  assert.ok(CATALOG_BY_COMPONENT.DivergeCurveShot.taboos.some((t) => t.includes('负向指标')));
+  assert.ok(CATALOG_BY_COMPONENT.AxisRescaleShot.taboos.some((t) => t.includes('占位数值')));
+});
+
+test('CATALOG 精炼字数红线：除 QuoteCiteShot.quote 与 VoiceprintShot.transcript (<= 56 字) 外，其余 maxChars 一律 <= 22 字', () => {
+  const PRIVILEGED_SINGLE_PARAGRAPH_SLOTS = new Set([
+    'QuoteCiteShot:quote',
+    'VoiceprintShot:transcript',
+  ]);
+  for (const entry of CATALOG) {
+    for (const rule of entry.rules) {
+      if (rule.kind !== 'maxChars') continue;
+      const key = `${entry.component}:${rule.path}`;
+      if (PRIVILEGED_SINGLE_PARAGRAPH_SLOTS.has(key)) {
+        assert.equal(rule.max, 56, `${key} 特批单段原话上限应为 56 字，当前 ${rule.max}`);
+      } else {
+        assert.ok(rule.max <= 22, `${key} 常规动效文案槽位上限必须 <= 22 字，当前 ${rule.max}`);
+      }
+    }
+  }
 });
 
 test('lint-motion-system 全库 L1–L7 静态门禁 0 违例', () => {

@@ -3,11 +3,12 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import { MarkerStroke } from './primitives';
 import type { BaseArchetypeProps } from './types';
 
 export interface QuoteCiteShotProps extends BaseArchetypeProps {
-  /** 引述原话正文（建议 25-60 字） */
+  /** 引述原话正文（单段核心原话，<= 56 字） */
   readonly quote: string;
   /** 需要重点高亮的关键词（须为 quote 子串，用主题强调色呈现） */
   readonly highlightWord?: string;
@@ -30,8 +31,7 @@ const CLAMP_OUT = {
 } as const;
 
 /**
- * 新受控叙事母版 7：权威原话引语卡（QuoteCiteShot）
- * 复刻 motionlib/zhangfei_apec.js zfcite：大双引号 + 暖白/高对比纸卡 + 划词下划线 + 署名出处
+ * 受控叙事母版 7：Optical Bento 3.0 左黑钛巨型衬线引号发言人立柱舱 × 右光学纸大字精排划词主舱（QuoteCiteShot）
  */
 export const QuoteCiteShot: React.FC<QuoteCiteShotProps> = (props) => {
   const {
@@ -97,73 +97,100 @@ export const QuoteCiteShot: React.FC<QuoteCiteShotProps> = (props) => {
     });
   };
 
+  const quoteFontSize =
+    quote.length > 72 ? 35 : quote.length > 52 ? 39 : quote.length > 36 ? 44 : 48;
+  const speakerSize = speaker.length > 14 ? 32 : 36;
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+
   return (
     <ArchetypeStage {...props} component="QuoteCiteShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={112}>
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            width: '100%',
-            height: '88%',
-            borderRadius: 26,
-            background: tokens.paperBg,
-            color: tokens.paperInk,
-            border: `2px solid color-mix(in srgb, ${tokens.paperInk} 10%, transparent)`,
-            boxShadow: tokens.shadowLg,
-            padding: '48px 64px 40px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            boxSizing: 'border-box',
+            width: '88%',
+            maxWidth: quote.length <= 28 ? 1240 : 1380,
+            height: 'auto',
+            minHeight: 300,
+            maxHeight: '100%',
+            alignItems: 'stretch',
             opacity: cardP,
-            transform: `translateY(${((1 - cardP) * 20).toFixed(2)}px)`,
-            overflow: 'hidden',
+            transform: `translateY(${((1 - cardP) * 18).toFixed(2)}px)`,
           }}
         >
-          {/* 顶部装饰大引号 + 原话正文 */}
-          <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start', opacity: textP }}>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 80 64"
-              width="72"
-              height="58"
-              style={{ flexShrink: 0, marginTop: 8 }}
-            >
-              <path
-                d="M 8 56 L 8 30 C 8 14, 18 6, 34 6 L 34 18 C 26 18, 22 22, 22 30 L 34 30 L 34 56 Z M 46 56 L 46 30 C 46 14, 56 6, 72 6 L 72 18 C 64 18, 60 22, 60 30 L 72 30 L 72 56 Z"
-                fill={tokens.accent}
-              />
-            </svg>
-            <div
-              style={{
-                fontSize: 48,
-                fontWeight: 900,
-                lineHeight: 1.42,
-                color: tokens.paperInk,
-                letterSpacing: '-0.01em',
-              }}
-            >
-              {renderRichQuote()}
-            </div>
-          </div>
-
-          {/* 底部署名与出处 */}
-          <div
+          {/* 左舱：TitaniumVault 巨型衬线引号与发言人立柱舱 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            borderColor={tokens.accent}
+            watermark="CITE"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 24,
-              paddingTop: 22,
-              borderTop: `2px solid color-mix(in srgb, ${tokens.paperInk} 8%, transparent)`,
-              flexShrink: 0,
+              flex: '0 0 34%',
+              padding: '28px 30px',
+              justifyContent: 'center',
+              gap: 20,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
+            {/* 巨型衬线双引号徽章 */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div
                 aria-hidden="true"
-                style={{ width: 40, height: 5, borderRadius: 3, background: tokens.accent, flexShrink: 0 }}
+                style={{
+                  width: 72,
+                  height: 72,
+                  borderRadius: 18,
+                  background: tokens.vaultWellBg,
+                  border: `1.5px solid ${tokens.accent}`,
+                  boxShadow: `0 0 22px ${tokens.accentSoft}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 80 64"
+                  width="44"
+                  height="36"
+                  style={{ overflow: 'visible' }}
+                >
+                  <path
+                    d="M 8 56 L 8 30 C 8 14, 18 6, 34 6 L 34 18 C 26 18, 22 22, 22 30 L 34 30 L 34 56 Z M 46 56 L 46 30 C 46 14, 56 6, 72 6 L 72 18 C 64 18, 60 22, 60 30 L 72 30 L 72 56 Z"
+                    fill={tokens.accent}
+                  />
+                </svg>
+              </div>
+            </div>
+
+            {/* 发言人身份区 */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+                minWidth: 0,
+              }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  width: 48,
+                  height: 5,
+                  borderRadius: 999,
+                  background: tokens.accent,
+                }}
               />
-              <div style={{ fontSize: 30, fontWeight: 900, color: tokens.paperInk, whiteSpace: 'nowrap' }}>
+              <div
+                style={{
+                  fontSize: speakerSize,
+                  fontWeight: 900,
+                  lineHeight: 1.25,
+                  color: tokens.darkPanelText,
+                  wordBreak: 'break-word',
+                }}
+              >
                 {speaker}
               </div>
               {roleTitle && (
@@ -171,32 +198,76 @@ export const QuoteCiteShot: React.FC<QuoteCiteShotProps> = (props) => {
                   style={{
                     fontSize: 26,
                     fontWeight: 600,
-                    color: tokens.paperInkMuted,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
+                    lineHeight: 1.36,
+                    color: tokens.textSecondary,
+                    wordBreak: 'break-word',
                   }}
                 >
                   {roleTitle}
                 </div>
               )}
             </div>
-            {citationTag && (
+
+            {/* 出处标注暗槽 */}
+            {citationTag ? (
               <div
                 style={{
-                  fontSize: 26,
-                  fontWeight: 700,
-                  color: tokens.paperInkMuted,
-                  fontFamily: tokens.monoFamily,
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
+                  padding: '12px 16px',
+                  borderRadius: 13,
+                  background: tokens.vaultWellBg,
+                  border: `1px solid ${tokens.vaultWellBorder}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  minWidth: 0,
                 }}
               >
-                {citationTag}
+                <VectorIcon name="doc" color={tokens.accent} size={22} />
+                <span
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 700,
+                    lineHeight: 1.3,
+                    color: tokens.accent,
+                    fontFamily: tokens.monoFamily,
+                    minWidth: 0,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {citationTag}
+                </span>
               </div>
+            ) : (
+              <div aria-hidden="true" style={{ height: 4 }} />
             )}
-          </div>
-        </div>
+          </TitaniumVault>
+
+          {/* 右舱：PaperChamber 大字精排划词主舱 */}
+          <PaperChamber
+            tokens={tokens}
+            dots
+            style={{
+              flex: '1 1 66%',
+              padding: '34px 44px',
+              justifyContent: 'center',
+            }}
+          >
+            <div
+              style={{
+                fontSize: quoteFontSize,
+                fontWeight: 900,
+                lineHeight: 1.4,
+                color: paperInk,
+                letterSpacing: '-0.01em',
+                opacity: textP,
+                wordBreak: 'break-word',
+                textWrap: 'pretty',
+              }}
+            >
+              {renderRichQuote()}
+            </div>
+          </PaperChamber>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

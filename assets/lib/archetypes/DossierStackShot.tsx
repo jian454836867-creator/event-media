@@ -3,6 +3,7 @@ import { Easing, interpolate, useCurrentFrame } from 'remotion';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface DossierCardSpec {
@@ -37,15 +38,12 @@ const CLAMP_SIN = {
 const FLY_FRAMES = 12;
 
 /**
- * 受控叙事母版：编辑部证据档案斜向飞入叠压堆叠 + 计数器压弹跳格（DossierStackShot）
- * 每张档案卡沿干净对角轴飞入压上中心卡堆，触发整摞受压微沉回弹与右上角计数器压弹递增；
- * 仅最顶层激活卡渲染完整清晰正文，下层卡仅露出干净纸缘层次，零重叠糊字。
+ * 受控叙事母版：Optical Bento 3.0 左错层景深档案叠卡 × 右黑钛巨型文件计数金库（DossierStackShot）
  */
 export const DossierStackShot: React.FC<DossierStackShotProps> = (props) => {
   const { shotId, theme, stackTitle, cards, counterLabel = 'DOSSIER' } = props;
   const frame = useCurrentFrame();
   const tokens = resolveArchetypeTheme(theme);
-  const isLightCard = tokens.preferLightSurface;
 
   const visibleCards = cards.slice(0, 5);
   const totalCount = visibleCards.length;
@@ -58,9 +56,9 @@ export const DossierStackShot: React.FC<DossierStackShotProps> = (props) => {
   });
 
   const shownCount = activeIdx + 1;
-  const counterText = `${String(shownCount).padStart(2, '0')} / ${String(totalCount).padStart(2, '0')}`;
+  const shownStr = String(shownCount).padStart(2, '0');
+  const totalStr = String(totalCount).padStart(2, '0');
 
-  // 顶部计数器压弹反馈：每张新卡触发 revealFrame 时短暂压下再回弹
   let counterPress = 0;
   for (const card of visibleCards) {
     const p = interpolate(
@@ -71,150 +69,62 @@ export const DossierStackShot: React.FC<DossierStackShotProps> = (props) => {
     );
     counterPress = Math.max(counterPress, p);
   }
-  const counterScaleY = 1 - counterPress * 0.08;
-  const counterOffsetY = counterPress * 4;
+  const counterOffsetY = counterPress * 6;
 
-  // 下方已落定卡堆受后续新卡砸落时的整体受压微沉（6px 压下 -> 8f 弹回）
   const stackPressForIndex = (settledIndex: number): number => {
     let press = 0;
     for (let j = settledIndex + 1; j < visibleCards.length; j++) {
       const landStart = visibleCards[j].revealFrame + FLY_FRAMES - 2;
-      const p = interpolate(frame, [landStart, landStart + 4, landStart + 9], [0, 8, 0], CLAMP_SIN);
+      const p = interpolate(frame, [landStart, landStart + 4, landStart + 9], [0, 7, 0], CLAMP_SIN);
       press = Math.max(press, p);
     }
     return press;
   };
 
-  const cardSurfaceBg = isLightCard ? tokens.paperBg : tokens.surfaceAltBg;
-  const cardBackEdgeBg = isLightCard ? tokens.surfaceAltBg : tokens.surfaceBg;
-  const cardInk = isLightCard ? tokens.paperInk : tokens.textPrimary;
-  const cardInkMuted = isLightCard ? tokens.paperInkMuted : tokens.textSecondary;
-
   const headerIn = interpolate(frame, [0, 10], [0, 1], CLAMP_OUT);
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
 
   return (
     <ArchetypeStage {...props} component="DossierStackShot" contractProps={props}>
-      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={120}>
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 24,
-            minHeight: 0,
-            minWidth: 0,
-          }}
-        >
-          {/* 顶部栏：左侧档案堆标题 + 右侧压弹计数器 */}
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis tokens={tokens}>
+          {/* 左舱：错层景深档案叠卡舞台 */}
           <div
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 24,
-              flexShrink: 0,
-              opacity: headerIn,
-            }}
-          >
-            <div
-              style={{
-                padding: '10px 26px',
-                borderRadius: 999,
-                background: tokens.accent,
-                color: tokens.accentInk,
-                fontSize: 28,
-                fontWeight: 900,
-                lineHeight: 1.2,
-              }}
-            >
-              {stackTitle}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 18,
-                padding: '10px 26px',
-                borderRadius: 16,
-                background: isLightCard ? tokens.surfaceBg : tokens.surfaceAltBg,
-                border: `2px solid ${counterPress > 0.1 ? tokens.accent : tokens.surfaceBorder}`,
-                boxShadow: tokens.shadowSm,
-                transform: `translateY(${counterOffsetY.toFixed(2)}px) scaleY(${counterScaleY.toFixed(4)})`,
-                transformOrigin: 'center bottom',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  fontFamily: tokens.monoFamily,
-                  color: isLightCard ? tokens.paperInkMuted : tokens.textSecondary,
-                  letterSpacing: '0.06em',
-                }}
-              >
-                {counterLabel}
-              </span>
-              <span
-                style={{
-                  fontSize: 34,
-                  fontWeight: 900,
-                  fontFamily: tokens.monoFamily,
-                  fontVariantNumeric: 'tabular-nums',
-                  color: isLightCard ? tokens.paperInk : tokens.accent,
-                  lineHeight: 1.1,
-                }}
-              >
-                {counterText}
-              </span>
-            </div>
-          </div>
-
-          {/* 中心证据档案堆叠舞台 */}
-          <div
-            style={{
-              flex: 1,
+              flex: '1.36 1 0%',
               position: 'relative',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'center',
-              paddingTop: 12,
+              minWidth: 0,
               minHeight: 0,
+              padding: '6px 26px 26px 4px',
+              boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
             }}
           >
-            <div
-              style={{
-                position: 'relative',
-                width: '100%',
-                maxWidth: 1380,
-                height: 460,
-              }}
-            >
-              {/* 首卡入场前的极简虚线托盘 */}
+            <div style={{ position: 'relative', flex: 1, minHeight: 0, minWidth: 0 }}>
+              {/* 首卡入场前的极简虚线归档槽 */}
               {activeIdx < 0 && (
                 <div
                   aria-hidden="true"
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    borderRadius: 24,
-                    border: `2px dashed ${tokens.surfaceBorder}`,
-                    background: colorMixSoft(tokens.surfaceBg),
-                    opacity: 0.5,
+                    borderRadius: 22,
+                    border: `2px dashed ${tokens.chassisBorder}`,
+                    background: tokens.vaultWellBg,
                   }}
                 />
               )}
 
-              {/* 下层已压入的干净纸缘（零重叠模糊文字，只呈现物理堆叠厚度） */}
+              {/* 下层已归档错层纸缘（仅呈现物理景深厚度，零重叠糊字） */}
               {visibleCards.map((card, idx) => {
                 if (idx >= activeIdx || activeIdx < 0) return null;
                 const depth = activeIdx - idx;
                 const pressY = stackPressForIndex(idx);
-                const edgeY = depth * 18 + pressY;
-                const edgeX = depth * 14;
-                const edgeScale = Math.max(0.92, 1 - depth * 0.02);
-                const edgeOpacity = Math.max(0.42, 1 - depth * 0.16);
+                const edgeY = Math.min(26, depth * 8) + pressY;
+                const edgeX = Math.min(24, depth * 7);
+                const edgeOpacity = Math.max(0.38, 0.9 - depth * 0.14);
 
                 return (
                   <div
@@ -223,169 +133,280 @@ export const DossierStackShot: React.FC<DossierStackShotProps> = (props) => {
                     style={{
                       position: 'absolute',
                       inset: 0,
-                      borderRadius: 24,
-                      background: cardBackEdgeBg,
+                      borderRadius: 22,
+                      background: tokens.paperGradient,
                       border: `1.5px solid ${tokens.surfaceBorder}`,
-                      boxShadow: tokens.shadowSm,
+                      boxShadow: tokens.paperShadow,
                       zIndex: idx + 1,
                       opacity: edgeOpacity,
-                      transform: `translate(${edgeX.toFixed(2)}px, ${edgeY.toFixed(2)}px) scale(${edgeScale.toFixed(4)})`,
-                      transformOrigin: 'center top',
+                      transform: `translate(${edgeX.toFixed(2)}px, ${edgeY.toFixed(2)}px)`,
                     }}
                   />
                 );
               })}
 
-              {/* 当前最顶层激活卡：沿干净对角轴飞入并带落位压缩 */}
-              {activeIdx >= 0 && (() => {
-                const activeCard = visibleCards[activeIdx];
-                const flyP = interpolate(
-                  frame,
-                  [activeCard.revealFrame, activeCard.revealFrame + FLY_FRAMES],
-                  [0, 1],
-                  CLAMP_OUT,
-                );
-                const opP = interpolate(
-                  frame,
-                  [activeCard.revealFrame, activeCard.revealFrame + 6],
-                  [0, 1],
-                  CLAMP_OUT,
-                );
-                const landSquash = interpolate(
-                  frame,
-                  [
-                    activeCard.revealFrame + FLY_FRAMES - 2,
-                    activeCard.revealFrame + FLY_FRAMES + 1,
-                    activeCard.revealFrame + FLY_FRAMES + 5,
-                  ],
-                  [1, 0.975, 1],
-                  CLAMP_SIN,
-                );
+              {/* 顶层当前激活档案卡 */}
+              {activeIdx >= 0 &&
+                (() => {
+                  const activeCard = visibleCards[activeIdx];
+                  const flyP = interpolate(
+                    frame,
+                    [activeCard.revealFrame, activeCard.revealFrame + FLY_FRAMES],
+                    [0, 1],
+                    CLAMP_OUT,
+                  );
+                  const opP = interpolate(
+                    frame,
+                    [activeCard.revealFrame, activeCard.revealFrame + 6],
+                    [0, 1],
+                    CLAMP_OUT,
+                  );
+                  const landDip = interpolate(
+                    frame,
+                    [
+                      activeCard.revealFrame + FLY_FRAMES - 2,
+                      activeCard.revealFrame + FLY_FRAMES + 1,
+                      activeCard.revealFrame + FLY_FRAMES + 5,
+                    ],
+                    [0, 6, 0],
+                    CLAMP_SIN,
+                  );
 
-                const dx = (1 - flyP) * 96;
-                const dy = (1 - flyP) * -68;
-                const scX = 0.96 + 0.04 * flyP;
-                const scY = scX * landSquash;
+                  const dx = (1 - flyP) * 76;
+                  const dy = (1 - flyP) * -52 + landDip;
+                  const cardTitleSize = activeCard.title.length > 24 ? 33 : 38;
+                  const summarySize = activeCard.summary.length > 68 ? 27 : 29;
 
-                return (
-                  <div
-                    key={`active-${activeCard.code}-${activeIdx}`}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      borderRadius: 24,
-                      background: cardSurfaceBg,
-                      border: `2.5px solid ${tokens.accent}`,
-                      boxShadow: tokens.shadowLg,
-                      padding: '34px 42px 34px 30px',
-                      boxSizing: 'border-box',
-                      display: 'flex',
-                      alignItems: 'stretch',
-                      gap: 28,
-                      zIndex: totalCount + 5,
-                      opacity: opP,
-                      transform: `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${scX.toFixed(4)}, ${scY.toFixed(4)})`,
-                      transformOrigin: 'center center',
-                    }}
-                  >
-                    {/* 左侧强调色竖轨 */}
-                    <div
-                      aria-hidden="true"
+                  return (
+                    <PaperChamber
+                      key={`active-${activeCard.code}-${activeIdx}`}
+                      tokens={tokens}
+                      dots
+                      borderColor={tokens.accent}
                       style={{
-                        width: 12,
-                        borderRadius: 999,
-                        background: tokens.accent,
-                        flexShrink: 0,
-                      }}
-                    />
-
-                    {/* 正文主栏 */}
-                    <div
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        gap: 18,
+                        position: 'absolute',
+                        inset: 0,
+                        padding: '28px 34px 28px 26px',
+                        flexDirection: 'row',
+                        alignItems: 'stretch',
+                        gap: 22,
+                        zIndex: totalCount + 5,
+                        opacity: opP,
+                        transform: `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`,
                       }}
                     >
-                      {/* 顶部编号与作者元信息 */}
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          width: 10,
+                          borderRadius: 999,
+                          background: tokens.accent,
+                          boxShadow: `0 0 14px ${tokens.accentGlow}`,
+                          flexShrink: 0,
+                        }}
+                      />
+
                       <div
                         style={{
+                          flex: 1,
+                          minWidth: 0,
+                          minHeight: 0,
                           display: 'flex',
-                          alignItems: 'center',
+                          flexDirection: 'column',
                           justifyContent: 'space-between',
-                          gap: 20,
-                          paddingBottom: 16,
-                          borderBottom: `2px solid ${tokens.surfaceBorder}`,
+                          gap: 16,
                         }}
                       >
                         <div
                           style={{
-                            padding: '6px 18px',
-                            borderRadius: 10,
-                            background: tokens.accent,
-                            color: tokens.accentInk,
-                            fontSize: 26,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 16,
+                            paddingBottom: 14,
+                            borderBottom: `1.5px solid ${tokens.surfaceBorder}`,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <BentoPill
+                            tokens={tokens}
+                            icon="doc"
+                            text={activeCard.code}
+                            bg={tokens.accent}
+                            fg={tokens.accentInk}
+                            mono
+                            style={{ whiteSpace: 'normal', flexShrink: 1 }}
+                          />
+
+                          <div
+                            style={{
+                              fontSize: 26,
+                              fontWeight: 700,
+                              lineHeight: 1.25,
+                              color: paperMuted,
+                              fontFamily: tokens.monoFamily,
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {activeCard.author}
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            fontSize: cardTitleSize,
                             fontWeight: 900,
-                            fontFamily: tokens.monoFamily,
-                            flexShrink: 0,
+                            lineHeight: 1.28,
+                            color: paperInk,
+                            wordBreak: 'break-word',
                           }}
                         >
-                          {activeCard.code}
+                          {activeCard.title}
                         </div>
 
                         <div
                           style={{
-                            fontSize: 26,
-                            fontWeight: 700,
-                            color: cardInkMuted,
-                            fontFamily: tokens.monoFamily,
-                            textAlign: 'right',
+                            padding: '18px 22px',
+                            borderRadius: 15,
+                            background: tokens.recessedWellBg,
+                            boxShadow: tokens.recessedWellShadow,
+                            border: `1px solid ${tokens.surfaceBorder}`,
+                            fontSize: summarySize,
+                            fontWeight: 600,
+                            lineHeight: 1.4,
+                            color: paperMuted,
+                            wordBreak: 'break-word',
                           }}
                         >
-                          {activeCard.author}
+                          {activeCard.summary}
                         </div>
                       </div>
-
-                      {/* 档案核心标题 */}
-                      <div
-                        style={{
-                          fontSize: 38,
-                          fontWeight: 900,
-                          lineHeight: 1.28,
-                          color: cardInk,
-                        }}
-                      >
-                        {activeCard.title}
-                      </div>
-
-                      {/* 档案摘要正文 */}
-                      <div
-                        style={{
-                          fontSize: 28,
-                          fontWeight: 500,
-                          lineHeight: 1.5,
-                          color: cardInkMuted,
-                        }}
-                      >
-                        {activeCard.summary}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
+                    </PaperChamber>
+                  );
+                })()}
             </div>
           </div>
-        </div>
+
+          {/* 右舱：TitaniumVault 巨型文件计数金库 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={tokens.accent}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={tokens.accentSoft}
+            borderColor={counterPress > 0.1 ? tokens.accent : tokens.vaultBorder}
+            watermark={shownStr}
+            style={{
+              flex: '0.64 1 0%',
+              padding: '28px 30px',
+              justifyContent: 'space-between',
+              gap: 18,
+              opacity: headerIn,
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <VectorIcon name="layers" color={tokens.accent} size={26} />
+                <span
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 800,
+                    fontFamily: tokens.monoFamily,
+                    color: tokens.accent,
+                    letterSpacing: '0.05em',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {counterLabel}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  padding: '12px 18px',
+                  borderRadius: 14,
+                  background: tokens.vaultWellBg,
+                  border: `1px solid ${tokens.vaultWellBorder}`,
+                  fontSize: 28,
+                  fontWeight: 900,
+                  lineHeight: 1.3,
+                  color: tokens.darkPanelText,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {stackTitle}
+              </div>
+            </div>
+
+            {/* 巨型压弹计数器 */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                transform: `translateY(${counterOffsetY.toFixed(2)}px)`,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: 96,
+                    fontWeight: 900,
+                    lineHeight: 1,
+                    fontFamily: tokens.monoFamily,
+                    fontVariantNumeric: 'tabular-nums',
+                    backgroundImage: tokens.heroNumGradient,
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    color: tokens.darkPanelText,
+                  }}
+                >
+                  {shownStr}
+                </span>
+                <span
+                  style={{
+                    fontSize: 38,
+                    fontWeight: 800,
+                    lineHeight: 1.1,
+                    fontFamily: tokens.monoFamily,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: tokens.darkPanelMuted,
+                  }}
+                >
+                  {`/ ${totalStr}`}
+                </span>
+              </div>
+            </div>
+
+            {/* 归档槽位指示矩阵 */}
+            <div
+              aria-hidden="true"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${Math.max(1, totalCount)}, minmax(0, 1fr))`,
+                gap: 8,
+              }}
+            >
+              {visibleCards.map((c, idx) => {
+                const lit = idx <= activeIdx;
+                return (
+                  <div
+                    key={`slot-bar-${c.code}-${idx}`}
+                    style={{
+                      height: 10,
+                      borderRadius: 999,
+                      background: lit ? tokens.accent : tokens.vaultWellBg,
+                      border: `1px solid ${lit ? tokens.accent : tokens.vaultWellBorder}`,
+                      boxShadow: lit ? `0 0 12px ${tokens.accentGlow}` : 'none',
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </TitaniumVault>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );
 };
-
-function colorMixSoft(color: string): string {
-  return `color-mix(in srgb, ${color} 18%, transparent)`;
-}
 
 DossierStackShot.displayName = 'DossierStackShot';

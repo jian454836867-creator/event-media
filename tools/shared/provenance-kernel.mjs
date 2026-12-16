@@ -24,6 +24,7 @@ export const VALID_STAGE_IDS = new Set([
   'shots_compile',
   'verify_episode',
   'pre_deliver_qa',
+  'deliver_prep',
   'final_review',
   'deliver',
   'export',
@@ -151,15 +152,70 @@ export function computePublicMediaFingerprint(publicDir) {
   return hash.digest('hex').slice(0, 24);
 }
 
+const AUDIO_ONLY_PUBLIC_DIRS = new Set(['audio', 'narration', 'sfx', 'bgm']);
+
+/**
+ * Deterministic fingerprint over visual assets only under 工程/public/**.
+ * Excludes audio/narration/sfx/bgm so audio-manifest or SFX tweaks do not invalidate Chromium still receipts.
+ */
+export function computeVisualPublicFingerprint(publicDir) {
+  if (!publicDir || !fs.existsSync(publicDir)) return '';
+  const relFiles = [];
+
+  const walk = (dir, relBase) => {
+    for (const name of readdirClean(dir)) {
+      if (isJunkFile(name)) continue;
+      const full = path.join(dir, name);
+      const rel = relBase ? `${relBase}/${name}` : name;
+      const st = fs.statSync(full);
+      if (st.isDirectory()) {
+        if (name === '.cache') continue;
+        if (!relBase && AUDIO_ONLY_PUBLIC_DIRS.has(name.toLowerCase())) continue;
+        walk(full, rel);
+      } else if (st.isFile()) {
+        relFiles.push({ rel, full });
+      }
+    }
+  };
+
+  walk(publicDir, '');
+  relFiles.sort((a, b) => a.rel.localeCompare(b.rel));
+
+  const SAMPLE_BYTES = 65536;
+  const hash = createHash('sha256');
+  for (const { rel, full } of relFiles) {
+    const st = fs.statSync(full);
+    hash.update(`${rel}:${st.size}:`);
+    const fd = fs.openSync(full, 'r');
+    try {
+      const headLen = Math.min(SAMPLE_BYTES, st.size);
+      if (headLen > 0) {
+        const headBuf = Buffer.allocUnsafe(headLen);
+        fs.readSync(fd, headBuf, 0, headLen, 0);
+        hash.update(headBuf);
+      }
+      if (st.size > SAMPLE_BYTES) {
+        const tailLen = Math.min(SAMPLE_BYTES, st.size - SAMPLE_BYTES);
+        const tailBuf = Buffer.allocUnsafe(tailLen);
+        fs.readSync(fd, tailBuf, 0, tailLen, st.size - tailLen);
+        hash.update(tailBuf);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    hash.update('\0');
+  }
+  return hash.digest('hex').slice(0, 24);
+}
+
 export const TOPIC_META_FILES = [
   '文案/script.json',
   '文案/vernacular-ledger.json',
   '文案/pronunciation.json',
   '文案/research-dossier.json',
   '文案/locked-evidence.json',
-  '文案/asset-coverage.json',
+  '素材/asset-coverage.json',
   '文案/shots-plan.json',
-  '文案/review/script-ear-check.json',
   '文案/review/audio_qa_report.json',
   '素材/evidence/manifest.json',
   '交付包/package.json',
@@ -177,6 +233,43 @@ export function computeTopicMetaFingerprint(topicDir) {
     hash.update(`${rel}=${fh}\n`);
   }
   return hash.digest('hex').slice(0, 24);
+}
+
+/**
+ * Per-file digest map over TOPIC_META_FILES for human-readable invalidation diagnostics.
+ * Missing files are recorded as null.
+ */
+export function computeTopicMetaFileDigests(topicDir) {
+  const digests = {};
+  for (const rel of TOPIC_META_FILES) {
+    const full = topicDir ? path.join(topicDir, rel) : '';
+    const fh = full ? sha256File(full) : '';
+    digests[rel] = fh ? fh.slice(0, 12) : null;
+  }
+  return digests;
+}
+
+/**
+ * Fingerprint specification version over TOPIC_META_FILES list order and schema.
+ */
+export function computeFingerprintSpecVersion() {
+  return sha256Buffer(Buffer.from(`${TOPIC_META_FILES.join('|')}:v2`, 'utf8')).slice(0, 12);
+}
+
+/**
+ * Returns the relative paths in TOPIC_META_FILES whose digest changed between recorded and current maps.
+ */
+export function diffTopicMetaFileDigests(recordedMetaFiles, currentMetaFiles) {
+  if (!recordedMetaFiles || typeof recordedMetaFiles !== 'object') return [];
+  const cur = currentMetaFiles && typeof currentMetaFiles === 'object' ? currentMetaFiles : {};
+  const keys = new Set([...TOPIC_META_FILES, ...Object.keys(recordedMetaFiles), ...Object.keys(cur)]);
+  const changed = [];
+  for (const rel of keys) {
+    const prevVal = recordedMetaFiles[rel] ?? null;
+    const nextVal = cur[rel] ?? null;
+    if (prevVal !== nextVal) changed.push(rel);
+  }
+  return changed;
 }
 
 let cachedRuleVersion = null;
@@ -204,6 +297,7 @@ export function buildStageReceipt({
   metrics = {},
   ok = true,
   toolVersion = computeRuleEngineVersion(),
+  fingerprintVersion = computeFingerprintSpecVersion(),
 }) {
   if (!VALID_STAGE_IDS.has(stageId)) {
     throw new Error(`Invalid StageReceipt stageId: ${stageId}`);
@@ -214,6 +308,7 @@ export function buildStageReceipt({
     topicId: String(topicId || ''),
     generatedAt: new Date().toISOString(),
     toolVersion: String(toolVersion || ''),
+    fingerprintVersion: String(fingerprintVersion || ''),
     inputs: { ...inputs },
     outputs: { ...outputs },
     ...(v0Pointer ? { v0Pointer: String(v0Pointer) } : {}),

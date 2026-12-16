@@ -4,6 +4,7 @@ import { resolveAssetSrc } from '../helpers/resolveAssetSrc';
 import { ShotFrame } from '../ShotFrame';
 import { resolveArchetypeTheme } from '../themeTokens';
 import { ArchetypeStage } from './ArchetypeStage';
+import { BentoChassis, BentoPill, PaperChamber, TitaniumVault, VectorIcon } from './bento';
 import type { BaseArchetypeProps } from './types';
 
 export interface FreezeFocusPoint {
@@ -39,9 +40,6 @@ const CLAMP_OUT = {
 const VIEW_W = 1000;
 const VIEW_H = 600;
 
-/**
- * 生成略带手绘收笔偏移的超椭圆圈注路径（1.08 圈，收笔不完全闭合）
- */
 function buildHandDrawnRingPath(cx: number, cy: number, rx: number, ry: number): string {
   const steps = 96;
   const startAngle = -2.25;
@@ -68,9 +66,7 @@ function formatTimecode(frameCount: number): string {
 }
 
 /**
- * 受控叙事母版：定格检视与手绘圈注（FreezeAnnotateShot）
- * 左侧编辑部检视画布在 freezeFrame 瞬间定格，时间码切换为 PAUSED，
- * 随后围绕 focusPct 一笔画出手绘圆圈，右侧弹出深色批注说明卡。
+ * 受控叙事母版：Optical Bento 3.0 电影级黑钛取景器画幅 + 双环光学锁定靶心 + 高反差悬浮批注分舱（FreezeAnnotateShot）
  */
 export const FreezeAnnotateShot: React.FC<FreezeAnnotateShotProps> = (props) => {
   const {
@@ -91,19 +87,16 @@ export const FreezeAnnotateShot: React.FC<FreezeAnnotateShotProps> = (props) => 
   const frozen = frame >= safeFreeze;
   const cardIn = interpolate(frame, [0, 12], [0, 1], CLAMP_OUT);
 
-  // 定格前平滑推轨，抵达 safeFreeze 瞬间刹停归零
   const activeFrame = Math.min(frame, safeFreeze);
   const preFreezeDrift = interpolate(activeFrame, [0, safeFreeze], [-26, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  // 定格快门微闪（4 帧自然归零）
   const flashP = frozen
     ? 1 - interpolate(frame, [safeFreeze, safeFreeze + 5], [0, 1], CLAMP_OUT)
     : 0;
 
-  // 手绘圈注与引线绘制
   const ringP = interpolate(frame, [safeFreeze + 3, safeFreeze + 17], [0, 1], CLAMP_OUT);
   const bracketP = interpolate(frame, [safeFreeze, safeFreeze + 10], [0, 1], CLAMP_OUT);
   const calloutP = interpolate(frame, [safeFreeze + 8, safeFreeze + 22], [0, 1], CLAMP_OUT);
@@ -115,424 +108,392 @@ export const FreezeAnnotateShot: React.FC<FreezeAnnotateShotProps> = (props) => 
   const ringPath = buildHandDrawnRingPath(cx, cy, 132, 92);
 
   const timecodeLabel = formatTimecode(activeFrame);
+  const paperInk = tokens.preferLightSurface ? tokens.paperInk : tokens.textPrimary;
+  const paperMuted = tokens.preferLightSurface ? tokens.paperInkMuted : tokens.textSecondary;
+  const headlineSize = headline.length > 28 ? 31 : 36;
+  const noteTitleSize = annotationTitle.length > 22 ? 32 : 36;
+  const noteDetailSize = annotationDetail.length > 58 ? 27 : 29;
 
   return (
     <ArchetypeStage {...props} component="FreezeAnnotateShot" contractProps={props}>
-      <ShotFrame
-        shotId={shotId}
-        layout="split-2col"
-        columns="1.32fr 0.88fr"
-        top={168}
-        bottom={180}
-        padX={76}
-        gap={32}
-      >
-        {/* 左栏：编辑部定格检视画布 */}
-        <div
+      <ShotFrame shotId={shotId} layout="single" top={168} bottom={180} padX={72}>
+        <BentoChassis
+          tokens={tokens}
           style={{
-            borderRadius: 22,
-            background: tokens.paperBg,
-            border: `2.5px solid ${frozen ? tokens.accent : tokens.surfaceBorder}`,
-            boxShadow: tokens.shadowLg,
-            display: 'flex',
-            flexDirection: 'column',
             opacity: cardIn,
             transform: `translateY(${((1 - cardIn) * 16).toFixed(2)}px)`,
-            minHeight: 0,
           }}
         >
-          {/* 顶部检视栏 + PAUSED 时间码徽章 */}
-          <div
+          {/* 左舱：电影级黑钛取景器画幅 */}
+          <TitaniumVault
+            tokens={tokens}
+            topBeamColor={frozen ? tokens.accent : undefined}
+            topBeamGlow={tokens.accentGlow}
+            glowColor={frozen ? tokens.accentSoft : tokens.infoSoft}
+            borderColor={frozen ? tokens.accent : tokens.vaultBorder}
             style={{
-              height: 62,
-              background: tokens.windowBarBg,
-              borderBottom: `1px solid ${tokens.surfaceBorder}`,
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              padding: '0 22px',
+              flex: '1.30 1 0%',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 16,
-              flexShrink: 0,
+              flexDirection: 'column',
             }}
           >
+            {/* 顶部取景器 HUD 状态栏 */}
             <div
               style={{
-                fontSize: 26,
-                fontWeight: 800,
-                lineHeight: 1.2,
-                color: tokens.windowBarInk,
-                fontFamily: tokens.monoFamily,
+                minHeight: 58,
+                padding: '10px 22px',
+                background: tokens.vaultWellBg,
+                borderBottom: `1px solid ${tokens.vaultWellBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 14,
+                flexShrink: 0,
+                boxSizing: 'border-box',
               }}
             >
-              {frameLabel}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <VectorIcon name="target" color={frozen ? tokens.accent : tokens.info} size={24} />
+                <span
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 800,
+                    lineHeight: 1.2,
+                    color: tokens.darkPanelText,
+                    fontFamily: tokens.monoFamily,
+                    minWidth: 0,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {frameLabel}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '5px 16px',
+                  borderRadius: 10,
+                  background: frozen ? tokens.accent : tokens.darkPanelBg,
+                  color: frozen ? tokens.accentInk : tokens.darkPanelText,
+                  border: `1px solid ${frozen ? tokens.accent : tokens.vaultWellBorder}`,
+                  fontSize: 26,
+                  fontWeight: 900,
+                  lineHeight: 1.15,
+                  fontFamily: tokens.monoFamily,
+                  flexShrink: 0,
+                }}
+              >
+                {frozen ? (
+                  <span aria-hidden="true" style={{ display: 'inline-flex', gap: 4 }}>
+                    <span style={{ width: 5, height: 17, borderRadius: 1.5, background: tokens.accentInk }} />
+                    <span style={{ width: 5, height: 17, borderRadius: 1.5, background: tokens.accentInk }} />
+                  </span>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 11,
+                      height: 11,
+                      borderRadius: '50%',
+                      background: tokens.danger,
+                      boxShadow: `0 0 10px ${tokens.dangerGlow}`,
+                    }}
+                  />
+                )}
+                <span>{frozen ? `PAUSED · ${timecodeLabel}` : `LIVE · ${timecodeLabel}`}</span>
+              </div>
+            </div>
+
+            {/* 取景器画布主体 + 双环光学锁定靶心 */}
+            <div
+              style={{
+                position: 'relative',
+                flex: 1,
+                minHeight: 0,
+                margin: 14,
+                borderRadius: 16,
+                background: tokens.darkPanelBg,
+                border: `1px solid ${tokens.vaultWellBorder}`,
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+              }}
+            >
+              {imageSrc ? (
+                <>
+                  <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+                    <Img
+                      src={resolveAssetSrc(imageSrc)}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        display: 'block',
+                        transform: `translateX(${preFreezeDrift.toFixed(2)}px) scale(1.04)`,
+                      }}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      position: 'relative',
+                      marginTop: 'auto',
+                      padding: '16px 24px',
+                      background: tokens.scrimStrong,
+                      borderTop: `1px solid ${tokens.vaultWellBorder}`,
+                      fontSize: 29,
+                      fontWeight: 800,
+                      lineHeight: 1.32,
+                      color: tokens.darkPanelText,
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {headline}
+                  </div>
+                </>
+              ) : (
+                <div
+                  style={{
+                    position: 'relative',
+                    flex: 1,
+                    padding: '26px 32px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    transform: `translateX(${(preFreezeDrift * 0.6).toFixed(2)}px)`,
+                  }}
+                >
+                  <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ height: 18, width: '38%', borderRadius: 6, background: tokens.vaultWellBorder }} />
+                    <div style={{ height: 14, width: '82%', borderRadius: 5, background: tokens.vaultWellBg }} />
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '24px 28px',
+                      borderRadius: 16,
+                      background: tokens.vaultWellBg,
+                      border: `1.5px solid ${tokens.vaultWellBorder}`,
+                      fontSize: headlineSize,
+                      fontWeight: 900,
+                      lineHeight: 1.34,
+                      color: tokens.darkPanelText,
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {headline}
+                  </div>
+
+                  <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ height: 14, width: '74%', borderRadius: 5, background: tokens.vaultWellBg }} />
+                    <div style={{ height: 14, width: '52%', borderRadius: 5, background: tokens.accentSoft }} />
+                  </div>
+                </div>
+              )}
+
+              {/* 取景框四角 L 标 */}
+              {bracketP > 0.01 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 16,
+                    pointerEvents: 'none',
+                    opacity: bracketP,
+                  }}
+                >
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      width: 26,
+                      height: 26,
+                      borderLeft: `4px solid ${tokens.accent}`,
+                      borderTop: `4px solid ${tokens.accent}`,
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      top: 0,
+                      width: 26,
+                      height: 26,
+                      borderRight: `4px solid ${tokens.accent}`,
+                      borderTop: `4px solid ${tokens.accent}`,
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      bottom: 0,
+                      width: 26,
+                      height: 26,
+                      borderLeft: `4px solid ${tokens.accent}`,
+                      borderBottom: `4px solid ${tokens.accent}`,
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      bottom: 0,
+                      width: 26,
+                      height: 26,
+                      borderRight: `4px solid ${tokens.accent}`,
+                      borderBottom: `4px solid ${tokens.accent}`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* 双环光学锁定靶心 + 手绘圈注 SVG */}
+              {ringP > 0.01 && (
+                <svg
+                  aria-hidden="true"
+                  viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    overflow: 'visible',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <circle
+                    cx={cx.toFixed(1)}
+                    cy={cy.toFixed(1)}
+                    r={44}
+                    fill="none"
+                    stroke={tokens.info}
+                    strokeWidth={2.5}
+                    strokeDasharray="10 8"
+                    opacity={ringP * 0.85}
+                  />
+                  <circle
+                    cx={cx.toFixed(1)}
+                    cy={cy.toFixed(1)}
+                    r={10}
+                    fill={tokens.accent}
+                    opacity={ringP}
+                  />
+                  <path
+                    d={ringPath}
+                    fill="none"
+                    stroke={tokens.scrimStrong}
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    pathLength={1}
+                    strokeDasharray="1 1"
+                    strokeDashoffset={1 - ringP}
+                    transform={`rotate(-4 ${cx.toFixed(1)} ${cy.toFixed(1)})`}
+                  />
+                  <path
+                    d={ringPath}
+                    fill="none"
+                    stroke={tokens.accent}
+                    strokeWidth={8.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    pathLength={1}
+                    strokeDasharray="1 1"
+                    strokeDashoffset={1 - ringP}
+                    transform={`rotate(-4 ${cx.toFixed(1)} ${cy.toFixed(1)})`}
+                  />
+                </svg>
+              )}
+
+              {/* 定格快门微闪 */}
+              {flashP > 0.01 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: tokens.maskWhite,
+                    opacity: 0.42 * flashP,
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+            </div>
+          </TitaniumVault>
+
+          {/* 右舱：高反差悬浮批注 PaperChamber */}
+          <PaperChamber
+            tokens={tokens}
+            dots
+            borderColor={frozen ? tokens.accent : tokens.surfaceBorder}
+            style={{
+              flex: '0.90 1 0%',
+              padding: '28px 30px',
+              justifyContent: 'space-between',
+              gap: 18,
+              opacity: calloutP,
+              transform: `translateX(${((1 - calloutP) * 24).toFixed(2)}px)`,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <BentoPill
+                tokens={tokens}
+                text="FREEZE · NOTE"
+                bg={tokens.accent}
+                fg={tokens.accentInk}
+                icon="target"
+                mono
+              />
             </div>
 
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '6px 16px',
-                borderRadius: 10,
-                background: frozen ? tokens.accent : tokens.darkPanelBg,
-                color: frozen ? tokens.accentInk : tokens.darkPanelText,
-                fontSize: 26,
-                fontWeight: 900,
-                lineHeight: 1.15,
-                fontFamily: tokens.monoFamily,
-                flexShrink: 0,
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 16,
+                flex: 1,
+                minWidth: 0,
               }}
             >
-              {frozen ? (
-                <span aria-hidden="true" style={{ display: 'inline-flex', gap: 4 }}>
-                  <span
-                    style={{
-                      width: 5,
-                      height: 18,
-                      borderRadius: 1.5,
-                      background: tokens.accentInk,
-                    }}
-                  />
-                  <span
-                    style={{
-                      width: 5,
-                      height: 18,
-                      borderRadius: 1.5,
-                      background: tokens.accentInk,
-                    }}
-                  />
-                </span>
-              ) : (
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: '50%',
-                    background: tokens.danger,
-                  }}
-                />
-              )}
-              <span>{frozen ? `PAUSED · ${timecodeLabel}` : `LIVE · ${timecodeLabel}`}</span>
-            </div>
-          </div>
-
-          {/* 画布主体：可选图片或结构化视觉板 + 手绘圈注 SVG */}
-          <div
-            style={{
-              position: 'relative',
-              flex: 1,
-              minHeight: 0,
-              background: tokens.surfaceAltBg,
-              borderBottomLeftRadius: 20,
-              borderBottomRightRadius: 20,
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-            }}
-          >
-            {imageSrc ? (
-              <>
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    overflow: 'hidden',
-                    borderBottomLeftRadius: 20,
-                    borderBottomRightRadius: 20,
-                  }}
-                >
-                  <Img
-                    src={resolveAssetSrc(imageSrc)}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      display: 'block',
-                      transform: `translateX(${preFreezeDrift.toFixed(2)}px) scale(1.04)`,
-                    }}
-                  />
-                </div>
-                <div
-                  style={{
-                    position: 'relative',
-                    marginTop: 'auto',
-                    padding: '18px 26px',
-                    background: tokens.scrimStrong,
-                    borderBottomLeftRadius: 20,
-                    borderBottomRightRadius: 20,
-                    fontSize: 30,
-                    fontWeight: 800,
-                    lineHeight: 1.32,
-                    color: tokens.darkPanelText,
-                  }}
-                >
-                  {headline}
-                </div>
-              </>
-            ) : (
               <div
                 style={{
-                  position: 'relative',
-                  flex: 1,
-                  padding: '32px 38px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: 20,
-                  transform: `translateX(${(preFreezeDrift * 0.6).toFixed(2)}px)`,
+                  fontSize: noteTitleSize,
+                  fontWeight: 900,
+                  lineHeight: 1.28,
+                  color: paperInk,
+                  wordBreak: 'break-word',
                 }}
               >
-                <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div
-                    style={{
-                      height: 20,
-                      width: '38%',
-                      borderRadius: 6,
-                      background: tokens.skeletonLine,
-                    }}
-                  />
-                  <div
-                    style={{
-                      height: 16,
-                      width: '84%',
-                      borderRadius: 6,
-                      background: tokens.skeletonSoft,
-                    }}
-                  />
-                </div>
-
-                <div
-                  style={{
-                    padding: '28px 32px',
-                    borderRadius: 16,
-                    background: tokens.paperBg,
-                    border: `1.5px solid ${tokens.surfaceBorder}`,
-                    boxShadow: tokens.shadowSm,
-                    fontSize: 38,
-                    fontWeight: 900,
-                    lineHeight: 1.34,
-                    color: tokens.paperInk,
-                  }}
-                >
-                  {headline}
-                </div>
-
-                <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div
-                    style={{
-                      height: 16,
-                      width: '76%',
-                      borderRadius: 6,
-                      background: tokens.skeletonSoft,
-                    }}
-                  />
-                  <div
-                    style={{
-                      height: 16,
-                      width: '54%',
-                      borderRadius: 6,
-                      background: tokens.skeletonHighlight,
-                    }}
-                  />
-                </div>
+                {annotationTitle}
               </div>
-            )}
 
-            {/* 取景框四角（定格后弹入） */}
-            {bracketP > 0.01 && (
               <div
-                aria-hidden="true"
                 style={{
-                  position: 'absolute',
-                  inset: 18,
-                  pointerEvents: 'none',
-                  opacity: bracketP,
+                  padding: '20px 22px',
+                  borderRadius: 16,
+                  background: tokens.recessedWellBg,
+                  boxShadow: tokens.recessedWellShadow,
+                  border: `1px solid ${tokens.surfaceBorder}`,
+                  borderLeft: `4px solid ${tokens.accent}`,
+                  fontSize: noteDetailSize,
+                  fontWeight: 600,
+                  lineHeight: 1.4,
+                  color: paperMuted,
+                  wordBreak: 'break-word',
                 }}
               >
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    top: 0,
-                    width: 28,
-                    height: 28,
-                    borderLeft: `4px solid ${tokens.accent}`,
-                    borderTop: `4px solid ${tokens.accent}`,
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    right: 0,
-                    top: 0,
-                    width: 28,
-                    height: 28,
-                    borderRight: `4px solid ${tokens.accent}`,
-                    borderTop: `4px solid ${tokens.accent}`,
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    bottom: 0,
-                    width: 28,
-                    height: 28,
-                    borderLeft: `4px solid ${tokens.accent}`,
-                    borderBottom: `4px solid ${tokens.accent}`,
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    right: 0,
-                    bottom: 0,
-                    width: 28,
-                    height: 28,
-                    borderRight: `4px solid ${tokens.accent}`,
-                    borderBottom: `4px solid ${tokens.accent}`,
-                  }}
-                />
+                {annotationDetail}
               </div>
-            )}
-
-            {/* 手绘圆圈标注 SVG */}
-            {ringP > 0.01 && (
-              <svg
-                aria-hidden="true"
-                viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  overflow: 'visible',
-                  pointerEvents: 'none',
-                }}
-              >
-                <path
-                  d={ringPath}
-                  fill="none"
-                  stroke={tokens.darkPanelBg}
-                  strokeWidth={14}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeOpacity={0.28}
-                  pathLength={1}
-                  strokeDasharray="1 1"
-                  strokeDashoffset={1 - ringP}
-                  transform={`rotate(-4 ${cx.toFixed(1)} ${cy.toFixed(1)})`}
-                />
-                <path
-                  d={ringPath}
-                  fill="none"
-                  stroke={tokens.accent}
-                  strokeWidth={9}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  pathLength={1}
-                  strokeDasharray="1 1"
-                  strokeDashoffset={1 - ringP}
-                  transform={`rotate(-4 ${cx.toFixed(1)} ${cy.toFixed(1)})`}
-                />
-              </svg>
-            )}
-
-            {/* 定格快门微闪 */}
-            {flashP > 0.01 && (
-              <div
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  borderBottomLeftRadius: 20,
-                  borderBottomRightRadius: 20,
-                  background: tokens.maskWhite,
-                  opacity: 0.45 * flashP,
-                  pointerEvents: 'none',
-                }}
-              />
-            )}
-          </div>
-        </div>
-
-        {/* 右栏：深色定格批注卡 */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            minHeight: 0,
-          }}
-        >
-          <div
-            style={{
-              borderRadius: 22,
-              background: tokens.darkPanelAltBg,
-              border: `2.5px solid ${tokens.accent}`,
-              boxShadow: tokens.shadowLg,
-              padding: '36px 34px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 20,
-              opacity: calloutP,
-              transform: `translateX(${((1 - calloutP) * 26).toFixed(2)}px) scale(${(
-                0.96 +
-                0.04 * calloutP
-              ).toFixed(4)})`,
-            }}
-          >
-            <div
-              style={{
-                alignSelf: 'flex-start',
-                padding: '6px 16px',
-                borderRadius: 10,
-                background: tokens.accent,
-                color: tokens.accentInk,
-                fontSize: 26,
-                fontWeight: 900,
-                lineHeight: 1.2,
-                fontFamily: tokens.monoFamily,
-              }}
-            >
-              FREEZE · NOTE
             </div>
-
-            <div
-              style={{
-                fontSize: 38,
-                fontWeight: 900,
-                lineHeight: 1.28,
-                color: tokens.darkPanelText,
-              }}
-            >
-              {annotationTitle}
-            </div>
-
-            <div
-              aria-hidden="true"
-              style={{
-                height: 2,
-                width: '100%',
-                background: tokens.darkPanelBorder,
-              }}
-            />
-
-            <div
-              style={{
-                fontSize: 28,
-                fontWeight: 600,
-                lineHeight: 1.48,
-                color: tokens.darkPanelMuted,
-              }}
-            >
-              {annotationDetail}
-            </div>
-          </div>
-        </div>
+          </PaperChamber>
+        </BentoChassis>
       </ShotFrame>
     </ArchetypeStage>
   );

@@ -1,0 +1,20 @@
+{
+  "name": "conflict-lens",
+  "version": "2.3.0",
+  "description": "ConflictLens 结构化冲突过滤器（event-media-v3 内置选题系统）：三层 39 源并发采集、评论反驳提取、双语防缝合聚类、四维正交一票否决、品味防火墙即时重算与 T1-T4 编辑部母版 Scene IR 直连",
+  "type": "module",
+  "scripts": {
+    "test": "node src/self-test.ts",
+    "demo": "node src/cli.ts demo",
+    "daily": "node src/cli.ts daily",
+    "harvest": "node src/cli.ts harvest",
+    "filter": "node src/cli.ts filter",
+    "calibrate": "node src/cli.ts calibrate",
+    "compact": "node src/cli.ts compact",
+    "status": "node src/cli.ts status",
+    "ui": "node src/server.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}
